@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, gte, ilike, isNull, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { cache } from "react";
 import { requireViewer } from "@/lib/auth";
 import { getDb } from "@/db";
-import { auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, users } from "@/db/schema";
+import { auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, users, workspaces } from "@/db/schema";
+import { presetRange, type Range } from "@/lib/range";
 import { PROVIDERS } from "@/config/providers";
 import { connectionView } from "@/lib/connections";
 import { missingRates, type FxTable } from "@/lib/fx";
@@ -76,66 +77,125 @@ export const recentAudit = cache(async () => {
 
 /* ------------------------------------------------------------------------------------------- OpenRetain */
 
-export const RANGES = [30, 90, 365] as const;
+export const RANGES = [7, 30, 90, 365] as const;
 export function parseRange(v: string | string[] | undefined): number {
   const n = Number(Array.isArray(v) ? v[0] : v);
   return (RANGES as readonly number[]).includes(n) ? n : 30;
 }
 
+/** A loader's range: days back from now (the old form, still used by the CSV export) or a resolved Range. */
+export type RangeArg = number | Range;
+const asRange = (r: RangeArg): Range => (typeof r === "number" ? presetRange(r) : r);
+
 const since = (days: number) => new Date(Date.now() - days * 86_400_000);
+/** An open upper bound Postgres can still parse (new Date(8.64e15) is year 275760, which it refuses). */
+const FAR_FUTURE = new Date("9999-12-31T00:00:00Z");
 
 async function fxNow(): Promise<Fx> {
   const inst = await getInstance();
   return { reporting: inst.reportingCurrency, table: { base: inst.fxBase ?? inst.reportingCurrency, rates: inst.fxRates } };
 }
 
-async function sessionRows(workspaceId: number, days: number) {
+async function sessionRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {
   const db = await getDb();
   return db
     .select()
     .from(cancelSessions)
-    .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, since(days)), notLike(cancelSessions.id, "pv_%")))
+    .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, from), lt(cancelSessions.startedAt, to), notLike(cancelSessions.id, "pv_%")))
     .orderBy(desc(cancelSessions.startedAt));
 }
 
-async function paymentRows(workspaceId: number, days: number) {
+async function paymentRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {
   const db = await getDb();
   return db
     .select({ fp: failedPayments, name: customers.name, email: customers.email, customerId: customers.id })
     .from(failedPayments)
     .leftJoin(customers, eq(customers.id, failedPayments.customerId))
-    .where(and(eq(failedPayments.workspaceId, workspaceId), gte(failedPayments.failedAt, since(days))))
+    .where(and(eq(failedPayments.workspaceId, workspaceId), gte(failedPayments.failedAt, from), lt(failedPayments.failedAt, to)))
     .orderBy(desc(failedPayments.failedAt));
 }
 
-export const retentionOverview = cache(async (days: number) => {
+/** Change of a figure vs the previous period (null without a previous value). */
+export const relChange = (cur: number, prev: number) => (prev ? (cur - prev) / Math.abs(prev) : null);
+/** Change of a rate in points (null when either side has no rate). */
+export const ptsChange = (cur: number | null, prev: number | null) => (cur === null || prev === null ? null : cur - prev);
+
+export const retentionOverview = cache(async (rangeArg: RangeArg) => {
   const v = await requireViewer();
+  const range = asRange(rangeArg);
   const db = await getDb();
-  const [sessions, pays, fx, flowList] = await Promise.all([
-    sessionRows(v.workspaceId, days),
-    paymentRows(v.workspaceId, days),
+  const [sessions, pays, prevSessions, prevPays, fx, flowList] = await Promise.all([
+    sessionRows(v.workspaceId, range.from, range.to),
+    paymentRows(v.workspaceId, range.from, range.to),
+    sessionRows(v.workspaceId, range.prevFrom, range.prevTo),
+    paymentRows(v.workspaceId, range.prevFrom, range.prevTo),
     fxNow(),
     db.select({ id: flows.id, name: flows.name, reasons: flows.reasons }).from(flows).where(eq(flows.workspaceId, v.workspaceId)),
   ]);
   const payments = pays.map((p) => p.fp);
   const now = new Date();
   const reasonLabels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
+  const offers = M.offers(sessions, fx, now);
+  const prevOffers = M.offers(prevSessions, fx, now);
+  const recent = sessions.slice(0, 8);
+  const ids = [...new Set(recent.map((s) => s.customerId).filter((x): x is number => x != null))];
+  const names = new Map(
+    ids.length
+      ? (
+          await db
+            .select({ id: customers.id, name: customers.name, email: customers.email })
+            .from(customers)
+            .where(and(eq(customers.workspaceId, v.workspaceId), inArray(customers.id, ids)))
+        ).map((c) => [c.id, c.name || c.email] as const)
+      : [],
+  );
   return {
     fx,
+    range,
     totals: M.overview(sessions, payments, fx, now),
-    weeks: M.weekly(sessions, payments, since(days), now, now),
+    previous: M.overview(
+      prevSessions,
+      prevPays.map((p) => p.fp),
+      fx,
+      now,
+    ),
+    accepted: offers.reduce((n, o) => n + o.accepted, 0),
+    prevAccepted: prevSessions.length ? prevOffers.reduce((n, o) => n + o.accepted, 0) : null,
+    weeks: M.weekly(sessions, payments, range.from, range.to, now),
+    daily: M.daily(sessions, payments, range.from, range.to, now, range.days > 120 ? "week" : "day"),
     reasons: M.reasons(sessions, now).map((r) => ({ ...r, label: reasonLabels.get(r.id) ?? r.id })),
-    offers: M.offers(sessions, fx, now),
-    recent: sessions.slice(0, 8),
+    offers,
+    recent: recent.map((s) => ({ ...s, reasonLabel: reasonLabels.get(s.reasonId ?? "") ?? null, customerName: s.customerId ? (names.get(s.customerId) ?? null) : null })),
   };
 });
+
+/** Sidebar: the workspace's currency and when the last Stripe webhook event arrived. */
+export const shellData = cache(async () => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const [[ws], [last]] = await Promise.all([
+    db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, v.workspaceId)),
+    db
+      .select({ at: events.at })
+      .from(events)
+      .where(and(eq(events.workspaceId, v.workspaceId), inArray(events.type, WEBHOOK_EVENTS), lte(events.at, new Date())))
+      .orderBy(desc(events.at))
+      .limit(1),
+  ]);
+  const at = last?.at ?? null;
+  // "Fresh" = an event in the last three days; older means the webhook may be broken (or the shop is quiet).
+  return { currency: ws?.currency ?? "USD", lastWebhookAt: at, fresh: Boolean(at && Date.now() - at.getTime() < 3 * 86_400_000) };
+});
+
+/** Timeline events that only a Stripe webhook writes. */
+const WEBHOOK_EVENTS = ["payment_failed", "payment_recovered", "payment_lost", "card_updated", "subscription_ended"];
 
 export const listFlowsWithStats = cache(async () => {
   const v = await requireViewer();
   const db = await getDb();
   const [list, sessions] = await Promise.all([
     db.select().from(flows).where(eq(flows.workspaceId, v.workspaceId)).orderBy(asc(flows.id)),
-    sessionRows(v.workspaceId, 90),
+    sessionRows(v.workspaceId, since(90)),
   ]);
   const stats = M.byFlow(sessions);
   return { flows: list.map((f) => ({ ...f, stats: stats.get(f.id) ?? null })), groups: abGroups(list).map((g) => g.map((f) => f.id)), stats };
@@ -181,10 +241,11 @@ export const getCustomer = cache(async (id: number) => {
   return { customer: c, timeline, sessions, payments };
 });
 
-export const feedbackData = cache(async (days: number, theme: string, q: string) => {
+export const feedbackData = cache(async (rangeArg: RangeArg, theme: string, q: string) => {
   const v = await requireViewer();
+  const range = asRange(rangeArg);
   const db = await getDb();
-  const [sessions, flowList] = await Promise.all([sessionRows(v.workspaceId, days), db.select({ reasons: flows.reasons }).from(flows).where(eq(flows.workspaceId, v.workspaceId))]);
+  const [sessions, flowList] = await Promise.all([sessionRows(v.workspaceId, range.from, range.to), db.select({ reasons: flows.reasons }).from(flows).where(eq(flows.workspaceId, v.workspaceId))]);
   const labels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
   const needle = q.toLowerCase();
   const answers = sessions
@@ -203,9 +264,15 @@ export const feedbackData = cache(async (days: number, theme: string, q: string)
   };
 });
 
-export const recoveryData = cache(async (days: number) => {
+export const recoveryData = cache(async (rangeArg: RangeArg) => {
   const v = await requireViewer();
-  const [rows, fx, settings] = await Promise.all([paymentRows(v.workspaceId, days), fxNow(), getSettings(v.workspaceId)]);
+  const range = asRange(rangeArg);
+  const [rows, prevRows, fx, settings] = await Promise.all([
+    paymentRows(v.workspaceId, range.from, range.to),
+    paymentRows(v.workspaceId, range.prevFrom, range.prevTo),
+    fxNow(),
+    getSettings(v.workspaceId),
+  ]);
   // What still stops recovery emails from going out (the cron job skips silently otherwise).
   const setup = env.demo
     ? []
@@ -214,7 +281,15 @@ export const recoveryData = cache(async (days: number) => {
         !getMailer() && "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM",
         !env.cronSecret && "CRON_SECRET, and a job that calls POST /api/cron every hour",
       ].filter((x): x is string => Boolean(x));
-  return { rows, fx, totals: M.overview([], rows.map((r) => r.fp), fx), settings, setup };
+  return {
+    rows,
+    fx,
+    range,
+    totals: M.overview([], rows.map((r) => r.fp), fx),
+    previous: prevRows.length ? M.overview([], prevRows.map((r) => r.fp), fx) : null,
+    settings,
+    setup,
+  };
 });
 
 export const installData = cache(async () => {

@@ -148,6 +148,47 @@ export function weekly(sessions: SessionRow[], payments: (PaymentRow & { resolve
   return [...out.values()];
 }
 
+export interface DayBucket {
+  /** YYYY-MM-DD (UTC): the day, or the Monday of the week when bucketed by week. */
+  day: string;
+  saved: number;
+  canceled: number;
+  recovered: number;
+}
+
+/**
+ * Saves, cancels and recoveries per day (or per week for long ranges), oldest first, empty buckets filled in.
+ * A recovery counts on the day it was paid.
+ */
+export function daily(
+  sessions: SessionRow[],
+  payments: (PaymentRow & { resolvedAt?: Date | null })[],
+  from: Date,
+  to: Date,
+  now = new Date(),
+  by: "day" | "week" = "day",
+): DayBucket[] {
+  const key = (d: Date) => (by === "week" ? mondayOf(d) : d.toISOString().slice(0, 10));
+  const out = new Map<string, DayBucket>();
+  const step = by === "week" ? 7 : 1;
+  const start = new Date(`${key(from)}T00:00:00Z`);
+  for (let d = start; d < to; d = new Date(d.getTime() + step * 86_400_000)) {
+    const k = d.toISOString().slice(0, 10);
+    out.set(k, { day: k, saved: 0, canceled: 0, recovered: 0 });
+  }
+  for (const s of sessions) {
+    const r = outcomeOf(s, now);
+    const b = out.get(key(s.startedAt));
+    if (b && (r === "saved" || r === "canceled")) b[r]++;
+  }
+  for (const p of payments) {
+    if (p.status !== "recovered") continue;
+    const b = out.get(key(p.resolvedAt ?? p.failedAt));
+    if (b) b.recovered++;
+  }
+  return [...out.values()];
+}
+
 export interface Count {
   id: string;
   count: number;
