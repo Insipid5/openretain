@@ -205,12 +205,57 @@ features:
       - {path: src/components/theme-picker.tsx, pattern: "radiogroup"}
     tests:
       - {path: e2e/theme.spec.ts, pattern: "persists"}
+  - id: adaptive-offers
+    title: Adaptive offers
+    claim: "mark a survey answer Adaptive with 2-4 candidate offers; the server picks one per customer by Thompson sampling on past accepts and declines, and the flow page shows each candidate's numbers and chance of being best"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/bandit.ts, pattern: "export function thompsonPick"}
+      - {path: src/lib/retention/service.ts, pattern: "async function adaptiveOffer"}
+      - {path: src/lib/data.ts, pattern: "export const adaptiveStats"}
+    tests:
+      - {path: tests/bandit.test.ts, pattern: "converges to the better arm"}
+      - {path: tests/bandit.test.ts, pattern: "respects the once-a-year rule"}
+      - {path: tests/flow.integration.test.ts, pattern: "an adaptive answer shows one of its candidates"}
+      - {path: e2e/demo.spec.ts, pattern: "an adaptive answer shows its candidates"}
+  - id: why-churn-changed
+    title: Why churn changed
+    claim: "compares a period with the previous one and explains it in sentences, biggest MRR effect first: cancel attempts, save rate, survey answers, offers, plans and payment recovery"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/why.ts, pattern: "export function explainChange"}
+      - {path: "src/app/(app)/why/page.tsx", pattern: "Why churn changed"}
+    tests:
+      - {path: tests/why.test.ts, pattern: "biggest effect first"}
+      - {path: e2e/demo.spec.ts, pattern: "why churn changed ranks drivers"}
+  - id: at-risk
+    title: At-risk customers
+    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer); the top 50 listed and the score on every customer page"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/risk.ts, pattern: "export function riskScore"}
+      - {path: "src/app/(app)/customers/page.tsx", pattern: "Top 50 at risk"}
+      - {path: src/lib/stripe.ts, pattern: "invoice_settings.default_payment_method"}
+    tests:
+      - {path: tests/risk.test.ts, pattern: "adds up the signals"}
+      - {path: e2e/demo.spec.ts, pattern: "at-risk customers are listed"}
+  - id: lifecycle-emails
+    title: Card-expiry, pause-ending and win-back emails
+    claim: "an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount); each sent once by the scheduled job and logged on the timeline"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/service.ts, pattern: "export async function runLifecycle"}
+      - {path: src/lib/stripe.ts, pattern: "async comebackCheckout"}
+      - {path: src/app/api/cron/route.ts, pattern: "runLifecycle"}
+    tests:
+      - {path: tests/lifecycle.integration.test.ts, pattern: "sends each email once, only when due"}
+      - {path: tests/lifecycle.test.ts, pattern: "wins back N days after the cancellation"}
+      - {path: tests/stripe-client.test.ts, pattern: "opens a comeback Checkout"}
   - id: react-component
     title: React component
     claim: a React component for the cancel button
     status: planned
 never_say:
   - "AI-powered"
-  - "adaptive offers"
   - "guaranteed"
 
