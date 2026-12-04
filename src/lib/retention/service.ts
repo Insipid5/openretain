@@ -54,6 +54,12 @@ async function settingsByPublicId(publicId: string) {
   return row ?? null;
 }
 
+/** Brand name and colour for the public result pages (/u/done?w=ws_...); null for an unknown id. */
+export async function brandFor(publicId: string): Promise<{ brandName: string; accent: string | null } | null> {
+  const row = await settingsByPublicId(publicId);
+  return row ? { brandName: row.brandName, accent: row.accent } : null;
+}
+
 export async function stripeFor(workspaceId: number): Promise<StripeApi | null> {
   if (env.demo) return new DemoStripe();
   const s = await connectionSecrets(workspaceId, "stripe");
@@ -655,14 +661,20 @@ export async function updateCardUrl(token: string, returnUrl: string): Promise<s
     const stripe = await stripeFor(c.workspaceId);
     if (!stripe) throw new FlowError("Payments are not connected.", 503);
     await addEvent(c.workspaceId, c.id, "update_card_opened", "Opened the update-card link");
-    return stripe.updateCardUrl(c.stripeId, returnUrl);
+    return stripe.updateCardUrl(c.stripeId, await withBrand(returnUrl, c.workspaceId));
   }
   if (row.fp.status !== "open") throw new FlowError("This payment is already settled. Thank you!", 410);
   if (row.fp.lastEmailAt && Date.now() - row.fp.lastEmailAt.getTime() > 14 * DAY) throw new FlowError("This link has expired.", 410);
   const stripe = await stripeFor(row.fp.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
   await addEvent(row.fp.workspaceId, row.fp.customerId, "update_card_opened", "Opened the update-card link");
-  return stripe.updateCardUrl(row.stripeId, returnUrl);
+  return stripe.updateCardUrl(row.stripeId, await withBrand(returnUrl, row.fp.workspaceId));
+}
+
+/** The result page after Stripe shows the workspace's brand: its public id rides along on the return URL. */
+async function withBrand(returnUrl: string, workspaceId: number): Promise<string> {
+  const { publicId } = await getSettings(workspaceId);
+  return `${returnUrl}${returnUrl.includes("?") ? "&" : "?"}w=${encodeURIComponent(publicId)}`;
 }
 
 /* ----------------------------------------------------------------------------------------------- lifecycle emails */
@@ -803,5 +815,5 @@ export async function comebackUrl(token: string, returnUrl: string): Promise<str
   const stripe = await stripeFor(c.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
   await addEvent(c.workspaceId, c.id, "winback_opened", "Opened the comeback link");
-  return stripe.comebackCheckout(c.stripeId, c.priceId, clamp(wb.percentOff ?? 0, 0, 100), clamp(wb.durationMonths ?? 1, 1, 36), returnUrl);
+  return stripe.comebackCheckout(c.stripeId, c.priceId, clamp(wb.percentOff ?? 0, 0, 100), clamp(wb.durationMonths ?? 1, 1, 36), `${returnUrl}${returnUrl.includes("?") ? "&" : "?"}w=${encodeURIComponent(settings.publicId)}`);
 }

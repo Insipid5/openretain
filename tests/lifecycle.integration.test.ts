@@ -131,8 +131,8 @@ describe("lifecycle emails", () => {
     const back = f.mine().find((m) => m.to === "back@lifecycle.test")!;
     const cardToken = /\/u\/([A-Za-z0-9_-]{32})/.exec(pause.text)![1]!;
     const backToken = /\/u\/back\/([A-Za-z0-9_-]{32})/.exec(back.text)![1]!;
-    expect(await svc.updateCardUrl(cardToken, `${PUBLIC}/u/done`)).toBe(`${PUBLIC}/u/done`);
-    expect(await svc.comebackUrl(backToken, `${PUBLIC}/u/done?state=back`)).toBe(`${PUBLIC}/u/done?state=back`);
+    expect(await svc.updateCardUrl(cardToken, `${PUBLIC}/u/done`)).toMatch(new RegExp(`^${PUBLIC}/u/done\\?w=ws_[\\w]+$`));
+    expect(await svc.comebackUrl(backToken, `${PUBLIC}/u/done?state=back`)).toMatch(new RegExp(`^${PUBLIC}/u/done\\?state=back&w=ws_[\\w]+$`));
     await expect(svc.comebackUrl("x".repeat(32), PUBLIC)).rejects.toThrow(/not valid/);
   });
 });

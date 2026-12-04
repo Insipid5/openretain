@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
+import { eq } from "drizzle-orm";
 import { CancelFlow } from "@/components/cancel-flow";
+import { getDb } from "@/db";
+import { customers } from "@/db/schema";
 import { isPreview, loadSession } from "@/lib/retention/service";
 import { currentTheme } from "@/themes/server";
 import { themeSlots } from "@/themes/slots";
@@ -36,8 +39,14 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
   }
   const { session, content, settings, expired } = loaded;
   const finished = session.outcome === "saved" || session.outcome === "canceled" ? session.outcome : null;
-  const style = settings.accent ? ({ "--accent": settings.accent, "--on-accent": onColor(settings.accent) } as React.CSSProperties) : undefined;
+  const style = settings.accent
+    ? ({ "--accent": settings.accent, "--on-accent": onColor(settings.accent), "--flow-primary": settings.accent, "--on-flow-primary": onColor(settings.accent) } as React.CSSProperties)
+    : undefined;
   const { FlowAccent, KeptMark } = await themeSlots();
+  // The plan's price lets the offer say what it costs. Previews have no customer: a monthly $99 plan.
+  const [cust] = session.customerId ? await (await getDb()).select({ interval: customers.interval }).from(customers).where(eq(customers.id, session.customerId)) : [];
+  const interval: "month" | "year" | null = cust?.interval === "year" ? "year" : cust?.interval === "month" || !session.customerId ? "month" : null;
+  const price = session.mrrCents > 0 && interval ? { mrrCents: session.mrrCents, currency: session.currency, interval } : null;
   return (
     <main className="flow-page" data-theme={theme} data-mode="light" style={style}>
       <CancelFlow
@@ -53,6 +62,7 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
         supportEmail={settings.supportEmail}
         accent={<FlowAccent />}
         kept={<KeptMark />}
+        price={price}
       />
     </main>
   );

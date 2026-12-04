@@ -20,12 +20,19 @@
 .buoy-waves {
   position: absolute;
   inset: auto 0 0;
-  height: 56px;
+  height: 22px;
   opacity: 0.5;
   pointer-events: none;
-  background:
-    radial-gradient(18px 8px at 18px 0, transparent 96%, color-mix(in oklab, var(--stamp) 16%, transparent) 100%) 0 18px / 36px 12px repeat-x,
-    radial-gradient(18px 8px at 18px 0, transparent 96%, color-mix(in oklab, var(--stamp) 10%, transparent) 100%) 18px 34px / 36px 12px repeat-x;
+  z-index: 0;
+  background: radial-gradient(18px 8px at 18px 0, transparent 96%, color-mix(in oklab, var(--stamp) 16%, transparent) 100%) 0 10px / 36px 12px repeat-x;
+}
+/* In the cancel card the waves sit under the footer, never through its text. */
+[data-theme="harbor"] .flow-card {
+  padding-bottom: 34px;
+}
+[data-theme="harbor"] .flow-card > :not(.buoy-waves) {
+  position: relative;
+  z-index: 1;
 }
 .brass-pill {
   display: inline-flex;

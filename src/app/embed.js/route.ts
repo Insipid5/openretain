@@ -2,7 +2,8 @@
  * The embed script. Add it once:  <script src="https://<your-openretain>/embed.js" data-workspace="ws_..." defer></script>
  * Then any element with data-openretain-cancel data-customer="cus_..." data-hash="<hmac>" [data-subscription] [data-locale]
  * opens the cancel flow in a modal. OpenRetain.open({ customer, hash, subscription, locale }) does the same from code.
- * When the flow ends the page gets a window "openretain" CustomEvent with detail "saved", "canceled" or "close".
+ * When the modal closes (the customer clicks Done, the X, Escape or the backdrop) the page gets a window "openretain"
+ * CustomEvent with detail "saved", "canceled" (how the flow ended) or "close" (left without a decision).
  */
 const SCRIPT = String.raw`(function () {
   if (window.OpenRetain) return;
@@ -10,9 +11,11 @@ const SCRIPT = String.raw`(function () {
   var origin = new URL(me.src).origin;
   var workspace = me.getAttribute("data-workspace");
   var overlay = null;
+  var outcome = null;
   function close(evt) {
     if (overlay) { overlay.remove(); overlay = null; document.documentElement.style.overflow = ""; }
-    window.dispatchEvent(new CustomEvent("openretain", { detail: evt || "close" }));
+    window.dispatchEvent(new CustomEvent("openretain", { detail: outcome || evt || "close" }));
+    outcome = null;
   }
   function open(o) {
     if (!o || !o.customer || !o.hash) { console.error("OpenRetain: pass customer (cus_...) and hash"); return; }
@@ -35,8 +38,9 @@ const SCRIPT = String.raw`(function () {
   }
   window.addEventListener("message", function (e) {
     if (e.origin !== origin || !e.data || e.data.source !== "openretain") return;
+    // The end screens say what happened and close on Done; the outcome is reported when the modal closes.
     if (e.data.event === "close") close("close");
-    else setTimeout(function () { close(e.data.event); }, 2200);
+    else outcome = e.data.event;
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && overlay) close("close"); });
   document.addEventListener("click", function (e) {

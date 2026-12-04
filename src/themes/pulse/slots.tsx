@@ -94,7 +94,7 @@ function PulseKpiGrid({ items, className, columns = 4 }: { items: KpiItem[]; cla
     <div className={cn("grid gap-2.5", gridCols[columns], className)}>
       {items.map((k) => (
         <div key={k.label} className="vital-card flex min-w-0 flex-col py-3.5 pr-4 pl-5">
-          <div className="flex items-start justify-between gap-1 text-muted label">
+          <div className="flex min-h-[2lh] items-start justify-between gap-1 leading-snug text-muted label">
             <span>{k.short ? <span className="sm:hidden">{k.short}</span> : null}<span className={k.short ? "hidden sm:inline" : undefined}>{k.label}</span></span>
             {k.hint ? <Info>{k.hint}</Info> : null}
           </div>
@@ -102,8 +102,8 @@ function PulseKpiGrid({ items, className, columns = 4 }: { items: KpiItem[]; cla
             {k.value}
           </div>
           <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-2 text-[12px] leading-snug text-muted">
-            {k.delta !== undefined ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
-            {k.sub ? <span>{k.sub}</span> : null}
+            {k.delta !== undefined && k.delta !== null ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
+            {k.sub ? <span className="basis-full">{k.sub}</span> : null}
           </div>
         </div>
       ))}
@@ -131,8 +131,8 @@ function PulseLoginFrame({ title, children }: { title: string; children: ReactNo
 
 function PulseFlowAccent() {
   return (
-    <svg viewBox="0 0 120 24" aria-hidden className="pointer-events-none absolute -top-2.5 left-1/2 h-6 w-[120px] -translate-x-1/2">
-      <polyline points="0,12 40,12 48,3 56,21 64,12 120,12" fill="none" stroke="var(--accent)" strokeWidth="2" />
+    <svg viewBox="0 0 120 16" aria-hidden className="pointer-events-none absolute top-[3px] right-0 left-0 h-4 w-full" preserveAspectRatio="none">
+      <polyline points="0,1 52,1 56,1 59,12 63,4 66,1 120,1" fill="none" stroke="var(--accent)" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   );
 }
