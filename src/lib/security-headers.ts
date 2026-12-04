@@ -5,7 +5,7 @@
  * 'unsafe-inline'; no user-supplied HTML is ever rendered, and everything else is
  * locked to this origin.
  */
-export function contentSecurityPolicy(dev: boolean): string {
+export function contentSecurityPolicy(dev: boolean, frameable = false): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
@@ -13,7 +13,9 @@ export function contentSecurityPolicy(dev: boolean): string {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self'${dev ? " ws: wss:" : ""}`,
-    "frame-ancestors 'none'",
+    // The customer-facing cancel flow is shown inside your app by embed.js, so it may be framed by any site.
+    // It holds no admin data: the session id in its URL is its only credential.
+    frameable ? "frame-ancestors *" : "frame-ancestors 'none'",
     "frame-src 'none'",
     "manifest-src 'self'",
     "worker-src 'self'",
@@ -23,10 +25,10 @@ export function contentSecurityPolicy(dev: boolean): string {
   ].join("; ");
 }
 
-export function securityHeaders(dev: boolean): { key: string; value: string }[] {
+export function securityHeaders(dev: boolean, frameable = false): { key: string; value: string }[] {
   const headers = [
-    { key: "Content-Security-Policy", value: contentSecurityPolicy(dev) },
-    { key: "X-Frame-Options", value: "DENY" },
+    { key: "Content-Security-Policy", value: contentSecurityPolicy(dev, frameable) },
+    ...(frameable ? [] : [{ key: "X-Frame-Options", value: "DENY" }]),
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },

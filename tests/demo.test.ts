@@ -1,18 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_ITEMS, demoRows } from "@/lib/demo/seed";
+import { demoData, demoFlows } from "@/lib/demo/seed";
+
+const today = new Date("2026-12-04T12:00:00Z");
 
 describe("demo data", () => {
   it("is deterministic so screenshots are stable", () => {
-    expect(demoRows(1)).toEqual(demoRows(1));
-    expect(demoRows(1)).toHaveLength(DEMO_ITEMS);
+    expect(demoData(today)).toEqual(demoData(today));
   });
-  it("looks real: no zero or empty values", () => {
-    for (const r of demoRows(1)) {
-      expect(r.name.length).toBeGreaterThan(2);
-      expect(r.amount).toBeGreaterThan(0);
-    }
+  it("looks real: customers, a few cancel flows a day, recovered and open payments", () => {
+    const d = demoData(today);
+    expect(d.people.length).toBeGreaterThan(100);
+    expect(d.sessions.length).toBeGreaterThan(150);
+    for (const p of d.people) expect(p.mrrCents).toBeGreaterThan(0);
+    const statuses = new Set(d.payments.map((p) => p.status));
+    expect(statuses).toEqual(new Set(["open", "recovered", "lost"]));
+    const saved = d.sessions.filter((s) => s.outcome === "saved").length;
+    const decided = d.sessions.filter((s) => s.outcome).length;
+    expect(saved / decided).toBeGreaterThan(0.15);
+    expect(saved / decided).toBeLessThan(0.5);
+  });
+  it("is relative to today, so a long-running demo never shows an empty month", () => {
+    const d = demoData(today);
+    const newest = Math.max(...d.sessions.map((s) => s.startedAt.getTime()));
+    expect(today.getTime() - newest).toBeLessThan(2 * 86_400_000);
   });
   it("uses two currencies, so conversion paths run in every demo", () => {
-    expect(new Set(demoRows(1).map((r) => r.currency))).toEqual(new Set(["USD", "EUR"]));
+    expect(new Set(demoData(today).people.map((p) => p.currency))).toEqual(new Set(["USD", "EUR"]));
+  });
+  it("has an A/B test: two active flows on the same segment", () => {
+    const active = demoFlows().filter((f) => f.status === "active" && Object.keys(f.segment).length === 0);
+    expect(active).toHaveLength(2);
+  });
+});
+
+describe("demo data has nothing in the future", () => {
+  it("no session, failure or recovery after today", () => {
+    const d = demoData(today);
+    for (const s of d.sessions) expect(s.startedAt.getTime()).toBeLessThanOrEqual(today.getTime());
+    for (const p of d.payments) {
+      expect(p.failedAt.getTime()).toBeLessThanOrEqual(today.getTime());
+      if (p.resolvedAt) expect(p.resolvedAt.getTime()).toBeLessThanOrEqual(today.getTime());
+    }
   });
 });

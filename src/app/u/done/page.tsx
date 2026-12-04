@@ -1,0 +1,21 @@
+export const metadata = { title: "Payment details", robots: { index: false, follow: false } };
+
+const MESSAGES: Record<string, [string, string]> = {
+  ok: ["Thank you!", "Your card is updated. We retry the open payment right away; you don't need to do anything else."],
+  settled: ["All set", "This payment is already settled, or the link has expired. Nothing else to do."],
+  invalid: ["This link is not valid", "It may have been replaced by a newer email. Use the link in the latest email we sent you."],
+  busy: ["Too many tries", "Wait a minute and open the link again."],
+  error: ["Something went wrong", "We couldn't open the payment page. Please try again in a few minutes."],
+};
+
+export default async function Done({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
+  const [title, body] = MESSAGES[(await searchParams).state ?? "ok"] ?? MESSAGES.ok!;
+  return (
+    <main className="flow-page">
+      <section className="flow-card flow-done">
+        <h1>{title}</h1>
+        <p className="muted">{body}</p>
+      </section>
+    </main>
+  );
+}

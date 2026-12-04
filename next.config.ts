@@ -21,7 +21,12 @@ const config: NextConfig = {
   devIndicators: false,
   outputFileTracingIncludes: { "/**": ["./drizzle/**/*"] },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders(dev) }];
+    return [
+      // Everything except the customer-facing cancel flow: never framed.
+      { source: "/((?!flow/|u/done).*)", headers: securityHeaders(dev) },
+      { source: "/flow/:path*", headers: securityHeaders(dev, true) },
+      { source: "/u/done", headers: securityHeaders(dev, true) },
+    ];
   },
 };
 

@@ -30,6 +30,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </form>
         ) : null}
         <Link className="nav" href="/">Overview</Link>
+        <Link className="nav" href="/flows">Cancel flows</Link>
+        <Link className="nav" href="/feedback">Feedback</Link>
+        <Link className="nav" href="/recovery">Failed payments</Link>
+        <Link className="nav" href="/customers">Customers</Link>
+        <Link className="nav" href="/install">Install</Link>
         <Link className="nav" href="/connections">Connections</Link>
         <Link className="nav" href="/settings">Settings</Link>
         {v.isOwner || v.kind === "demo" ? <Link className="nav" href="/team">Team</Link> : null}

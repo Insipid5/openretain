@@ -145,7 +145,7 @@ export function demoData(today: Date) {
       plan: plan.name,
       priceId: plan.priceId,
       interval: plan.interval,
-      mrrCents: Math.round((eur ? plan.cents * 0.93 : plan.cents) * (plan.name === "Team" && i % 6 === 0 ? 2 : 1)),
+      mrrCents: Math.round((eur ? Math.round((plan.cents * 0.93) / 100) * 100 : plan.cents) * (plan.name === "Team" && i % 6 === 0 ? 2 : 1)),
       currency: eur ? "EUR" : "USD",
       customerSince: since,
       status: "active",
@@ -166,7 +166,7 @@ export function demoData(today: Date) {
   }[] = [];
   const fl = demoFlows();
   for (let d = 0; d < DEMO_DAYS; d++) {
-    const n = Math.floor(rnd() * (1.6 + (d / DEMO_DAYS) * 2.2) + 0.6);
+    const n = Math.floor(rnd() * (2 + (d / DEMO_DAYS) * 3) + 0.8);
     for (let k = 0; k < n; k++) {
       const person = Math.floor(rnd() * people.length);
       const p = people[person]!;
@@ -208,7 +208,16 @@ export function demoData(today: Date) {
       reason: pick(declines),
     });
   }
-  return { people, sessions, payments };
+  // Nothing in the future: a payment "recovered" after today is still open, and only emails already due were sent.
+  for (const p of payments) {
+    if (p.resolvedAt && p.resolvedAt > today) {
+      p.status = "open";
+      p.resolvedAt = null;
+    }
+    const due = DEFAULT_DUNNING.filter((s) => p.failedAt.getTime() + s.day * DAY + 3600_000 <= (p.resolvedAt ?? today).getTime()).length;
+    p.emailsSent = p.status === "lost" ? Math.max(due, 1) : Math.min(p.emailsSent, Math.max(1, due));
+  }
+  return { people, sessions: sessions.filter((s) => s.startedAt <= today), payments: payments.filter((p) => p.failedAt <= today) };
 }
 
 async function wipe(db: Db, workspaceId: number) {
@@ -240,7 +249,9 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   const { people, sessions, payments } = demoData(today);
   const custRows = await db
     .insert(customers)
-    .values(people.map(({ priceId: _p, ...p }) => ({ ...p, workspaceId: wsId })))
+    .values(
+      people.map((p) => ({ stripeId: p.stripeId, name: p.name, email: p.email, plan: p.plan, interval: p.interval, mrrCents: p.mrrCents, currency: p.currency, customerSince: p.customerSince, status: p.status, workspaceId: wsId })),
+    )
     .returning({ id: customers.id });
 
   const canceledPeople = new Set<number>();
@@ -304,7 +315,8 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     };
   });
   if (payRows.length) await db.insert(failedPayments).values(payRows);
-  for (let i = 0; i < evs.length; i += 300) await db.insert(events).values(evs.slice(i, i + 300));
+  const past = evs.filter((e) => !e.at || e.at <= today);
+  for (let i = 0; i < past.length; i += 300) await db.insert(events).values(past.slice(i, i + 300));
   for (const i of canceledPeople) await db.update(customers).set({ status: "canceled" }).where(eq(customers.id, custRows[i]!.id));
   const open = new Set(payments.filter((p) => p.status === "open").map((p) => p.person));
   for (const i of open) await db.update(customers).set({ status: "past_due" }).where(eq(customers.id, custRows[i]!.id));
