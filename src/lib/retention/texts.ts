@@ -1,4 +1,4 @@
-import type { DunningStep, FlowTexts, Offer, Reason } from "@/db/schema";
+import type { DunningStep, FlowTexts, LifecycleSettings, Offer, Reason } from "@/db/schema";
 
 export const DEFAULT_TEXTS: FlowTexts = {
   title: "Before you go",
@@ -30,6 +30,40 @@ export const DEFAULT_DUNNING: DunningStep[] = [
   { day: 3, subject: "Reminder: update your card to keep {brand}", body: "Hi {name},\n\nYour last payment of {amount} is still open. Update your card in one minute:\n{link}\n\n{brand}" },
   { day: 7, subject: "Your {brand} account will be paused soon", body: "Hi {name},\n\nWe've tried a few times but the payment of {amount} still fails. Update your card to keep your account active:\n{link}\n\n{brand}" },
 ];
+
+/** Lifecycle emails beyond dunning. Placeholders: {name} {brand} {link} {date}. */
+export const DEFAULT_LIFECYCLE: LifecycleSettings = {
+  cardExpiry: {
+    enabled: true,
+    days: 14,
+    subject: "Your card for {brand} expires soon",
+    body: "Hi {name},\n\nThe card we charge for {brand} expires on {date}. Add a new one now so nothing gets interrupted:\n{link}\n\nThanks,\n{brand}",
+  },
+  pauseEnding: {
+    enabled: true,
+    days: 3,
+    subject: "Your {brand} pause ends on {date}",
+    body: "Hi {name},\n\nWelcome back soon: your paused subscription resumes on {date} and billing starts again then. Check that your card is up to date:\n{link}\n\n{brand}",
+  },
+  winback: {
+    enabled: false,
+    days: 30,
+    subject: "Come back to {brand}?",
+    body: "Hi {name},\n\nYou left {brand} on {date}. A lot has changed since, and we'd love to have you back. Here is an offer to make it easy:\n{link}\n\n{brand}",
+    percentOff: 30,
+    durationMonths: 3,
+  },
+};
+
+/** The workspace's lifecycle emails with every missing key filled from the defaults. */
+export function lifecycleOf(saved: Partial<LifecycleSettings> | null | undefined): LifecycleSettings {
+  const s = saved ?? {};
+  return {
+    cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...s.cardExpiry },
+    pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, ...s.pauseEnding },
+    winback: { ...DEFAULT_LIFECYCLE.winback, ...s.winback },
+  };
+}
 
 /** Keys a translation can override: texts, reason labels and offer titles/bodies. */
 export function translationKeys(reasons: Reason[], offers: Offer[]): string[] {

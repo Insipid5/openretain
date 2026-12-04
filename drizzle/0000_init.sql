@@ -48,11 +48,23 @@ CREATE TABLE "customers" (
 	"email" text,
 	"name" text,
 	"plan" text,
+	"price_id" text,
 	"interval" text,
 	"mrr_cents" integer DEFAULT 0 NOT NULL,
 	"currency" text DEFAULT 'USD' NOT NULL,
 	"status" text DEFAULT 'active' NOT NULL,
 	"customer_since" timestamp with time zone,
+	"card_exp_month" integer,
+	"card_exp_year" integer,
+	"pause_resumes_at" timestamp with time zone,
+	"discount_ends_at" timestamp with time zone,
+	"canceled_at" timestamp with time zone,
+	"card_notice_for" text,
+	"card_notice_at" timestamp with time zone,
+	"card_link_hash" text,
+	"pause_notice_for" timestamp with time zone,
+	"winback_sent_at" timestamp with time zone,
+	"winback_link_hash" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -141,6 +153,7 @@ CREATE TABLE "retention_settings" (
 	"powered_by" boolean DEFAULT true NOT NULL,
 	"dunning_enabled" boolean DEFAULT true NOT NULL,
 	"dunning_steps" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"lifecycle" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "retention_settings_public_id_unique" UNIQUE("public_id")
 );

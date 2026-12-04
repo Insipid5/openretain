@@ -1,5 +1,5 @@
 {
-  "id": "eeba52cb-52ca-4b6b-b0cb-c2a43fb32828",
+  "id": "c1ffa4e2-8337-4039-b735-e14a3fc9d529",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -412,6 +412,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "price_id": {
+          "name": "price_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "interval": {
           "name": "interval",
           "type": "text",
@@ -442,6 +448,72 @@
         "customer_since": {
           "name": "customer_since",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_exp_month": {
+          "name": "card_exp_month",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_exp_year": {
+          "name": "card_exp_year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pause_resumes_at": {
+          "name": "pause_resumes_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_ends_at": {
+          "name": "discount_ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "canceled_at": {
+          "name": "canceled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_notice_for": {
+          "name": "card_notice_for",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_notice_at": {
+          "name": "card_notice_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "card_link_hash": {
+          "name": "card_link_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pause_notice_for": {
+          "name": "pause_notice_for",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "winback_sent_at": {
+          "name": "winback_sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "winback_link_hash": {
+          "name": "winback_link_hash",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -1206,6 +1278,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "lifecycle": {
+          "name": "lifecycle",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "updated_at": {
           "name": "updated_at",

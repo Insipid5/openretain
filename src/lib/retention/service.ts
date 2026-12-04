@@ -1,17 +1,19 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
-import { and, asc, eq, gte, isNotNull, isNull, like, lte, ne, or } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notLike, or } from "drizzle-orm";
 import { getDb } from "@/db";
-import { cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer } from "@/db/schema";
+import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer, type Reason } from "@/db/schema";
 import { appSecret, env } from "@/lib/env";
 import { connectionSecrets } from "@/lib/connections";
-import { getMailer } from "@/lib/mail";
+import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch } from "@/lib/outbound";
-import { DemoStripe, RestStripe, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
-import { formatMoney } from "./mrr";
+import { cardOf, DemoStripe, RestStripe, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
+import { chooseAdaptive } from "./bandit";
+import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
 import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from "./signing";
-import { DEFAULT_DUNNING, dueStep, fillTemplate, localize, offerSummary, pickLocale } from "./texts";
+import { cardEmailDue, cardExpiresAt, longDate, pauseEmailDue, winbackDue } from "./lifecycle";
+import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale } from "./texts";
 import { tagFeedback } from "./themes";
 
 export class FlowError extends Error {
@@ -60,13 +62,17 @@ export async function stripeFor(workspaceId: number): Promise<StripeApi | null> 
 
 /* ----------------------------------------------------------------------------------------------- customers */
 
-export async function upsertCustomer(workspaceId: number, c: Pick<CustomerInfo, "id" | "email" | "name" | "createdAt">, sub?: SubscriptionInfo | null, status?: string) {
+export async function upsertCustomer(workspaceId: number, c: Pick<CustomerInfo, "id" | "email" | "name" | "createdAt" | "card">, sub?: SubscriptionInfo | null, status?: string) {
   const db = await getDb();
   const data = {
     email: c.email,
     name: c.name,
     plan: sub?.plan ?? null,
+    priceId: sub?.priceId ?? null,
     interval: sub?.interval ?? null,
+    // Lifecycle facts (at-risk score, card-expiry and pause emails), read where Stripe already answered for this customer.
+    ...(c.card !== undefined ? { cardExpMonth: c.card?.expMonth ?? null, cardExpYear: c.card?.expYear ?? null } : {}),
+    ...(sub ? { pauseResumesAt: sub.pauseResumesAt, discountEndsAt: sub.discountEndsAt } : {}),
     mrrCents: sub?.mrrCents ?? 0,
     currency: sub?.currency ?? "USD",
     status: status ?? sub?.status ?? "active",
@@ -177,14 +183,19 @@ async function openSession(sessionId: string) {
 }
 
 /** Saves the survey answer; returns the offer to show next (or null: go to the cancel confirmation). */
-export async function answer(sessionId: string, reasonId: string, feedback: string): Promise<Offer | null> {
+export async function answer(sessionId: string, reasonId: string, feedback: string, rnd: () => number = Math.random): Promise<Offer | null> {
   const { session, content } = await openSession(sessionId);
   const reason = content.reasons.find((r) => r.id === reasonId);
   if (!reason) throw new FlowError("Pick one of the answers.");
   const text = feedback.trim().slice(0, 2000) || null;
-  const offerId = reason.offerId === "none" ? null : (reason.offerId || (await defaultOfferId(session.flowId)));
-  let offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
-  if (offer && !isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind))) offer = null;
+  let offer: Offer | null;
+  if (reason.offerId === ADAPTIVE) {
+    offer = await adaptiveOffer(session, reason, content.offers, isPreview(sessionId), rnd);
+  } else {
+    const offerId = reason.offerId === "none" ? null : (reason.offerId || (await defaultOfferId(session.flowId)));
+    offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
+    if (offer && !isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind))) offer = null;
+  }
   const db = await getDb();
   await db
     .update(cancelSessions)
@@ -217,6 +228,35 @@ async function tookOfferRecently(customerId: number | null, kind: string, except
     )
     .limit(1);
   return Boolean(hit);
+}
+
+/** Accepts and declines per offer for one answer of one flow, from decided sessions (previews left out). */
+export async function armStats(flowId: number, reasonId: string): Promise<Map<string, { accepted: number; declined: number }>> {
+  const db = await getDb();
+  const rows = await db
+    .select({ offerId: cancelSessions.offerId, outcome: cancelSessions.outcome })
+    .from(cancelSessions)
+    .where(and(eq(cancelSessions.flowId, flowId), eq(cancelSessions.reasonId, reasonId), eq(cancelSessions.offerShown, true), isNotNull(cancelSessions.offerId), notLike(cancelSessions.id, "pv_%")));
+  const m = new Map<string, { accepted: number; declined: number }>();
+  for (const r of rows) {
+    if (r.outcome !== "saved" && r.outcome !== "canceled") continue;
+    const st = m.get(r.offerId!) ?? { accepted: 0, declined: 0 };
+    if (r.outcome === "saved") st.accepted++;
+    else st.declined++;
+    m.set(r.offerId!, st);
+  }
+  return m;
+}
+
+/** An "adaptive" answer: Thompson sampling over its candidate offers, skipping offers this customer may not get again. */
+async function adaptiveOffer(session: { flowId: number | null; customerId: number | null }, reason: Reason, offers: Offer[], preview: boolean, rnd: () => number): Promise<Offer | null> {
+  const candidates = (reason.candidates ?? []).map((id) => offers.find((o) => o.id === id)).filter((o): o is Offer => Boolean(o));
+  if (!candidates.length) return null;
+  const blockedKinds = new Set<string>();
+  if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind)) blockedKinds.add(kind);
+  const stats = session.flowId ? await armStats(session.flowId, reason.id) : new Map();
+  const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind), rnd);
+  return candidates.find((c) => c.id === id) ?? null;
 }
 
 async function defaultOfferId(flowId: number | null): Promise<string | null> {
@@ -430,7 +470,8 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       if (!customerStripe) return "ignored";
       const cid = await customerIdByStripe(workspaceId, customerStripe);
       if (!cid) return "unknown customer";
-      await db.update(customers).set({ status: "canceled", updatedAt: new Date() }).where(eq(customers.id, cid));
+      const endedAt = typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : new Date();
+      await db.update(customers).set({ status: "canceled", canceledAt: endedAt, pauseResumesAt: null, discountEndsAt: null, updatedAt: new Date() }).where(eq(customers.id, cid));
       const lost = await db
         .update(failedPayments)
         .set({ status: "lost", resolvedAt: new Date() })
@@ -441,16 +482,54 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
     }
     case "customer.subscription.updated": {
       if (!customerStripe) return "ignored";
+      const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
+      if (!cust) return "unknown customer";
+      const pause = o.pause_collection as { resumes_at?: number | null } | null | undefined;
+      const items = (o.items as { data?: (StripeItemLike & { price: { id?: string } })[] } | undefined)?.data ?? [];
+      // Webhook payloads carry discount ids only, so this MRR is before discounts: compare it with the list price we knew.
+      const listMrr = items.length ? subscriptionMrrCents(items, []) : null;
+      const priceId = items[0]?.price.id ?? null;
+      const downgraded = listMrr !== null && priceId !== null && cust.priceId !== null && priceId !== cust.priceId && listMrr < cust.mrrCents;
+      await db
+        .update(customers)
+        .set({
+          status: str(o.status) ?? "active",
+          pauseResumesAt: pause?.resumes_at ? new Date(pause.resumes_at * 1000) : null,
+          ...(priceId ? { priceId } : {}),
+          ...(downgraded ? { mrrCents: listMrr! } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(customers.id, cust.id));
+      if (downgraded) await addEvent(workspaceId, cust.id, "downgraded", `Moved to a cheaper plan (${priceId})`, listMrr!, cust.currency);
+      return downgraded ? "downgrade recorded" : "status updated";
+    }
+    case "customer.discount.created":
+    case "customer.discount.updated":
+    case "customer.discount.deleted": {
+      // Discount objects carry their end; the at-risk score watches discounts that run out soon.
+      if (!customerStripe || !str(o.subscription)) return "ignored";
       const cid = await customerIdByStripe(workspaceId, customerStripe);
       if (!cid) return "unknown customer";
-      await db.update(customers).set({ status: str(o.status) ?? "active", updatedAt: new Date() }).where(eq(customers.id, cid));
-      return "status updated";
+      const end = ev.type === "customer.discount.deleted" || typeof o.end !== "number" ? null : new Date((o.end as number) * 1000);
+      await db.update(customers).set({ discountEndsAt: end, updatedAt: new Date() }).where(eq(customers.id, cid));
+      return end ? "discount end recorded" : "discount cleared";
+    }
+    case "payment_method.automatically_updated":
+    case "payment_method.updated": {
+      if (!customerStripe) return "ignored";
+      const card = cardOf(o as Parameters<typeof cardOf>[0]);
+      const cid = await customerIdByStripe(workspaceId, customerStripe);
+      if (!cid || !card) return "ignored";
+      await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cid));
+      return "card expiry updated";
     }
     case "payment_method.attached": {
       // A new card: retry every open failed invoice of this customer now, instead of waiting for the next retry.
       if (!customerStripe) return "ignored";
       const cid = await customerIdByStripe(workspaceId, customerStripe);
       if (!cid) return "unknown customer";
+      const card = cardOf(o as Parameters<typeof cardOf>[0]);
+      if (card) await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cid));
       const open = await db.select().from(failedPayments).where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open")));
       if (!open.length) return "no open invoices";
       const stripe = await stripeFor(workspaceId);
@@ -558,7 +637,7 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl): P
   return result;
 }
 
-/** The update-card link from a dunning email: a fresh Stripe page for this customer, valid for 14 days. */
+/** The update-card link from a dunning, card-expiry or pause email: a fresh Stripe page for this customer, valid for 14 (dunning) or 30 days. */
 export async function updateCardUrl(token: string, returnUrl: string): Promise<string> {
   if (!/^[A-Za-z0-9_-]{32}$/.test(token)) throw new FlowError("This link is not valid.", 404);
   const db = await getDb();
@@ -567,11 +646,162 @@ export async function updateCardUrl(token: string, returnUrl: string): Promise<s
     .from(failedPayments)
     .innerJoin(customers, eq(customers.id, failedPayments.customerId))
     .where(eq(failedPayments.linkHash, sha256(token)));
-  if (!row) throw new FlowError("This link is not valid or was replaced by a newer email.", 404);
+  if (!row) {
+    // A card-expiry or pause-ending email: the link belongs to the customer, not to a failed invoice.
+    const [c] = await db.select().from(customers).where(eq(customers.cardLinkHash, sha256(token)));
+    if (!c) throw new FlowError("This link is not valid or was replaced by a newer email.", 404);
+    if (c.status === "canceled") throw new FlowError("This subscription has ended.", 410);
+    if (!c.cardNoticeAt || Date.now() - c.cardNoticeAt.getTime() > 30 * DAY) throw new FlowError("This link has expired.", 410);
+    const stripe = await stripeFor(c.workspaceId);
+    if (!stripe) throw new FlowError("Payments are not connected.", 503);
+    await addEvent(c.workspaceId, c.id, "update_card_opened", "Opened the update-card link");
+    return stripe.updateCardUrl(c.stripeId, returnUrl);
+  }
   if (row.fp.status !== "open") throw new FlowError("This payment is already settled. Thank you!", 410);
   if (row.fp.lastEmailAt && Date.now() - row.fp.lastEmailAt.getTime() > 14 * DAY) throw new FlowError("This link has expired.", 410);
   const stripe = await stripeFor(row.fp.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
   await addEvent(row.fp.workspaceId, row.fp.customerId, "update_card_opened", "Opened the update-card link");
   return stripe.updateCardUrl(row.stripeId, returnUrl);
+}
+
+/* ----------------------------------------------------------------------------------------------- lifecycle emails */
+
+export interface LifecycleResult {
+  sent: { cardExpiry: number; pauseEnding: number; winback: number };
+  skipped: string[];
+}
+
+/** Derived per-customer tokens, so every email for the same customer carries the same working link. */
+function customerToken(kind: "card" | "back", customerId: number): string {
+  return createHmac("sha256", appSecret()).update(`${kind}:c:${customerId}`).digest("base64url").slice(0, 32);
+}
+
+/**
+ * Card-expiry, pause-ending and win-back emails. Called by /api/cron next to runDunning. Each email is claimed with a
+ * conditional update before it is sent (overlapping runs send it once) and the claim is undone when the send fails.
+ * Never sends in the demo; tests inject a mailer (and get the production path otherwise).
+ */
+export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | null; publicUrl?: string | null } = {}): Promise<LifecycleResult> {
+  const result: LifecycleResult = { sent: { cardExpiry: 0, pauseEnding: 0, winback: 0 }, skipped: [] };
+  if (env.demo && !opts.mailer) return { ...result, skipped: ["demo mode"] };
+  const mailer = opts.mailer ?? getMailer();
+  if (!mailer) return { ...result, skipped: ["no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM"] };
+  const publicUrl = opts.publicUrl === undefined ? env.publicUrl : opts.publicUrl;
+  const db = await getDb();
+  const all = await db.select().from(retentionSettings);
+  for (const settings of all) {
+    const lc = lifecycleOf(settings.lifecycle);
+    if (!lc.cardExpiry.enabled && !lc.pauseEnding.enabled && !lc.winback.enabled) continue;
+    const ws = settings.workspaceId;
+    const brand = settings.brandName || "us";
+    const rows = await db
+      .select()
+      .from(customers)
+      .where(
+        and(
+          eq(customers.workspaceId, ws),
+          isNotNull(customers.email),
+          or(isNotNull(customers.cardExpYear), isNotNull(customers.pauseResumesAt), isNotNull(customers.canceledAt)),
+        ),
+      );
+    const send = async (to: string, tpl: { subject: string; body: string }, vars: Record<string, string>) => {
+      await mailer.send({ to, subject: fillTemplate(tpl.subject, vars), text: fillTemplate(tpl.body, vars) });
+      return fillTemplate(tpl.subject, vars);
+    };
+    for (const c of rows) {
+      const name = c.name || "there";
+      const live = c.status !== "canceled";
+      // Card expiry: N days before the card stops working.
+      const key = live && lc.cardExpiry.enabled ? cardEmailDue(c, lc.cardExpiry.days, now) : null;
+      if (key) {
+        if (!publicUrl) result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the update-card link cannot be built`);
+        else {
+          const claimed = await db
+            .update(customers)
+            .set({ cardNoticeFor: key, cardNoticeAt: now })
+            .where(and(eq(customers.id, c.id), or(isNull(customers.cardNoticeFor), ne(customers.cardNoticeFor, key))))
+            .returning({ id: customers.id });
+          if (claimed.length) {
+            const token = customerToken("card", c.id);
+            const date = longDate(new Date(cardExpiresAt(c.cardExpMonth!, c.cardExpYear!).getTime() - DAY));
+            try {
+              const subject = await send(c.email!, lc.cardExpiry, { name, brand, link: `${publicUrl}/u/${token}`, date });
+              await db.update(customers).set({ cardLinkHash: sha256(token) }).where(eq(customers.id, c.id));
+              await addEvent(ws, c.id, "card_expiry_email", subject);
+              result.sent.cardExpiry++;
+            } catch (err) {
+              await db.update(customers).set({ cardNoticeFor: c.cardNoticeFor, cardNoticeAt: c.cardNoticeAt }).where(eq(customers.id, c.id));
+              result.skipped.push(`${c.stripeId}: ${err instanceof Error ? err.message : "send failed"}`);
+            }
+          }
+        }
+      }
+      // Pause ending: N days before billing resumes.
+      if (live && lc.pauseEnding.enabled && pauseEmailDue(c, lc.pauseEnding.days, now)) {
+        if (!publicUrl) result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the update-card link cannot be built`);
+        else {
+          const resumes = c.pauseResumesAt!;
+          const claimed = await db
+            .update(customers)
+            .set({ pauseNoticeFor: resumes, cardNoticeAt: now })
+            .where(and(eq(customers.id, c.id), or(isNull(customers.pauseNoticeFor), ne(customers.pauseNoticeFor, resumes))))
+            .returning({ id: customers.id });
+          if (claimed.length) {
+            const token = customerToken("card", c.id);
+            try {
+              const subject = await send(c.email!, lc.pauseEnding, { name, brand, link: `${publicUrl}/u/${token}`, date: longDate(resumes) });
+              await db.update(customers).set({ cardLinkHash: sha256(token) }).where(eq(customers.id, c.id));
+              await addEvent(ws, c.id, "pause_reminder_email", subject);
+              result.sent.pauseEnding++;
+            } catch (err) {
+              await db.update(customers).set({ pauseNoticeFor: c.pauseNoticeFor, cardNoticeAt: c.cardNoticeAt }).where(eq(customers.id, c.id));
+              result.skipped.push(`${c.stripeId}: ${err instanceof Error ? err.message : "send failed"}`);
+            }
+          }
+        }
+      }
+      // Win-back: N days after the subscription ended.
+      if (!live && lc.winback.enabled && winbackDue(c, lc.winback.days, now)) {
+        const token = customerToken("back", c.id);
+        const link = lc.winback.url || (publicUrl && c.priceId ? `${publicUrl}/u/back/${token}` : null);
+        if (!link) {
+          result.skipped.push(`${c.stripeId}: set a win-back URL, or PUBLIC_URL for the signed comeback link`);
+          continue;
+        }
+        const claimed = await db
+          .update(customers)
+          .set({ winbackSentAt: now })
+          .where(and(eq(customers.id, c.id), or(isNull(customers.winbackSentAt), lt(customers.winbackSentAt, c.canceledAt!))))
+          .returning({ id: customers.id });
+        if (!claimed.length) continue;
+        try {
+          const subject = await send(c.email!, lc.winback, { name, brand, link, date: longDate(c.canceledAt!) });
+          if (!lc.winback.url) await db.update(customers).set({ winbackLinkHash: sha256(token) }).where(eq(customers.id, c.id));
+          await addEvent(ws, c.id, "winback_email", subject);
+          result.sent.winback++;
+        } catch (err) {
+          await db.update(customers).set({ winbackSentAt: c.winbackSentAt }).where(eq(customers.id, c.id));
+          result.skipped.push(`${c.stripeId}: ${err instanceof Error ? err.message : "send failed"}`);
+        }
+      }
+    }
+  }
+  return result;
+}
+
+/** The signed link in a win-back email: a Stripe Checkout for the old price with the comeback coupon. Valid 30 days. */
+export async function comebackUrl(token: string, returnUrl: string): Promise<string> {
+  if (!/^[A-Za-z0-9_-]{32}$/.test(token)) throw new FlowError("This link is not valid.", 404);
+  const db = await getDb();
+  const [c] = await db.select().from(customers).where(eq(customers.winbackLinkHash, sha256(token)));
+  if (!c || !c.priceId) throw new FlowError("This link is not valid.", 404);
+  if (c.status !== "canceled") throw new FlowError("You are already back. Welcome!", 410);
+  if (!c.winbackSentAt || Date.now() - c.winbackSentAt.getTime() > 30 * DAY) throw new FlowError("This offer has expired.", 410);
+  const settings = await getSettings(c.workspaceId);
+  const wb = lifecycleOf(settings.lifecycle).winback;
+  const stripe = await stripeFor(c.workspaceId);
+  if (!stripe) throw new FlowError("Payments are not connected.", 503);
+  await addEvent(c.workspaceId, c.id, "winback_opened", "Opened the comeback link");
+  return stripe.comebackCheckout(c.stripeId, c.priceId, clamp(wb.percentOff ?? 0, 0, 100), clamp(wb.durationMonths ?? 1, 1, 36), returnUrl);
 }

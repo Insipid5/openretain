@@ -55,6 +55,15 @@ export interface SubscriptionInfo {
   startedAt: Date;
   trialEnd: Date | null;
   cancelAtPeriodEnd: boolean;
+  /** pause_collection.resumes_at while the subscription is paused. */
+  pauseResumesAt: Date | null;
+  /** The earliest end of an expanded discount (Discount.end), if any. */
+  discountEndsAt: Date | null;
+}
+
+export interface CardInfo {
+  expMonth: number;
+  expYear: number;
 }
 
 export interface CustomerInfo {
@@ -63,6 +72,8 @@ export interface CustomerInfo {
   name: string | null;
   createdAt: Date;
   subscriptions: SubscriptionInfo[];
+  /** Expiry of the default card: the customer's invoice_settings.default_payment_method, else the subscription's. */
+  card?: CardInfo | null;
 }
 
 export interface StripeApi {
@@ -79,6 +90,8 @@ export interface StripeApi {
   payInvoice(invoiceId: string): Promise<boolean>;
   /** The invoice's status now: draft, open, paid, uncollectible or void. */
   invoiceStatus(invoiceId: string): Promise<string>;
+  /** Win-back: a Stripe Checkout page that restarts the old price, with a one-customer coupon when percentOff > 0. */
+  comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string): Promise<string>;
 }
 
 interface RawSub {
@@ -87,9 +100,28 @@ interface RawSub {
   start_date: number;
   trial_end: number | null;
   cancel_at_period_end: boolean;
+  pause_collection?: { resumes_at?: number | null } | null;
+  /** Expanded in customer(): a PaymentMethod object (or an id when not expanded). */
+  default_payment_method?: string | RawPaymentMethod | null;
   /** API 2025-03-31.basil removed the singular `discount`; `discounts` holds ids, or Discount objects when expanded. */
   discounts?: StripeDiscountLike[];
   items: { data: (StripeItemLike & { id: string; price: StripeItemLike["price"] & { id: string; nickname?: string | null; product?: string | { name?: string } } })[] };
+}
+
+interface RawPaymentMethod {
+  card?: { exp_month?: number; exp_year?: number } | null;
+}
+
+/** Card expiry of an expanded PaymentMethod (null for an id, a bank account or a missing method). */
+export function cardOf(pm: string | RawPaymentMethod | null | undefined): CardInfo | null {
+  if (!pm || typeof pm === "string" || !pm.card?.exp_month || !pm.card.exp_year) return null;
+  return { expMonth: pm.card.exp_month, expYear: pm.card.exp_year };
+}
+
+/** The earliest end of the expanded discounts (Discount.end is null for "forever" coupons). */
+function discountEnd(discounts: StripeDiscountLike[] | undefined): Date | null {
+  const ends = (discounts ?? []).map((d) => (typeof d === "object" && d && "end" in d && typeof (d as { end?: unknown }).end === "number" ? (d as { end: number }).end : null)).filter((x): x is number => x !== null);
+  return ends.length ? new Date(Math.min(...ends) * 1000) : null;
 }
 
 export function toSubscriptionInfo(s: RawSub, productNames: Record<string, string> = {}): SubscriptionInfo {
@@ -108,6 +140,8 @@ export function toSubscriptionInfo(s: RawSub, productNames: Record<string, strin
     startedAt: new Date(s.start_date * 1000),
     trialEnd: s.trial_end ? new Date(s.trial_end * 1000) : null,
     cancelAtPeriodEnd: s.cancel_at_period_end,
+    pauseResumesAt: s.pause_collection?.resumes_at ? new Date(s.pause_collection.resumes_at * 1000) : null,
+    discountEndsAt: discountEnd(s.discounts),
   };
 }
 
@@ -141,10 +175,15 @@ export class RestStripe implements StripeApi {
   }
 
   async customer(id: string): Promise<CustomerInfo> {
-    const c = await this.call<{ id: string; email: string | null; name: string | null; created: number; deleted?: boolean }>("GET", `/customers/${encodeURIComponent(id)}`);
+    // Expand stays shallow (Stripe allows four levels): the default card for its expiry, discounts for MRR and their end.
+    const c = await this.call<{ id: string; email: string | null; name: string | null; created: number; deleted?: boolean; invoice_settings?: { default_payment_method?: string | RawPaymentMethod | null } }>(
+      "GET",
+      `/customers/${encodeURIComponent(id)}`,
+      { expand: ["invoice_settings.default_payment_method"] },
+    );
     if (c.deleted) throw new StripeError("This customer was deleted in Stripe.", 404);
-    // Expand stays shallow (Stripe allows four levels); product names are read separately, discounts expanded for MRR.
-    const subs = await this.call<{ data: RawSub[] }>("GET", "/subscriptions", { customer: id, status: "all", limit: 20, expand: ["data.discounts"] });
+    // Product names are read separately (data.items.data.price.product would be five levels).
+    const subs = await this.call<{ data: RawSub[] }>("GET", "/subscriptions", { customer: id, status: "all", limit: 20, expand: ["data.discounts", "data.default_payment_method"] });
     const live = subs.data.filter((s) => ["active", "trialing", "past_due"].includes(s.status));
     const productIds = [...new Set(live.map((s) => s.items.data[0]?.price.product).filter((p): p is string => typeof p === "string"))].slice(0, 5);
     const names: Record<string, string> = {};
@@ -158,6 +197,7 @@ export class RestStripe implements StripeApi {
       name: c.name,
       createdAt: new Date(c.created * 1000),
       subscriptions: live.map((s) => toSubscriptionInfo(s, names)),
+      card: cardOf(c.invoice_settings?.default_payment_method) ?? cardOf(live[0]?.default_payment_method),
     };
   }
 
@@ -211,6 +251,29 @@ export class RestStripe implements StripeApi {
     return (await this.call<{ status: string }>("GET", `/invoices/${encodeURIComponent(invoiceId)}`)).status;
   }
 
+  async comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string) {
+    let discounts: { coupon: string }[] | undefined;
+    if (percentOff > 0) {
+      const coupon = await this.call<{ id: string }>("POST", "/coupons", {
+        percent_off: percentOff,
+        duration: "repeating",
+        duration_in_months: months,
+        name: `OpenRetain comeback ${percentOff}% x ${months}mo`,
+        max_redemptions: 1,
+      });
+      discounts = [{ coupon: coupon.id }];
+    }
+    const s = await this.call<{ url: string }>("POST", "/checkout/sessions", {
+      mode: "subscription",
+      customer: customerId,
+      line_items: [{ price: priceId, quantity: 1 }],
+      discounts,
+      success_url: successUrl,
+      cancel_url: successUrl,
+    });
+    return s.url;
+  }
+
   async payInvoice(invoiceId: string) {
     try {
       const inv = await this.call<{ status: string }>("POST", `/invoices/${encodeURIComponent(invoiceId)}/pay`, {}, `openretain-pay-${invoiceId}-${Math.floor(this.now().getTime() / 60000)}`);
@@ -235,8 +298,23 @@ export class DemoStripe implements StripeApi {
       name: "Preview customer",
       createdAt: created,
       subscriptions: [
-        { id: "sub_preview", status: "active", priceId: "price_team_monthly", plan: "Team", interval: "month", mrrCents: 9900, currency: "USD", itemId: "si_preview", startedAt: created, trialEnd: null, cancelAtPeriodEnd: false },
+        {
+          id: "sub_preview",
+          status: "active",
+          priceId: "price_team_monthly",
+          plan: "Team",
+          interval: "month",
+          mrrCents: 9900,
+          currency: "USD",
+          itemId: "si_preview",
+          startedAt: created,
+          trialEnd: null,
+          cancelAtPeriodEnd: false,
+          pauseResumesAt: null,
+          discountEndsAt: null,
+        },
       ],
+      card: { expMonth: 12, expYear: new Date().getUTCFullYear() + 2 },
     };
   }
   async applyDiscount(subId: string, p: number, m: number) {
@@ -259,6 +337,10 @@ export class DemoStripe implements StripeApi {
   }
   async invoiceStatus() {
     return "open";
+  }
+  async comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string) {
+    this.calls.push(`comeback ${customerId} ${priceId} ${percentOff}% ${months}mo`);
+    return successUrl;
   }
   async payInvoice() {
     return true;

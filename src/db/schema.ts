@@ -154,11 +154,16 @@ export interface Offer {
   contactUrl?: string;
 }
 
+/** Reason.offerId value that lets the server pick among `candidates` with Thompson sampling. */
+export const ADAPTIVE = "adaptive";
+
 export interface Reason {
   id: string;
   label: string;
-  /** Offer shown after this answer; empty = the flow's default offer. "none" = no offer. */
+  /** Offer shown after this answer; empty = the flow's default offer. "none" = no offer. "adaptive" = the best of `candidates`. */
   offerId?: string;
+  /** With offerId "adaptive": 2-4 offer ids the server chooses between (Thompson sampling on past accepts and declines). */
+  candidates?: string[];
   /** Ask for a free-text answer after this choice. */
   followUp?: boolean;
 }
@@ -217,11 +222,33 @@ export const customers = pgTable(
     email: text("email"),
     name: text("name"),
     plan: text("plan"),
+    /** Stripe price id of the subscription (win-back checkout offers the same price again). */
+    priceId: text("price_id"),
     interval: text("interval"),
     mrrCents: integer("mrr_cents").notNull().default(0),
     currency: text("currency").notNull().default("USD"),
     status: text("status").notNull().default("active"),
     customerSince: timestamp("customer_since", { withTimezone: true }),
+    /** Default card's expiry (from Stripe's default payment method). */
+    cardExpMonth: integer("card_exp_month"),
+    cardExpYear: integer("card_exp_year"),
+    /** pause_collection.resumes_at of the subscription, while paused. */
+    pauseResumesAt: timestamp("pause_resumes_at", { withTimezone: true }),
+    /** When the subscription's discount ends (Discount.end), if it has one. */
+    discountEndsAt: timestamp("discount_ends_at", { withTimezone: true }),
+    /** When the subscription ended (customer.subscription.deleted). */
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    /* Lifecycle email claims: each is set by a conditional update BEFORE the email is sent, so overlapping cron runs send once. */
+    /** "YYYY-MM" of the card expiry the expiry email was sent for. */
+    cardNoticeFor: text("card_notice_for"),
+    cardNoticeAt: timestamp("card_notice_at", { withTimezone: true }),
+    /** SHA-256 of the update-card token in the card-expiry and pause emails. */
+    cardLinkHash: text("card_link_hash"),
+    /** The pause end the reminder was sent for. */
+    pauseNoticeFor: timestamp("pause_notice_for", { withTimezone: true }),
+    winbackSentAt: timestamp("winback_sent_at", { withTimezone: true }),
+    /** SHA-256 of the signed comeback link in the win-back email. */
+    winbackLinkHash: text("winback_link_hash"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("customers_ws_stripe_idx").on(t.workspaceId, t.stripeId)],
@@ -296,6 +323,21 @@ export const events = pgTable(
   (t) => [index("events_customer_idx").on(t.customerId, t.at), index("events_ws_idx").on(t.workspaceId, t.at)],
 );
 
+/** One lifecycle email: on/off, how many days before (card expiry, pause end) or after (cancellation), and its template. */
+export interface LifecycleEmail {
+  enabled: boolean;
+  days: number;
+  subject: string;
+  body: string;
+}
+
+export interface LifecycleSettings {
+  cardExpiry: LifecycleEmail;
+  pauseEnding: LifecycleEmail;
+  /** Win-back: {link} is `url` when set, else a signed link to a Stripe Checkout for the old price with `percentOff` off. */
+  winback: LifecycleEmail & { url?: string; percentOff?: number; durationMonths?: number };
+}
+
 export interface DunningStep {
   /** Days after the first failed charge. */
   day: number;
@@ -316,5 +358,7 @@ export const retentionSettings = pgTable("retention_settings", {
   poweredBy: boolean("powered_by").notNull().default(true),
   dunningEnabled: boolean("dunning_enabled").notNull().default(true),
   dunningSteps: jsonb("dunning_steps").$type<DunningStep[]>().notNull().default([]),
+  /** Card-expiry, pause-ending and win-back emails; missing keys fall back to DEFAULT_LIFECYCLE (texts.ts). */
+  lifecycle: jsonb("lifecycle").$type<Partial<LifecycleSettings>>().notNull().default({}),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
