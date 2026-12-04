@@ -11,6 +11,8 @@ test.use({ baseURL: AUTH_URL });
 
 const PAGES = [
   { path: "/", segments: [] as string[] },
+  { path: "/why", segments: ["why"] },
+  { path: "/emails", segments: ["emails"] },
   { path: "/settings", segments: ["settings"] },
   { path: "/connections", segments: ["connections"] },
   { path: "/flows", segments: ["flows"] },
