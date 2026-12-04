@@ -38,7 +38,9 @@ for (const p of PAGES) {
 
 test("the demo is read-only and reports in one currency", async ({ page }) => {
   await page.goto("/connections");
-  await expect(page.getByRole("button", { name: "Read-only" }).first()).toBeDisabled();
+  await expect(page.getByTestId("read-only-banner")).toContainText("Read-only demo");
+  await expect(page.getByRole("button", { name: /^Save/ })).toHaveCount(0);
+  await expect(page.locator("[data-provider=stripe]")).toContainText("Connected");
   await page.goto("/");
   await expect(page.getByText(/last 30 days, in USD/)).toBeVisible();
   await expect(page.getByText(/Add a rate for/)).toHaveCount(0);
@@ -76,5 +78,41 @@ test("an adaptive answer shows its candidates' numbers on the flow page", async 
 test("lifecycle emails are configurable but read-only in the demo", async ({ page }) => {
   await page.goto("/emails");
   for (const id of ["cardExpiry", "pauseEnding", "winback"]) await expect(page.getByTestId(`lifecycle-${id}`)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Read-only" })).toBeDisabled();
+  await expect(page.getByTestId("read-only-banner")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Save/ })).toHaveCount(0);
+});
+
+test("report pages carry no read-only banner; every settings page carries exactly one", async ({ page }) => {
+  for (const path of ["/", "/why", "/feedback", "/customers"]) {
+    await page.goto(path);
+    await expect(page.getByTestId("read-only-banner")).toHaveCount(0);
+  }
+  for (const path of ["/recovery", "/emails", "/flows/1", "/install", "/connections", "/settings", "/team"]) {
+    await page.goto(path);
+    await expect(page.getByTestId("read-only-banner"), path).toHaveCount(1);
+  }
+});
+
+test("customers are paged 50 at a time and the pager moves between pages", async ({ page }) => {
+  await page.goto("/customers");
+  const rows = page.getByTestId("customers").locator("tbody tr");
+  expect(await rows.count()).toBe(50);
+  const pager = page.getByTestId("pager");
+  await expect(pager).toContainText(/^1 to 50 of [\d,]+/);
+  const first = await rows.first().textContent();
+  await pager.getByRole("link", { name: "Next" }).click();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(page.getByTestId("pager")).toContainText(/51 to 100 of/);
+  expect(await rows.first().textContent()).not.toBe(first);
+  await page.getByTestId("pager").getByRole("link", { name: "Previous" }).click();
+  await expect(page.getByTestId("pager")).toContainText(/^1 to 50 of/);
+});
+
+test("the at-risk view is paged too", async ({ page }) => {
+  await page.goto("/customers?view=at-risk");
+  const pager = page.getByTestId("pager");
+  await expect(pager).toContainText(/^1 to 50 of/);
+  await pager.getByRole("link", { name: "Next" }).click();
+  await expect(page).toHaveURL(/view=at-risk&page=2/);
+  await expect(page.getByTestId("pager")).toContainText(/51 to/);
 });

@@ -30,7 +30,8 @@ test("owner invites a viewer; the viewer joins, can see but not change, and turn
 
   // Viewer: sees connections, cannot save; no Team link.
   await v.goto("/connections");
-  await expect(v.getByRole("button", { name: "Read-only" }).first()).toBeDisabled();
+  await expect(v.getByTestId("read-only-banner")).toContainText("Your role is Viewer");
+  await expect(v.getByRole("button", { name: /^Save/ })).toHaveCount(0);
   await expect(v.getByRole("link", { name: "Team" })).toHaveCount(0);
 
   // 2FA: set up, confirm with a code, sign out, sign in with the next code.
