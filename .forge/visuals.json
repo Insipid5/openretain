@@ -1,0 +1,514 @@
+{
+  "steps": {
+    "capture": {
+      "shots": 16,
+      "pages_with_console_errors": 0,
+      "errors": [],
+      "must_show_missing": {}
+    },
+    "overflow": [
+      {
+        "path": "/",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/flows",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/flows/1",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/feedback",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/recovery",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/customers",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/install",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/connections",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/settings",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/team",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      }
+    ],
+    "gif": {
+      "gif": "docs/images/demo.gif",
+      "gif_mb": 2.24,
+      "mp4": "docs/images/demo.mp4",
+      "mp4_mb": 0.35,
+      "seconds": 12.9,
+      "attempts": [
+        "12fps/960px/256c=2.24MB"
+      ],
+      "ok": true
+    },
+    "banner": [
+      {
+        "file": "docs/images/banner-light.png",
+        "size": "1600x400",
+        "kb": 35,
+        "edge": [],
+        "ok": true
+      },
+      {
+        "file": "docs/images/banner-dark.png",
+        "size": "1600x400",
+        "kb": 35,
+        "edge": [],
+        "ok": true
+      },
+      {
+        "file": "docs/images/social-preview.png",
+        "size": "1280x640",
+        "kb": 45,
+        "edge": [],
+        "ok": true
+      }
+    ],
+    "optimize": [
+      {
+        "file": "banner-dark.png",
+        "before_kb": 35,
+        "after_kb": 35,
+        "action": "ok",
+        "size": [
+          1600,
+          400
+        ]
+      },
+      {
+        "file": "banner-light.png",
+        "before_kb": 35,
+        "after_kb": 35,
+        "action": "ok",
+        "size": [
+          1600,
+          400
+        ]
+      },
+      {
+        "file": "customer-dark.png",
+        "before_kb": 274,
+        "after_kb": 105,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "customer-light.png",
+        "before_kb": 272,
+        "after_kb": 107,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "feedback-dark.png",
+        "before_kb": 325,
+        "after_kb": 124,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "feedback-light.png",
+        "before_kb": 324,
+        "after_kb": 125,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "flow-editor-dark.png",
+        "before_kb": 269,
+        "after_kb": 108,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "flow-editor-light.png",
+        "before_kb": 267,
+        "after_kb": 110,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "flows-dark.png",
+        "before_kb": 219,
+        "after_kb": 87,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "flows-light.png",
+        "before_kb": 217,
+        "after_kb": 88,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "install-dark.png",
+        "before_kb": 306,
+        "after_kb": 120,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "install-light.png",
+        "before_kb": 305,
+        "after_kb": 123,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "mobile-dark.png",
+        "before_kb": 138,
+        "after_kb": 53,
+        "action": "palette",
+        "size": [
+          780,
+          2000
+        ],
+        "ok": true
+      },
+      {
+        "file": "mobile-light.png",
+        "before_kb": 137,
+        "after_kb": 54,
+        "action": "palette",
+        "size": [
+          780,
+          2000
+        ],
+        "ok": true
+      },
+      {
+        "file": "overview-dark.png",
+        "before_kb": 268,
+        "after_kb": 106,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "overview-light.png",
+        "before_kb": 267,
+        "after_kb": 107,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "recovery-dark.png",
+        "before_kb": 402,
+        "after_kb": 153,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "recovery-light.png",
+        "before_kb": 402,
+        "after_kb": 155,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "social-preview.png",
+        "before_kb": 45,
+        "after_kb": 45,
+        "action": "ok",
+        "size": [
+          1280,
+          640
+        ]
+      }
+    ]
+  },
+  "rows": [
+    [
+      "banner-dark.png",
+      "1600x400",
+      35,
+      "ok"
+    ],
+    [
+      "banner-light.png",
+      "1600x400",
+      35,
+      "ok"
+    ],
+    [
+      "customer-dark.png",
+      "2880x1800",
+      105,
+      "ok"
+    ],
+    [
+      "customer-light.png",
+      "2880x1800",
+      107,
+      "ok"
+    ],
+    [
+      "demo.gif",
+      "960x600",
+      2185,
+      "ok"
+    ],
+    [
+      "demo.mp4",
+      "-",
+      345,
+      "ok"
+    ],
+    [
+      "feedback-dark.png",
+      "2880x1800",
+      124,
+      "ok"
+    ],
+    [
+      "feedback-light.png",
+      "2880x1800",
+      125,
+      "ok"
+    ],
+    [
+      "flow-editor-dark.png",
+      "2880x1800",
+      108,
+      "ok"
+    ],
+    [
+      "flow-editor-light.png",
+      "2880x1800",
+      110,
+      "ok"
+    ],
+    [
+      "flows-dark.png",
+      "2880x1800",
+      87,
+      "ok"
+    ],
+    [
+      "flows-light.png",
+      "2880x1800",
+      88,
+      "ok"
+    ],
+    [
+      "install-dark.png",
+      "2880x1800",
+      120,
+      "ok"
+    ],
+    [
+      "install-light.png",
+      "2880x1800",
+      123,
+      "ok"
+    ],
+    [
+      "mobile-dark.png",
+      "780x2000",
+      53,
+      "ok"
+    ],
+    [
+      "mobile-light.png",
+      "780x2000",
+      54,
+      "ok"
+    ],
+    [
+      "overview-dark.png",
+      "2880x1800",
+      106,
+      "ok"
+    ],
+    [
+      "overview-light.png",
+      "2880x1800",
+      107,
+      "ok"
+    ],
+    [
+      "recovery-dark.png",
+      "2880x1800",
+      153,
+      "ok"
+    ],
+    [
+      "recovery-light.png",
+      "2880x1800",
+      155,
+      "ok"
+    ],
+    [
+      "social-preview.png",
+      "1280x640",
+      45,
+      "ok"
+    ],
+    [
+      "390px /",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /flows",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /flows/1",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /feedback",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /recovery",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /customers",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /install",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /connections",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /settings",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /team",
+      390,
+      "-",
+      "ok"
+    ]
+  ],
+  "seconds": 74,
+  "ok": true
+}

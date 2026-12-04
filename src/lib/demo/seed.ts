@@ -165,8 +165,10 @@ export function demoData(today: Date) {
     locale: string;
   }[] = [];
   const fl = demoFlows();
+  // Once someone cancels they are gone: no later cancel flows and no later failed renewals.
+  const canceledAt = new Map<number, Date>();
   for (let d = 0; d < DEMO_DAYS; d++) {
-    const n = Math.floor(rnd() * (2 + (d / DEMO_DAYS) * 3) + 0.8);
+    const n = Math.floor(rnd() * (2 + (d / DEMO_DAYS) * 3) + 1.1);
     for (let k = 0; k < n; k++) {
       const person = Math.floor(rnd() * people.length);
       const p = people[person]!;
@@ -184,6 +186,8 @@ export function demoData(today: Date) {
       const fbKey = reasonId === "price" ? "price" : reasonId === "missing" ? "missing" : reasonId === "switching" ? "switching" : reasonId === "other" ? "other" : null;
       const feedback = fbKey && (reason.followUp || rnd() < 0.3) && rnd() < 0.75 ? pick(FEEDBACK[fbKey]!) : null;
       const startedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 3) * 3600_000);
+      if (canceledAt.has(person)) continue;
+      if (!abandon && !saved) canceledAt.set(person, startedAt);
       sessions.push({ person, flow, startedAt, reasonId, feedback, offerId: offer?.id ?? null, offerKind: offer?.kind ?? null, outcome: abandon ? null : saved ? "saved" : "canceled", locale: p.currency === "EUR" && flow === 0 && rnd() < 0.5 ? "de" : "en" });
     }
   }
@@ -195,6 +199,8 @@ export function demoData(today: Date) {
     if (rnd() > 0.82) continue;
     const person = Math.floor(rnd() * people.length);
     const failedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20) * 3600_000);
+    const gone = canceledAt.get(person);
+    if (gone && gone < failedAt) continue;
     const age = DEMO_DAYS - d;
     const recovered = rnd() < 0.64;
     const status = age <= 7 && rnd() < 0.7 ? "open" : recovered ? "recovered" : "lost";
@@ -217,7 +223,18 @@ export function demoData(today: Date) {
     const due = DEFAULT_DUNNING.filter((s) => p.failedAt.getTime() + s.day * DAY + 3600_000 <= (p.resolvedAt ?? today).getTime()).length;
     p.emailsSent = p.status === "lost" ? Math.max(due, 1) : Math.min(p.emailsSent, Math.max(1, due));
   }
-  return { people, sessions: sessions.filter((s) => s.startedAt <= today), payments: payments.filter((p) => p.failedAt <= today) };
+  // A subscription lost to failed payments ends too: nothing for that customer after it.
+  for (const p of payments) {
+    if (p.status !== "lost" || !p.resolvedAt) continue;
+    const prev = canceledAt.get(p.person);
+    if (!prev || p.resolvedAt < prev) canceledAt.set(p.person, p.resolvedAt);
+  }
+  const alive = (person: number, at: Date) => !canceledAt.has(person) || at <= canceledAt.get(person)!;
+  return {
+    people,
+    sessions: sessions.filter((s) => s.startedAt <= today && alive(s.person, s.startedAt)),
+    payments: payments.filter((p) => p.failedAt <= today && alive(p.person, p.failedAt)),
+  };
 }
 
 async function wipe(db: Db, workspaceId: number) {

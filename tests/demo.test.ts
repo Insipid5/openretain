@@ -42,4 +42,12 @@ describe("demo data has nothing in the future", () => {
       if (p.resolvedAt) expect(p.resolvedAt.getTime()).toBeLessThanOrEqual(today.getTime());
     }
   });
+  it("nobody opens a cancel flow or fails a payment after they are gone", () => {
+    const d = demoData(today);
+    const end = new Map<number, number>();
+    for (const s of d.sessions) if (s.outcome === "canceled") end.set(s.person, Math.min(end.get(s.person) ?? Infinity, s.startedAt.getTime()));
+    for (const p of d.payments) if (p.status === "lost" && p.resolvedAt) end.set(p.person, Math.min(end.get(p.person) ?? Infinity, p.resolvedAt.getTime()));
+    for (const s of d.sessions) expect(s.startedAt.getTime()).toBeLessThanOrEqual(end.get(s.person) ?? Infinity);
+    for (const p of d.payments) expect(p.failedAt.getTime()).toBeLessThanOrEqual(end.get(p.person) ?? Infinity);
+  });
 });

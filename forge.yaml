@@ -80,7 +80,7 @@ visuals:
     - {path: /flows, name: flows, delay: 300, caption: "Cancel flows with an A/B test and its verdict"}
     - {path: /feedback, name: feedback, delay: 300, caption: "Feedback: every cancel reason and free-text answer, tagged into themes"}
     - {path: /recovery, name: recovery, delay: 300, caption: "Failed payments and the recovery emails"}
-    - {path: /customers/1, name: customer, delay: 300, caption: "One customer's timeline"}
+    - {path: /customers/14, name: customer, delay: 300, caption: "One customer's timeline"}
     - {path: /install, name: install, delay: 300, caption: "Install: one script tag and a signed customer id"}
   mobile_routes: [{path: /, name: mobile, clip_height: 1000}]
   overflow_paths: [/, /flows, /flows/1, /feedback, /recovery, /customers, /install, /connections, /settings, /team]
