@@ -1,0 +1,52 @@
+/*
+ * Theme contract. Every theme file (tokens/<id>.css) sets ALL of these on [data-theme="<id>"].
+ * Colours use light-dark(), which follows color-scheme, so one block covers light, dark and system.
+ * [data-mode] sets the color-scheme. Both attributes sit on <html> (rendered on the server from the
+ * cookies, so no flash) and on any element that previews another theme (the picker thumbnails).
+ *
+ * Surfaces     --bg --surface --surface-2 --border --border-strong --control-edge (3:1 field edges)
+ * Text         --fg --fg-2 --muted --ink
+ * Meaning      --good --good-soft (kept, recovered) --bad --bad-soft (lost) --warn --warn-soft --ring
+ * Actions      --primary --on-primary
+ * Brand        --accent --on-accent (the cancel flow overrides --accent with the workspace colour)
+ * Navigation   --nav-bg --nav-fg --nav-muted --nav-active-bg --nav-active-fg --nav-hover --nav-border
+ * Paper        --paper --paper-ink --paper-muted --paper-rule --paper-good --stamp
+ *              (Stamp prints slips on it; other themes map it to their "object" surface)
+ * Charts       --chart-saved --chart-canceled --chart-recovered --chart-grid --chart-axis --chart-font
+ * Type         --font-ui --font-num --font-display --display-weight --display-stretch --display-tracking
+ * Labels       --label-font --label-transform --label-tracking --label-size --rule-style
+ * Shape        --panel-edge --radius-panel --radius-control --shadow --shadow-pop --paper-shadow
+ * Material     --bloom (page backdrop image)
+ * Motion       --ease-out --dur-fast --dur-med --dur-print
+ */
+
+[data-mode="light"] {
+  color-scheme: light;
+}
+[data-mode="dark"] {
+  color-scheme: dark;
+}
+[data-mode="system"] {
+  color-scheme: light dark;
+}
+
+[data-theme] {
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-med: 220ms;
+  --dur-print: 1000ms;
+  /* Older names, kept for the plain CSS of the cancel flow and the update notice. */
+  --text: var(--fg-2);
+  --rule: var(--border);
+  --danger: var(--bad);
+  --radius: var(--radius-panel);
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme] {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+    --dur-print: 0ms;
+  }
+}

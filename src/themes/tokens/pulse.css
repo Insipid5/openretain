@@ -1,0 +1,80 @@
+/*
+ * Pulse: a patient monitor for your MRR. Near-black glass, monospace vitals, a coral heartbeat trace.
+ * Light = a clinical white monitor with a black side rail; dark = the monitor in a dark ward. Geist for
+ * words and headings, Geist Mono for figures and lowercase readout labels.
+ */
+[data-theme="pulse"] {
+  --bg: light-dark(#e8eceb, #060808);
+  --surface: light-dark(#f9fbfa, #0e1313);
+  --surface-2: light-dark(#eef2f1, #151c1c);
+  --border: light-dark(#d3dbd9, #1e2828);
+  --border-strong: light-dark(#b3bfbc, #2e3b3b);
+  --control-edge: light-dark(#7b8784, #5a6766); /* 3:1 on surface and bg: field and radio edges (WCAG 1.4.11) */
+
+  --fg: light-dark(#0d1312, #eef4f2);
+  --fg-2: light-dark(#26302f, #cfd9d6);
+  --muted: light-dark(#56625f, #8d9b98);
+  --ink: light-dark(#0d1312, #eef4f2);
+
+  --good: light-dark(#05775a, #3ee09a);
+  --good-soft: light-dark(#d5efe5, #0f3326);
+  --bad: light-dark(#c42b31, #ff7b7f);
+  --bad-soft: light-dark(#fce6e7, #3a1517);
+  --warn: light-dark(#835600, #f5c04f);
+  --warn-soft: light-dark(#f5e9cd, #33280f);
+  --ring: light-dark(#e5484d, #ff6b6f);
+
+  --primary: light-dark(#0d1312, #eef4f2);
+  --on-primary: light-dark(#f9fbfa, #060808);
+
+  --accent: light-dark(#d93a40, #ff6b6f);
+  --on-accent: light-dark(#ffffff, #060808);
+
+  --nav-bg: light-dark(#0b100f, #060808);
+  --nav-fg: #eef4f2;
+  --nav-muted: rgb(207 217 214 / 0.74);
+  --nav-active-bg: rgb(255 107 111 / 0.14);
+  --nav-active-fg: #ff8e91;
+  --nav-hover: rgb(255 255 255 / 0.06);
+  --nav-border: light-dark(transparent, #172020);
+
+  /* "paper" = the monitor screen: black glass in both modes */
+  --paper: #050707;
+  --paper-ink: #e9f2ef;
+  --paper-muted: #8a9996;
+  --paper-rule: #1f2b2a;
+  --paper-good: #3ee09a;
+  --paper-bad: #ff6b6f;
+  --stamp: #ff6b6f;
+
+  --chart-saved: light-dark(#0d1312, #e9f2ef);
+  --chart-canceled: light-dark(#e5484d, #ff6b6f);
+  --chart-recovered: light-dark(#05775a, #3ee09a);
+  --chart-grid: light-dark(#dce3e1, #172020);
+  --chart-axis: light-dark(#63706d, #788885);
+  --chart-font: var(--font-geist-mono), ui-monospace, monospace;
+
+  --font-ui: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-num: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --display-weight: 640;
+  --display-stretch: 100%;
+  --display-tracking: -0.035em;
+
+  --label-font: var(--font-num);
+  --label-transform: lowercase;
+  --label-tracking: 0.01em;
+  --label-size: 11.5px;
+  --rule-style: solid;
+
+  --radius-panel: 10px;
+  --radius-control: 7px;
+  --panel-edge: light-dark(#dbe2e0, #1a2323);
+  --shadow: none;
+  --shadow-pop: 0 18px 40px -16px light-dark(rgb(0 0 0 / 0.3), rgb(0 0 0 / 0.8)), 0 0 0 1px var(--border);
+  --paper-shadow: drop-shadow(0 18px 24px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.6)));
+
+  --bloom: none;
+  --mark-bg: #ff6b6f;
+  --mark-fg: #060808;
+}

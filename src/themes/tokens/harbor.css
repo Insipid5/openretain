@@ -1,0 +1,80 @@
+/*
+ * Harbor: customers moored, not drifting. Deep harbour navy, brass highlights, big rounded cards like
+ * buoys. Light = navy sidebar on a fog-blue quay; dark = night harbour, brass lamps. Bricolage Grotesque
+ * for figures and headings, Onest for words, sentence-case labels.
+ */
+[data-theme="harbor"] {
+  --bg: light-dark(#edf1f6, #08111f);
+  --surface: light-dark(#ffffff, #0f1d32);
+  --surface-2: light-dark(#f2f5f9, #15263f);
+  --border: light-dark(#dce3ec, #1f3150);
+  --border-strong: light-dark(#bcc7d6, #2f4567);
+  --control-edge: light-dark(#7b889b, #576b88); /* 3:1 on surface and bg: field and radio edges (WCAG 1.4.11) */
+
+  --fg: light-dark(#0e1b2e, #eef3fa);
+  --fg-2: light-dark(#26364d, #cfd9e8);
+  --muted: light-dark(#56657a, #93a3ba);
+  --ink: light-dark(#0e1b2e, #eef3fa);
+
+  --good: light-dark(#0b7262, #4fd1b5);
+  --good-soft: light-dark(#d9f0eb, #10342f);
+  --bad: light-dark(#bb3326, #ff8a7c);
+  --bad-soft: light-dark(#fbe3df, #3a1c22);
+  --warn: light-dark(#875a06, #e9b44f);
+  --warn-soft: light-dark(#f6ebd2, #33290f);
+  --ring: light-dark(#a06e10, #e3ae45);
+
+  --primary: light-dark(#13294b, #e3ae45);
+  --on-primary: light-dark(#ffffff, #0a1424);
+
+  --accent: light-dark(#976809, #e3ae45);
+  --on-accent: light-dark(#ffffff, #0a1424);
+
+  --nav-bg: light-dark(#0f2241, #060d19);
+  --nav-fg: #f4f7fb;
+  --nav-muted: rgb(214 225 240 / 0.8);
+  --nav-active-bg: light-dark(rgb(227 174 69 / 0.18), rgb(227 174 69 / 0.16));
+  --nav-active-fg: #f3c766;
+  --nav-hover: rgb(255 255 255 / 0.07);
+  --nav-border: light-dark(transparent, #16243b);
+
+  /* "paper" = the buoy card: white with a brass rim */
+  --paper: light-dark(#ffffff, #12233c);
+  --paper-ink: light-dark(#0e1b2e, #eef3fa);
+  --paper-muted: light-dark(#56657a, #93a3ba);
+  --paper-rule: light-dark(#dce3ec, #263b5c);
+  --paper-good: light-dark(#0b7262, #4fd1b5);
+  --paper-bad: light-dark(#bb3326, #ff8a7c);
+  --stamp: light-dark(#a06e10, #e3ae45);
+
+  --chart-saved: light-dark(#13294b, #e3ae45);
+  --chart-canceled: light-dark(#c9d3e0, #2d4266);
+  --chart-recovered: light-dark(#0b7262, #4fd1b5);
+  --chart-grid: light-dark(#e3e9f0, #1a2b46);
+  --chart-axis: light-dark(#6a788c, #7f91ab);
+  --chart-font: var(--font-onest), ui-sans-serif, sans-serif;
+
+  --font-ui: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+  --font-num: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --display-weight: 720;
+  --display-stretch: 92%;
+  --display-tracking: -0.02em;
+
+  --label-font: var(--font-ui);
+  --label-transform: none;
+  --label-tracking: 0;
+  --label-size: 12.5px;
+  --rule-style: solid;
+
+  --radius-panel: 20px;
+  --radius-control: 12px;
+  --panel-edge: light-dark(#e1e7ef, #1c2e4b);
+  --shadow: 0 1px 2px light-dark(rgb(14 27 46 / 0.05), rgb(0 0 0 / 0.3)), 0 12px 28px -18px light-dark(rgb(14 27 46 / 0.22), rgb(0 0 0 / 0.6));
+  --shadow-pop: 0 22px 48px -18px light-dark(rgb(14 27 46 / 0.35), rgb(0 0 0 / 0.75)), 0 0 0 1px var(--border);
+  --paper-shadow: drop-shadow(0 14px 22px light-dark(rgb(14 27 46 / 0.14), rgb(0 0 0 / 0.5)));
+
+  --bloom: light-dark(radial-gradient(1200px 500px at 85% -10%, rgb(227 174 69 / 0.1), transparent 70%), radial-gradient(1200px 520px at 85% -10%, rgb(227 174 69 / 0.08), transparent 70%));
+  --mark-bg: #e3ae45;
+  --mark-fg: #0f2241;
+}

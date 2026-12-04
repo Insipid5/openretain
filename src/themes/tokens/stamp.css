@@ -1,0 +1,90 @@
+/*
+ * Stamp (default): a desk of kept subscriptions. Warm paper on a paper-coloured desk, black typewriter
+ * ink, a red rubber stamp for every decision (KEPT, LOST, RECOVERED). Light = a stamp-red slab for the
+ * sidebar; dark = the same paper lying on a walnut desk (slips stay light). Fraunces for figures and
+ * headings, Courier Prime for the typed labels, Onest for words.
+ */
+[data-theme="stamp"] {
+  /* surfaces */
+  --bg: light-dark(#efe8db, #14110d);
+  --surface: light-dark(#fbf8f1, #1e1a15);
+  --surface-2: light-dark(#f3ede1, #28221b);
+  --border: light-dark(#e0d6c4, #3a3128);
+  --border-strong: light-dark(#c7b9a1, #54483a);
+  --control-edge: light-dark(#8d816f, #736758); /* 3:1 on surface and bg: field and radio edges (WCAG 1.4.11) */
+
+  /* text */
+  --fg: light-dark(#1f1a14, #f4ede1);
+  --fg-2: light-dark(#3b3329, #ddd3c3);
+  --muted: light-dark(#665b4d, #ab9f8e);
+  --ink: light-dark(#1f1a14, #f4ede1);
+
+  /* meaning: green ledger ink for kept money, stamp red for lost */
+  --good: light-dark(#1c6b4c, #6fd3a5);
+  --good-soft: light-dark(#dcefe3, #18352a);
+  --bad: light-dark(#b1261c, #ff8a7e);
+  --bad-soft: light-dark(#f8e0dc, #3d1a16);
+  --warn: light-dark(#8a5300, #f0b862);
+  --warn-soft: light-dark(#f6e8cf, #3a2a12);
+  --ring: light-dark(#b1261c, #ff8a7e);
+
+  /* actions: typewriter ink */
+  --primary: light-dark(#1f1a14, #f4ede1);
+  --on-primary: light-dark(#fbf8f1, #1a1612);
+
+  --accent: light-dark(#b02c22, #f0675a);
+  --on-accent: light-dark(#ffffff, #16130f);
+
+  /* navigation: a stamp-red slab in light, a walnut desk in dark */
+  --nav-bg: light-dark(#a8291f, #1a1511);
+  --nav-fg: #ffffff;
+  --nav-muted: light-dark(rgb(255 255 255 / 0.84), rgb(244 237 225 / 0.74));
+  --nav-active-bg: light-dark(rgb(255 255 255 / 0.17), #b02c22);
+  --nav-active-fg: #ffffff;
+  --nav-hover: rgb(255 255 255 / 0.1);
+  --nav-border: light-dark(transparent, #2c241d);
+
+  /* paper: slips and tickets. Stays light in dark mode */
+  --paper: light-dark(#fffdf7, #f1e9da);
+  --paper-ink: #221c15;
+  --paper-muted: #6b5f4f;
+  --paper-rule: #a8997f;
+  --paper-good: #1c6b4c;
+  --paper-bad: #b1261c;
+  --stamp: light-dark(#c2362b, #d8402f);
+
+  /* charts */
+  --chart-saved: light-dark(#1f1a14, #f1e9da);
+  --chart-canceled: light-dark(#c2362b, #f0675a);
+  --chart-recovered: light-dark(#1c6b4c, #6fd3a5);
+  --chart-grid: light-dark(#e0d6c4, #332b23);
+  --chart-axis: light-dark(#7a6e5e, #9c907f);
+  --chart-font: var(--font-courier), ui-monospace, monospace;
+
+  /* type */
+  --font-ui: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
+  --font-num: var(--font-courier), ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: var(--font-fraunces), Georgia, "Iowan Old Style", serif;
+  --display-weight: 640;
+  --display-stretch: 100%;
+  --display-tracking: -0.02em;
+
+  /* labels and rules */
+  --label-font: var(--font-num);
+  --label-transform: uppercase;
+  --label-tracking: 0.06em;
+  --label-size: 11px;
+  --rule-style: dashed;
+
+  /* shape */
+  --radius-panel: 6px;
+  --radius-control: 5px;
+  --panel-edge: light-dark(#e3d9c7, #332b23);
+  --shadow: 0 1px 0 light-dark(rgb(80 60 30 / 0.06), rgb(0 0 0 / 0.2));
+  --shadow-pop: 0 18px 40px -16px light-dark(rgb(60 40 20 / 0.35), rgb(0 0 0 / 0.7)), 0 0 0 1px var(--border);
+  --paper-shadow: drop-shadow(0 16px 16px light-dark(rgb(70 50 25 / 0.18), rgb(0 0 0 / 0.55))) drop-shadow(0 2px 2px light-dark(rgb(70 50 25 / 0.1), rgb(0 0 0 / 0.3)));
+
+  --bloom: none;
+  --mark-bg: var(--nav-bg);
+  --mark-fg: #ffffff;
+}

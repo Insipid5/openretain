@@ -1,17 +1,17 @@
 {
-  "_comment": "Written by oss-forge design.py pick.",
-  "default": "harbor",
+  "_comment": "Theme names and order for the picker. Tokens in src/themes/tokens/<id>.css, signature components in src/themes/<id>/.",
+  "default": "stamp",
   "picker": true,
   "themes": [
     {
-      "id": "harbor",
-      "name": "Harbor",
-      "description": "Customers moored, not drifting: deep harbor navy, brass highlights, big rounded cards like buoys."
-    },
-    {
       "id": "stamp",
       "name": "Stamp",
-      "description": "A desk of kept subscriptions: warm paper, ink serif figures, a red rubber stamp that says SAVED."
+      "description": "A desk of kept subscriptions: warm paper slips, typewriter labels and a red rubber stamp on every decision."
+    },
+    {
+      "id": "harbor",
+      "name": "Harbor",
+      "description": "Customers moored, not drifting: deep harbour navy, brass highlights, big rounded cards like buoys."
     },
     {
       "id": "pulse",

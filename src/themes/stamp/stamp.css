@@ -1,0 +1,206 @@
+/*
+ * Stamp's objects: the retention slip (perforated paper form), ticket stubs (KPIs) and the rubber
+ * stamp. They read only theme tokens, so another theme that borrows a Stamp slot gets them in its colours.
+ */
+
+/* ---- paper slip --------------------------------------------------------- */
+.slip {
+  --hole: 4.5px;
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+  font-family: var(--font-num);
+  font-size: 13px;
+  line-height: 1.75;
+  font-variant-numeric: tabular-nums;
+}
+/* perforated top and bottom edges: a row of punched holes */
+.slip {
+  -webkit-mask:
+    radial-gradient(circle var(--hole) at 50% 0, #0000 97%, #000) 0 0 / 16px 51% repeat-x,
+    radial-gradient(circle var(--hole) at 50% 100%, #0000 97%, #000) 0 100% / 16px 51% repeat-x;
+  mask:
+    radial-gradient(circle var(--hole) at 50% 0, #0000 97%, #000) 0 0 / 16px 51% repeat-x,
+    radial-gradient(circle var(--hole) at 50% 100%, #0000 97%, #000) 0 100% / 16px 51% repeat-x;
+}
+.slip-wrap {
+  filter: var(--paper-shadow);
+}
+.slip > .slip-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.6;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .1 0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.slip .sl-muted {
+  color: var(--paper-muted);
+}
+.slip .sl-rule {
+  border: 0;
+  border-top: 1.5px dashed var(--paper-rule);
+  margin: 10px 0;
+  opacity: 0.85;
+}
+.slip .sl-rule-double {
+  border: 0;
+  border-top: 3px double var(--paper-rule);
+  margin: 12px 0;
+}
+.slip .sl-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.slip .sl-line > :first-child {
+  min-width: 0;
+}
+.slip .sl-line > :last-child {
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.slip .sl-total {
+  font-weight: 700;
+}
+.slip .sl-good {
+  color: var(--paper-good);
+}
+.slip .sl-bad {
+  color: var(--paper-bad);
+}
+.slip .sl-big {
+  font-family: var(--font-display);
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  line-height: 0.95;
+  text-align: center;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-optical-sizing: auto;
+}
+.slip .sl-barcode {
+  display: flex;
+  justify-content: center;
+  height: 38px;
+  margin-top: 14px;
+}
+.slip .sl-barcode i {
+  display: block;
+  background: var(--paper-ink);
+}
+.slip a {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+.slip .sl-meter {
+  display: block;
+  height: 7px;
+  background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 4px);
+}
+
+/* ---- printing in (Overview, first load of a session) ------------------- */
+@keyframes stamp-feed {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-10px);
+  }
+  to {
+    clip-path: inset(-20px -20px -30px -20px);
+    transform: none;
+  }
+}
+html:not([data-printed]) .slip[data-print] {
+  animation: stamp-feed var(--dur-print) steps(22, end) both;
+}
+
+/* ---- the rubber stamp --------------------------------------------------- */
+.rubber {
+  --rot: -8deg;
+  display: inline-block;
+  color: var(--stamp);
+  border: 3px solid currentColor;
+  border-radius: 7px;
+  padding: 3px 11px 1px;
+  font-family: var(--font-num);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(var(--rot));
+  opacity: 0.88;
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, currentColor 35%, transparent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.6' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.1 1.6'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.6' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.1 1.6'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: stamp-hit 420ms var(--ease-out) both;
+  animation-delay: var(--stamp-delay, 0ms);
+  pointer-events: none;
+}
+.rubber[data-tone="ink"] {
+  color: var(--paper-ink);
+}
+.rubber[data-tone="good"] {
+  color: var(--paper-good);
+}
+.slip .rubber {
+  mix-blend-mode: multiply;
+}
+html:not([data-printed]) .slip[data-print] .rubber {
+  --stamp-delay: calc(var(--dur-print) * 0.95);
+}
+@keyframes stamp-hit {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--rot)) scale(1.8);
+  }
+  60% {
+    opacity: 0.95;
+    transform: rotate(var(--rot)) scale(0.95);
+  }
+  100% {
+    opacity: 0.88;
+    transform: rotate(var(--rot)) scale(1);
+  }
+}
+
+/* ---- ticket stubs (KPIs): notched sides ------------------------------------ */
+.ticket {
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border-radius: 6px;
+  -webkit-mask:
+    radial-gradient(circle 7px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 7px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle 7px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat,
+    radial-gradient(circle 7px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+.ticket-wrap {
+  filter: drop-shadow(0 6px 8px light-dark(rgb(70 50 25 / 0.1), rgb(0 0 0 / 0.25)));
+}
+.ticket .tk-tear {
+  border-top: 1.5px dashed color-mix(in oklab, var(--paper-rule) 75%, transparent);
+}
+
+/* Stamp's paper stays light on the walnut desk: everything printed on it resolves light tokens. */
+[data-theme="stamp"] .slip,
+[data-theme="stamp"] .ticket {
+  color-scheme: light;
+  /* Tailwind compiles light-dark() into variables resolved on <html>, so color-scheme alone does not
+     flip tokens here: pin the ones printed on paper to their light values. */
+  --fg: var(--paper-ink);
+  --fg-2: #3d342a;
+  --ink: var(--paper-ink);
+  --muted: var(--paper-muted);
+  --good: var(--paper-good);
+  --bad: var(--paper-bad);
+  --warn: #8a5a00;
+  --surface: #fffdf7;
+  --surface-2: #f4ede0;
+  --border: #ddd2bf;
+  --border-strong: var(--paper-rule);
+}

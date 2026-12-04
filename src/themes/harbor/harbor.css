@@ -1,0 +1,54 @@
+/*
+ * Harbor's objects: the buoy card (a big rounded card with a brass rim), the mooring gauge (a ring for
+ * the save rate) and the brass "Kept" pill.
+ */
+.buoy {
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--panel-edge);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.buoy-rim {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, var(--stamp), color-mix(in oklab, var(--stamp) 45%, transparent));
+}
+.buoy-waves {
+  position: absolute;
+  inset: auto 0 0;
+  height: 56px;
+  opacity: 0.5;
+  pointer-events: none;
+  background:
+    radial-gradient(18px 8px at 18px 0, transparent 96%, color-mix(in oklab, var(--stamp) 16%, transparent) 100%) 0 18px / 36px 12px repeat-x,
+    radial-gradient(18px 8px at 18px 0, transparent 96%, color-mix(in oklab, var(--stamp) 10%, transparent) 100%) 18px 34px / 36px 12px repeat-x;
+}
+.brass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--stamp);
+  color: light-dark(#ffffff, #0a1424);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-weight: 650;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+@keyframes harbor-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+[data-theme="harbor"] [data-rise] {
+  animation: harbor-rise var(--dur-med) var(--ease-out) both;
+}

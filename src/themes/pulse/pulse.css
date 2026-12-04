@@ -1,0 +1,89 @@
+/*
+ * Pulse's objects: the monitor (black glass with a faint grid), the heartbeat trace that sweeps in,
+ * and lowercase readouts.
+ */
+.monitor {
+  position: relative;
+  background: var(--paper);
+  color: var(--paper-ink);
+  border-radius: var(--radius-panel);
+  border: 1px solid light-dark(#1b2423, #1a2323);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.04),
+    0 18px 40px -24px rgb(0 0 0 / 0.6);
+  overflow: hidden;
+  color-scheme: dark;
+}
+.monitor-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(62 224 154 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(62 224 154 / 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.monitor .mo-muted {
+  color: var(--paper-muted);
+}
+.monitor .mo-label {
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  color: var(--paper-muted);
+}
+.monitor .mo-good {
+  color: var(--paper-good);
+}
+.monitor .mo-bad {
+  color: var(--paper-bad);
+}
+.monitor .mo-trace {
+  stroke: var(--stamp);
+  filter: drop-shadow(0 0 4px rgb(255 107 111 / 0.7));
+}
+@keyframes pulse-sweep {
+  from {
+    stroke-dashoffset: var(--len, 1200);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.monitor .mo-trace[data-sweep] {
+  stroke-dasharray: var(--len, 1200);
+  animation: pulse-sweep 1.6s linear both;
+}
+@keyframes pulse-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.pulse-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--stamp);
+  box-shadow: 0 0 8px var(--stamp);
+  animation: pulse-blink 1.2s ease-in-out infinite;
+}
+.vital-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+.vital-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.85;
+}
