@@ -6,6 +6,7 @@ name: OpenRetain
 slug: openretain
 tagline: The open-source alternative to Churnkey.
 headline: Keep the customers who click Cancel.
+oneliner: Cancel flows with save offers and failed-payment emails for SaaS on Stripe, self-hosted.
 about: The open-source alternative to Churnkey. Self-host free.
 category: Stripe cancel flows and failed-payment recovery
 audience: SaaS founders billing with Stripe
@@ -107,7 +108,12 @@ visuals:
   budgets: {social_kb: 1000, png_kb: 900, gif_mb: 5, mp4_mb: 10}
 
 readme:
-  why: []
+  why:
+    - "**No floor price.** Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month."
+    - "**Your customer data stays with you.** Cancel reasons, feedback and payment history live in your own Postgres, not in a vendor's."
+    - "**No plan gates.** A/B tests, segments, Slack and webhooks are in the box, not behind a higher tier."
+    - "**Cancel stays one click away.** A direct cancel link on every step is on by default, for click-to-cancel rules."
+    - "**Readable and changeable.** AGPL-3.0, a Next.js app with tests you can run in a minute."
   quickstart:
     needs: "[Node.js](https://nodejs.org) 20.9 or newer. No database and no API keys."
     commands:
@@ -119,20 +125,66 @@ readme:
     Set `ADMIN_PASSWORD` (12+ characters) and `APP_SECRET` (`openssl rand -base64 32`), then `docker compose up -d`.
     Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
     Every variable is described in [docs/environment.md](docs/environment.md).
-  costs: []
+  costs:
+    - "Self-hosting: one small container plus Postgres, or a single Node process with the embedded database. On Railway or a $5 VPS that is about $5 to $10 a month."
+    - "Stripe: no extra fees. OpenRetain uses a restricted API key and webhooks you already pay nothing for."
+    - "Email: the recovery emails go through Brevo or Resend; both have free tiers that cover a few hundred emails a day."
   stack:
     - "[Next.js](https://nextjs.org): app, server rendering and API routes"
     - "[Drizzle ORM](https://orm.drizzle.team) with Postgres, or the embedded [PGlite](https://pglite.dev) by default"
     - "[Vitest](https://vitest.dev) and [Playwright](https://playwright.dev): unit and end-to-end tests"
-  status: []
-  extra_sections: []
+  status:
+    - "Version 0.1. Every flow runs end to end against Stripe's API shapes in tests and in the demo, but it has not yet run on a live Stripe account with real customers. Try it in Stripe test mode first."
+    - "Stripe only. Paddle, Chargebee, Recurly and Braintree are not supported."
+    - "Offers are the ones you set up. There is no machine-learned 'adaptive' offer picking."
+    - "Feedback themes are keyword-based, not an AI model."
+    - "The embed is a script tag; a React component is on the roadmap."
+  extra_sections:
+    - title: Add the cancel button to your app
+      body: |
+        1. In Stripe, create a restricted key and a webhook endpoint (the Install page lists both, with the events to pick), and paste them in **Connections**.
+        2. Add the script and mark your cancel button. The hash is an HMAC of the Stripe customer id with your workspace secret, made on your server:
 
-site: {hero_cta: Run it yourself, faq: []}
+        ```html
+        <script src="https://retain.your-app.com/embed.js" data-workspace="ws_..." defer></script>
+        <button data-openretain-cancel data-customer="cus_123" data-hash="<hmac>">Cancel subscription</button>
+        ```
+
+        ```js
+        // your server (Node)
+        import { createHmac } from "node:crypto";
+        const hash = createHmac("sha256", process.env.OPENRETAIN_SECRET).update(customer.stripeId).digest("hex");
+        ```
+
+        3. Set `CRON_SECRET` and call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour to send recovery emails.
+
+        No code at all? Every customer can also get a signed link to the hosted cancel page. Webhook payloads and signatures are in [docs/webhooks.md](docs/webhooks.md).
+
+site:
+  hero_cta: Run it yourself
+  faq:
+    - q: How is this different from Churnkey?
+      a: "Churnkey is a hosted service from about $250/month (billed yearly) priced by your churn volume, with A/B tests, segments and webhooks on the higher plan. OpenRetain covers the core: cancel flows with survey and offers, segments, A/B tests, translations, failed-payment emails and metrics, free and in your own database. Churnkey has things OpenRetain does not: adaptive offers, an account manager, and billing systems other than Stripe."
+    - q: Does it work with Paddle, Chargebee or Recurly?
+      a: Not yet. OpenRetain talks to Stripe only.
+    - q: What happens when a customer accepts an offer?
+      a: "OpenRetain applies it in Stripe right away: a coupon on the subscription, a paused collection, a new price, or a longer trial. If they cancel, the subscription is set to cancel at the end of the period, so they keep what they paid for."
+    - q: Can a customer open someone else's cancel page?
+      a: No. The page opens only for a Stripe customer id signed with your workspace secret, and the signature is checked on every start.
+    - q: Do I still need Stripe's own retry emails?
+      a: Keep Stripe's Smart Retries on. OpenRetain adds its own recovery emails with a one-click update-card link, and retries the open invoice the moment a new card is attached.
 
 compare:
-  footer: ""
+  footer: "Churnkey prices and plan contents from churnkey.co, checked 4 Dec 2026."
   rows:
-    - {feature: Price, values: ["Free to self-host", "about $250/month"]}
+    - {feature: Price, values: ["Free to self-host", "about $250/month, billed yearly"]}
+    - {feature: Price grows with your churn volume, values: [no, yes]}
+    - {feature: Cancel flows with survey and save offers, values: [yes, yes]}
+    - {feature: Failed-payment emails with update-card link, values: [yes, yes]}
+    - {feature: A/B tests and segments, values: [yes, "higher plan"]}
+    - {feature: Slack and webhooks, values: [yes, "higher plan"]}
+    - {feature: Adaptive (machine-picked) offers, values: [no, yes]}
+    - {feature: Billing systems other than Stripe, values: [no, yes]}
     - {feature: Source code you can read and change, values: [yes, no]}
     - {feature: Data stays in your own database, values: [yes, no]}
   tail_rows: []

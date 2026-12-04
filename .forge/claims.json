@@ -1,92 +1,6 @@
 {
   "features": [
     {
-      "id": "demo",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "package.json:13",
-        "src/lib/demo/seed.ts:231"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/demo.test.ts:7"
-      ]
-    },
-    {
-      "id": "encrypted-tokens",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/crypto.ts:12",
-        "src/lib/connections.ts:79"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/crypto.test.ts:7"
-      ]
-    },
-    {
-      "id": "self-host",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "docker-compose.yml:10",
-        "src/db/index.ts:12"
-      ],
-      "missing": [],
-      "tests": []
-    },
-    {
-      "id": "team",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/app/team-actions.ts:30",
-        "src/db/schema.ts:10"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/team.spec.ts:11"
-      ]
-    },
-    {
-      "id": "two-factor",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/totp.ts:69"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/accounts.test.ts:24"
-      ]
-    },
-    {
-      "id": "multi-currency",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/fx.ts:31"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/fx.test.ts:7"
-      ]
-    },
-    {
-      "id": "themes",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/components/theme-picker.tsx:24"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/theme.spec.ts:4"
-      ]
-    },
-    {
       "id": "cancel-flows",
       "status": "shipped",
       "ok": true,
@@ -294,6 +208,92 @@
       "tests": [
         "tests/retention.test.ts:92",
         "tests/flow.integration.test.ts:86"
+      ]
+    },
+    {
+      "id": "demo",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "package.json:13",
+        "src/lib/demo/seed.ts:248"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/demo.test.ts:7"
+      ]
+    },
+    {
+      "id": "encrypted-tokens",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/crypto.ts:12",
+        "src/lib/connections.ts:79"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/crypto.test.ts:7"
+      ]
+    },
+    {
+      "id": "self-host",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "docker-compose.yml:10",
+        "src/db/index.ts:12"
+      ],
+      "missing": [],
+      "tests": []
+    },
+    {
+      "id": "team",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/app/team-actions.ts:30",
+        "src/db/schema.ts:10"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/team.spec.ts:11"
+      ]
+    },
+    {
+      "id": "two-factor",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/totp.ts:69"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/accounts.test.ts:24"
+      ]
+    },
+    {
+      "id": "multi-currency",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/fx.ts:31"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/fx.test.ts:7"
+      ]
+    },
+    {
+      "id": "themes",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/components/theme-picker.tsx:24"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/theme.spec.ts:4"
       ]
     },
     {
