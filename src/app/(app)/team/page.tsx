@@ -8,7 +8,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 import { listTeam, recentAudit } from "@/lib/data";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Team" };
@@ -19,18 +19,21 @@ export default async function TeamPage() {
   const manage = v.isOwner && v.kind === "user";
   return (
     <>
-      <PageHeader title="Team" description="Owners manage members and connections, admins change settings, viewers see everything and change nothing." />
-      {v.kind !== "user" ? (
+      <PageHeader editable title="Team" description="Owners manage members and connections, admins change settings, viewers see everything and change nothing." />
+      {v.kind === "open" ? (
         <Notice tone="neutral" className="mb-5">
-          {v.kind === "demo" ? "The demo has no accounts. Your own install has owners, admins and viewers, each with optional two-factor sign-in." : "Accounts are off: set ADMIN_PASSWORD and sign in to create the owner."}
+          Accounts are off: set ADMIN_PASSWORD and sign in to create the owner.
         </Notice>
       ) : null}
       <div className="grid gap-5">
         <Panel>
-          <PanelHeader title={`Members of ${v.workspaceName}`} />
+          <PanelHeader
+            title={`Members of ${v.workspaceName}`}
+            description={v.kind === "demo" ? "Sample members: your own install has owners, admins and viewers, each with optional two-factor sign-in." : undefined}
+          />
           <DataTable
             caption="Members"
-            empty="No members yet."
+            empty={{ title: "No members yet", children: "The first owner is created at the first sign-in with ADMIN_PASSWORD." }}
             columns={[
               { key: "name", label: "Name" },
               { key: "email", label: "Email" },
@@ -43,7 +46,7 @@ export default async function TeamPage() {
               cells: {
                 name: <span className="font-medium text-fg">{m.name}</span>,
                 email: m.email,
-                role: { node: <Badge tone={m.role === "owner" ? "accent" : "neutral"}>{m.role}</Badge>, sort: m.role },
+                role: { node: <Badge tone={m.role === "owner" ? "accent" : m.role === "admin" ? "good" : "neutral"}>{m.role}</Badge>, sort: m.role },
                 totp: {
                   node: m.totp ? (
                     <span className="inline-flex items-center gap-1 text-good">
@@ -72,7 +75,7 @@ export default async function TeamPage() {
                     {team.invites.map((i) => (
                       <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                         <span className="text-fg-2">
-                          {i.email ?? "Link"} · {i.role} · expires {i.expiresAt.toISOString().slice(0, 10)}
+                          {i.email ?? "Link"} · {i.role} · expires {fmtDate(i.expiresAt)}
                         </span>
                         <form action={revokeInviteAction}>
                           <input type="hidden" name="id" value={i.id} />

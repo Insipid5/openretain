@@ -43,7 +43,7 @@ export async function Sidebar({ viewer: v }: { viewer: Viewer }) {
               {v.workspaceName}
             </span>
             <span className="block text-[12px] text-[var(--nav-muted)]">
-              {currency} · {v.workspaces.length > 1 ? `${v.workspaces.length} workspaces` : v.role}
+              {currency} · {v.kind === "demo" ? "sample data" : v.workspaces.length > 1 ? `${v.workspaces.length} workspaces` : v.role}
             </span>
           </span>
         </div>

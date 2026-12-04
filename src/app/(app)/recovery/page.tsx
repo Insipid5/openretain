@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { CreditCard, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { KpiGrid } from "@/components/kpi";
 import { PageHeader } from "@/components/shell/page-header";
@@ -8,12 +8,19 @@ import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { DunningEditor } from "@/components/settings-forms";
 import { requireViewer } from "@/lib/auth";
 import { ptsChange, recoveryData, relChange } from "@/lib/data";
-import { fmtDate, integer, money } from "@/lib/format";
+import { fmtDay, integer, money } from "@/lib/format";
+import { MoneyCell } from "@/components/ui/money";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Failed payments" };
+
+/** "same day", "after 1 day", "after 4 days". */
+function afterDays(from: Date, to: Date): string {
+  const d = Math.max(0, Math.round((to.getTime() - from.getTime()) / 86_400_000));
+  return d === 0 ? "same day" : `after ${d} ${d === 1 ? "day" : "days"}`;
+}
 
 export default async function RecoveryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
@@ -24,9 +31,9 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
   const rel = (a: number, b: number | undefined) => (p && b !== undefined ? relChange(a, b) : null);
   return (
     <>
-      <PageHeader
+      <PageHeader editable
         title="Failed payments"
-        description="Stripe retries the card (Smart Retries); OpenRetain emails the customer a link to Stripe's update-card page and retries the invoice the moment a new card is added."
+        description="Card payments that failed, and how many came back after Stripe's retries and the recovery emails."
         range={range}
         exportHref={`/api/export?kind=payments&${range.query}`}
       />
@@ -45,20 +52,30 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
           { label: "Lost", value: integer(t.lost), delta: rel(t.lost, p?.lost), goodWhen: "down", vs, sub: "ended unpaid", hint: "The subscription ended after its last retry without a payment." },
         ]}
       />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(340px,420px)]">
+      <div className="grid gap-5 xl:gap-6">
         <Panel className="min-w-0">
           <PanelHeader title="Payments" description={`Failed in the ${range.label}, newest first. Click a column to sort.`} />
           <DataTable
             caption="Failed payments"
-            maxHeight={720}
-            empty="No failed payments in this range. They appear when Stripe sends invoice.payment_failed (see Install)."
+            testId="payments"
+            pageSize={25}
+            empty={{
+              title: "No failed payments in this range",
+              children: "They appear when Stripe sends invoice.payment_failed. The webhook endpoint is on the Install page.",
+              icon: <CreditCard />,
+              action: (
+                <Link href="/install" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px]">
+                  Open Install
+                </Link>
+              ),
+            }}
             columns={[
-              { key: "customer", label: "Customer" },
-              { key: "failed", label: "Failed", hideOnMobile: true },
+              { key: "customer", label: "Customer", width: "20%" },
+              { key: "failed", label: "Failed", hideOnMobile: true, width: "11%" },
               { key: "why", label: "Why", hideOnMobile: true },
-              { key: "emails", label: "Emails", numeric: true, hideOnMobile: true },
-              { key: "status", label: "Status" },
-              { key: "amount", label: "Amount", numeric: true },
+              { key: "emails", label: "Emails", numeric: true, hideOnMobile: true, width: "8%" },
+              { key: "status", label: "Status", width: "20%" },
+              { key: "amount", label: "Amount", numeric: true, width: "13%" },
             ]}
             rows={rows.map(({ fp, name, email, customerId }) => ({
               id: fp.id,
@@ -73,30 +90,33 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
                   ),
                   sort: (name || email || "").toLowerCase(),
                 },
-                failed: { node: <span className="whitespace-nowrap text-muted num">{fmtDate(fp.failedAt)}</span>, sort: fp.failedAt.getTime() },
-                why: <span className="text-fg-2">{fp.failureReason ?? "–"}</span>,
+                failed: { node: <span className="text-muted">{fmtDay(fp.failedAt)}</span>, sort: fp.failedAt.getTime() },
+                why: (
+                  <span className="block max-w-[34ch] truncate text-fg-2" title={fp.failureReason ?? undefined}>
+                    {fp.failureReason ?? "–"}
+                  </span>
+                ),
                 emails: { node: fp.emailsSent, sort: fp.emailsSent },
                 status: {
                   node: (
-                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5">
                       <StatusBadge status={fp.status} />
-                      {fp.resolvedAt && fp.status === "recovered" ? (
-                        <span className="text-[12px] text-muted">after {Math.max(0, Math.round((fp.resolvedAt.getTime() - fp.failedAt.getTime()) / 86_400_000))} d</span>
-                      ) : null}
+                      {fp.resolvedAt && fp.status === "recovered" ? <span className="text-[12px] text-muted">{afterDays(fp.failedAt, fp.resolvedAt)}</span> : null}
                     </span>
                   ),
                   sort: fp.status,
                 },
-                amount: { node: money(fp.amountCents, fp.currency), sort: fp.amountCents },
+                amount: { node: <MoneyCell cents={fp.amountCents} currency={fp.currency} reporting={cur} />, sort: fp.amountCents },
               },
             }))}
           />
         </Panel>
-        <Panel className="min-w-0 self-start">
+        <Panel className="min-w-0">
           <PanelHeader
             title="Email schedule"
             description={
               <>
+                Stripe retries the card (Smart Retries); these emails send the customer a link to Stripe&apos;s update-card page, and the invoice is retried the moment a new card is added.
                 Sent by the scheduled job (<code>/api/cron</code>) through Brevo or Resend. Placeholders: <code>{"{name}"}</code> <code>{"{amount}"}</code> <code>{"{link}"}</code>{" "}
                 <code>{"{brand}"}</code>.
               </>

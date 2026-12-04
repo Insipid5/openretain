@@ -51,7 +51,7 @@ window.addEventListener("openretain", (e) => {
 });`;
   return (
     <>
-      <PageHeader title="Install" description="Three steps: connect Stripe, add the script to your cancel button, sign the customer id on your server." />
+      <PageHeader editable title="Install" description="Three steps: connect Stripe, add the script to your cancel button, sign the customer id on your server." />
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Panel className="min-w-0 px-5 py-6 sm:px-6">
           <Steps

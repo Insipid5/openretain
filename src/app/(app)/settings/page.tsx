@@ -24,7 +24,7 @@ export default async function SettingsPage() {
     .join(", ");
   return (
     <>
-      <PageHeader title="Settings" description="Appearance for this browser, currencies for reports, and workspaces." />
+      <PageHeader editable title="Settings" description="Appearance for this browser, currencies for reports, and workspaces." />
       <div className="grid gap-5">
         {PICKER_ENABLED ? (
           <Panel>

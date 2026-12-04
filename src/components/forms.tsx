@@ -32,10 +32,12 @@ export function FormMessage({ state }: { state: ActionState }) {
   );
 }
 
+/** The form's save button; read-only viewers get none (one banner under the page header explains why). */
 function Submit({ pending, label, readOnly }: { pending: boolean; label: string; readOnly?: boolean }) {
+  if (readOnly) return null;
   return (
-    <Button type="submit" disabled={pending || readOnly} className="justify-self-start">
-      {readOnly ? "Read-only" : pending ? "Saving…" : label}
+    <Button type="submit" disabled={pending} className="justify-self-start">
+      {pending ? "Saving…" : label}
     </Button>
   );
 }
@@ -125,7 +127,7 @@ export function FieldHelp({ field }: { field: ProviderField }) {
 }
 
 /** A saved secret: masked; "Change" opens an empty field. Left empty, the saved secret is kept. */
-function SecretInput({ field, saved, readOnly }: { field: ProviderField; saved: boolean; readOnly: boolean }) {
+function SecretInput({ field, saved, readOnly, mask }: { field: ProviderField; saved: boolean; readOnly: boolean; mask?: string }) {
   const [changing, setChanging] = useState(!saved);
   useEffect(() => {
     // After an app-update reload the draft names this secret: reopen the field so it can be pasted again.
@@ -140,10 +142,14 @@ function SecretInput({ field, saved, readOnly }: { field: ProviderField; saved: 
         <input id={id} name={field.name} type="password" placeholder={field.placeholder} autoComplete="off" required={!saved} disabled={readOnly} />
       ) : (
         <div className="flex min-h-9 items-center justify-between gap-2 rounded-[var(--radius-control)] border border-dashed border-border-strong bg-surface-2 px-3 py-1.5 font-mono text-[12.5px] text-muted">
-          <span data-saved-secret={field.name}>•••• saved</span>
-          <Button type="button" variant="link" size="sm" onClick={() => setChanging(true)} disabled={readOnly}>
-            Change
-          </Button>
+          <span data-saved-secret={field.name} className="min-w-0 truncate">
+            {mask ?? "•••• saved"}
+          </span>
+          {readOnly ? null : (
+            <Button type="button" variant="link" size="sm" onClick={() => setChanging(true)}>
+              Change
+            </Button>
+          )}
         </div>
       )}
       <FieldHelp field={field} />
@@ -151,7 +157,7 @@ function SecretInput({ field, saved, readOnly }: { field: ProviderField; saved: 
   );
 }
 
-export function ConnectionForm({ provider, values, savedSecrets, readOnly }: { provider: Provider; values: Record<string, string>; savedSecrets: string[]; readOnly: boolean }) {
+export function ConnectionForm({ provider, values, savedSecrets, readOnly, masks }: { provider: Provider; values: Record<string, string>; savedSecrets: string[]; readOnly: boolean; masks?: Record<string, string> }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(saveConnectionAction, {});
   const [rmState, rmAction, rmPending] = useActionState<ActionState, FormData>(removeConnectionAction, {});
   const connected = savedSecrets.length > 0 || Object.keys(values).length > 0;
@@ -161,7 +167,7 @@ export function ConnectionForm({ provider, values, savedSecrets, readOnly }: { p
         <input type="hidden" name="provider" value={provider.id} />
         {provider.fields.map((f) =>
           f.kind === "secret" ? (
-            <SecretInput key={f.name} field={f} saved={savedSecrets.includes(f.name)} readOnly={readOnly} />
+            <SecretInput key={f.name} field={f} saved={savedSecrets.includes(f.name)} readOnly={readOnly} mask={masks?.[f.name]} />
           ) : (
             <div key={f.name} className="field">
               <label htmlFor={`f-${f.name}`}>{f.label}</label>
@@ -171,7 +177,7 @@ export function ConnectionForm({ provider, values, savedSecrets, readOnly }: { p
           ),
         )}
         <Submit pending={pending} label={connected ? `Reconnect ${provider.name}` : `Connect ${provider.name}`} readOnly={readOnly} />
-        {connected ? <p className="hint">Reconnect keeps what is saved: change only what is new.</p> : null}
+        {connected && !readOnly ? <p className="hint">Reconnect keeps what is saved: change only what is new.</p> : null}
         <FormMessage state={state} />
       </form>
       {connected && !readOnly ? (

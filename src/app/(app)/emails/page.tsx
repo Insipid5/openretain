@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { Mail, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { LifecycleEditor } from "@/components/lifecycle-editor";
 import { PageHeader } from "@/components/shell/page-header";
@@ -24,16 +24,15 @@ export default async function EmailsPage() {
   const anyOn = lifecycle.cardExpiry.enabled || lifecycle.pauseEnding.enabled || lifecycle.winback.enabled;
   return (
     <>
-      <PageHeader
+      <PageHeader editable
         title="Lifecycle emails"
         description={
           <>
-            Emails that stop churn before it starts, next to the{" "}
+            A heads-up before a card expires, a reminder before a pause ends, and a win-back offer after a cancellation; each sent once by the scheduled job, next to the{" "}
             <Link href="/recovery" className="text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
               failed-payment emails
             </Link>
-            : a heads-up before a card expires, a reminder before a pause ends, and a win-back offer after a cancellation. Sent by the scheduled job, each once. Placeholders: <code>{"{name}"}</code>{" "}
-            <code>{"{brand}"}</code> <code>{"{link}"}</code> <code>{"{date}"}</code>.
+            .
           </>
         }
       />
@@ -48,14 +47,14 @@ export default async function EmailsPage() {
         <PanelHeader title="Recently sent" description="The latest lifecycle emails, newest first. Each also shows on the customer's timeline." />
         <DataTable
           caption="Recently sent lifecycle emails"
-          maxHeight={560}
+          pageSize={10}
           initialSort={null}
-          empty="Nothing sent yet. Emails go out on the next scheduled run once one is due."
+          empty={{ title: "Nothing sent yet", children: "Emails go out on the next scheduled run once one is due.", icon: <Mail /> }}
           columns={[
-            { key: "customer", label: "Customer" },
-            { key: "kind", label: "Email" },
+            { key: "customer", label: "Customer", width: "22%" },
+            { key: "kind", label: "Email", width: "16%" },
             { key: "subject", label: "Subject", hideOnMobile: true },
-            { key: "when", label: "Sent", hideOnMobile: true },
+            { key: "when", label: "Sent", hideOnMobile: true, align: "right", width: "16%" },
           ]}
           rows={recent.map(({ e, name, email }) => ({
             id: e.id,
@@ -71,8 +70,12 @@ export default async function EmailsPage() {
                 sort: (name || email || "").toLowerCase(),
               },
               kind: { node: <Badge tone={TYPE[e.type]?.tone ?? "neutral"}>{TYPE[e.type]?.label ?? e.type}</Badge>, sort: e.type },
-              subject: <span className="text-fg-2">{e.detail ?? "–"}</span>,
-              when: { node: <span className="whitespace-nowrap text-muted num">{fmtDateTime(e.at)}</span>, sort: e.at.getTime() },
+              subject: (
+                <span className="block max-w-[52ch] truncate text-fg-2" title={e.detail ?? undefined}>
+                  {e.detail ?? "–"}
+                </span>
+              ),
+              when: { node: <span className="text-muted">{fmtDateTime(e.at)}</span>, sort: e.at.getTime() },
             },
           }))}
         />

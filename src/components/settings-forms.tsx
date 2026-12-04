@@ -23,35 +23,44 @@ export function DunningEditor({ enabled: e0, steps: s0, readOnly }: { enabled: b
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           Send recovery emails
         </label>
-        <ol className="relative grid gap-3">
+        <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {steps.map((s, i) => (
-            <li key={i} className="relative grid gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/60 p-3.5 sm:grid-cols-[92px_minmax(0,1fr)] sm:gap-4" data-testid="dunning-step">
-              <div className="flex items-center gap-2 sm:flex-col sm:items-start">
-                <span className="grid size-9 place-items-center rounded-full bg-primary text-on-primary">
+            <li key={i} className="grid min-w-0 content-start gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/50 p-4" data-testid="dunning-step">
+              <div className="flex items-center gap-2.5">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-on-primary">
                   <Mail className="size-4" aria-hidden />
                 </span>
-                <label className="field w-full max-w-[120px]">
-                  <span className="text-muted label">Day</span>
-                  <input type="number" min={0} max={60} value={s.day} onChange={(e) => set(i, { day: Number(e.target.value) })} aria-label={`Day after the failure, email ${i + 1}`} />
+                <span className="text-[14px] font-semibold text-fg">Email {i + 1}</span>
+                <label className="ml-auto flex items-center gap-1.5 text-[12.5px] text-muted">
+                  day
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={s.day}
+                    onChange={(e) => set(i, { day: Number(e.target.value) })}
+                    aria-label={`Day after the failure, email ${i + 1}`}
+                    className="!min-h-8 !w-16 !px-2 !py-1 text-center"
+                  />
                 </label>
               </div>
-              <div className="grid min-w-0 gap-2.5">
-                <label className="field">
-                  Subject
-                  <input value={s.subject} onChange={(e) => set(i, { subject: e.target.value })} maxLength={150} />
-                </label>
-                <label className="field">
-                  Body
-                  <textarea rows={4} value={s.body} onChange={(e) => set(i, { body: e.target.value })} maxLength={4000} />
-                </label>
+              <label className="field">
+                Subject
+                <input value={s.subject} onChange={(e) => set(i, { subject: e.target.value })} maxLength={150} />
+              </label>
+              <label className="field">
+                Body
+                <textarea rows={6} value={s.body} onChange={(e) => set(i, { body: e.target.value })} maxLength={4000} />
+              </label>
+              {readOnly ? null : (
                 <Button type="button" variant="ghost" size="sm" className="justify-self-start px-2" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))}>
                   <Trash2 aria-hidden /> Remove
                 </Button>
-              </div>
+              )}
             </li>
           ))}
         </ol>
-        {steps.length < 6 ? (
+        {steps.length < 6 && !readOnly ? (
           <Button
             type="button"
             variant="quiet"
@@ -62,12 +71,14 @@ export function DunningEditor({ enabled: e0, steps: s0, readOnly }: { enabled: b
           </Button>
         ) : null}
       </fieldset>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-        <Button type="submit" disabled={pending || readOnly}>
-          {readOnly ? "Read-only" : pending ? "Saving…" : "Save emails"}
-        </Button>
-        <FormMessage state={state} />
-      </div>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save emails"}
+          </Button>
+          <FormMessage state={state} />
+        </div>
+      )}
     </form>
   );
 }
@@ -96,9 +107,11 @@ export function BrandingForm(p: { readOnly: boolean; brandName: string; accent: 
         <input type="checkbox" name="poweredBy" defaultChecked={p.poweredBy} disabled={p.readOnly} />
         Show a small &quot;Cancel flow by OpenRetain&quot; link
       </label>
-      <Button type="submit" disabled={pending || p.readOnly} className="justify-self-start">
-        {p.readOnly ? "Read-only" : pending ? "Saving…" : "Save"}
-      </Button>
+      {p.readOnly ? null : (
+        <Button type="submit" disabled={pending} className="justify-self-start">
+          {pending ? "Saving…" : "Save"}
+        </Button>
+      )}
       <FormMessage state={state} />
     </form>
   );

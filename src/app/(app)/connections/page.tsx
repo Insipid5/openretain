@@ -5,7 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
 import { PROVIDERS } from "@/config/providers";
 import { requireViewer } from "@/lib/auth";
-import { listConnectionViews } from "@/lib/data";
+import { listConnectionViews, shellData } from "@/lib/data";
+import { relativeTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Connections" };
@@ -14,10 +15,10 @@ const ICON: Record<string, LucideIcon> = { stripe: CreditCard, slack: Hash, webh
 
 export default async function ConnectionsPage() {
   const v = await requireViewer();
-  const views = await listConnectionViews();
+  const [views, { lastWebhookAt }] = await Promise.all([listConnectionViews(), shellData()]);
   return (
     <>
-      <PageHeader title="Connections" description="Secrets are encrypted with AES-256-GCM and never shown again. Everything else you typed is kept, so a reconnect only asks for what changed." />
+      <PageHeader editable title="Connections" description="Secrets are encrypted with AES-256-GCM and never shown again. Everything else you typed is kept, so a reconnect only asks for what changed." />
       <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
         {PROVIDERS.map((p) => {
           const view = views.find((x) => x.provider === p.id)!;
@@ -33,13 +34,14 @@ export default async function ConnectionsPage() {
                   <h2 className="flex flex-wrap items-center gap-2 text-[16px] font-semibold text-fg">
                     {p.name}
                     <Badge tone={saved ? "good" : "neutral"} dot>
-                      {saved ? "Saved" : "Not connected"}
+                      {saved ? "Connected" : "Not connected"}
                     </Badge>
                   </h2>
+                  {saved && p.id === "stripe" && lastWebhookAt ? <p className="mt-0.5 text-[12.5px] font-medium text-good">Last event {relativeTime(lastWebhookAt)}</p> : null}
                   <p className="mt-0.5 text-[13px] text-muted">{p.description}</p>
                 </div>
               </div>
-              <ConnectionForm provider={p} values={view.values} savedSecrets={view.savedSecrets} readOnly={!v.canEdit} />
+              <ConnectionForm provider={p} values={view.values} savedSecrets={view.savedSecrets} readOnly={!v.canEdit} masks={view.masks} />
             </Panel>
           );
         })}

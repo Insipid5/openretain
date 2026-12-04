@@ -71,14 +71,14 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <label className="check">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
+                <label className="check items-center">
                   <input type="checkbox" checked={e.enabled} onChange={(ev) => set(m.id, { enabled: ev.target.checked })} />
                   Send this email
                 </label>
-                <label className="field w-[120px]">
-                  {m.dayLabel}
-                  <input type="number" min={1} max={m.maxDays} value={e.days} onChange={(ev) => set(m.id, { days: Number(ev.target.value) })} />
+                <label className="flex items-center gap-2 text-[12.5px] whitespace-nowrap text-muted">
+                  {m.dayLabel.toLowerCase()}
+                  <input type="number" min={1} max={m.maxDays} value={e.days} onChange={(ev) => set(m.id, { days: Number(ev.target.value) })} aria-label={m.dayLabel} className="!min-h-8 !w-16 !px-2 !py-1 text-center" />
                 </label>
               </div>
               <label className="field">
@@ -87,13 +87,13 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
               </label>
               <label className="field">
                 Body
-                <textarea rows={7} value={e.body} onChange={(ev) => set(m.id, { body: ev.target.value })} maxLength={4000} />
+                <textarea rows={9} value={e.body} onChange={(ev) => set(m.id, { body: ev.target.value })} maxLength={4000} />
               </label>
               {m.id === "winback" ? (
                 <div className="grid gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/60 p-3">
                   <div className="grid grid-cols-2 gap-3">
                     <label className="field">
-                      Comeback discount (%)
+                      Discount (%)
                       <input type="number" min={0} max={100} value={lc.winback.percentOff ?? 0} onChange={(ev) => set("winback", { percentOff: Number(ev.target.value) })} />
                     </label>
                     <label className="field">
@@ -112,12 +112,17 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
           );
         })}
       </fieldset>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={pending || readOnly}>
-          {readOnly ? "Read-only" : pending ? "Saving…" : "Save emails"}
-        </Button>
-        <FormMessage state={state} />
-      </div>
+      <p className="text-[12.5px] text-muted">
+        Placeholders: <code>{"{name}"}</code> <code>{"{brand}"}</code> <code>{"{link}"}</code> <code>{"{date}"}</code>
+      </p>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save emails"}
+          </Button>
+          <FormMessage state={state} />
+        </div>
+      )}
     </form>
   );
 }
