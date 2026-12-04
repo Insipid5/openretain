@@ -200,3 +200,18 @@ launch:
     - {name: awesome-selfhosted, url: "https://github.com/awesome-selfhosted/awesome-selfhosted-data", rule: "first release must be more than 4 months old"}
     - {name: awesome-open-source-saas-alternatives, url: "https://github.com/Anil-matcha/awesome-open-source-saas-alternatives", rule: "replaces a paid SaaS"}
     - {name: OpenAlternative, url: "https://openalternative.co/submit", rule: "submit form"}
+
+legal:
+  purpose: cancel flows, save offers, failed-payment recovery emails and retention reports
+  service_summary: when your customer clicks Cancel it reads that customer's subscription from your Stripe account, shows your cancel flow, applies the offer they accept, and emails customers whose payment failed
+  sources: the Stripe account you connect, and the answers your customers give in the cancel flow
+  data_subjects: "The Customer's own customers (subscribers who open a cancel flow or have a failed payment); the Customer's staff who use the service"
+  personal_data: "Stripe customer id, name and email address, plan, price and subscription status, cancel-flow answers and free-text feedback, failed-invoice amounts and dates, and the browser language of the cancel page; names and email addresses of team members"
+  other_data: Flow texts, offers, segments, branding and settings
+  not_collected: card numbers or other payment details (Stripe keeps those), postal addresses, phone numbers, or anything from Stripe the features above do not need
+  data:
+    - "**Customers (from Stripe)**: customer id, name, email, currency, plan, price, interval, subscription status and start date."
+    - "**Cancel flows**: the answer picked, the optional free-text feedback, the offer shown and accepted, the outcome, and the browser language."
+    - "**Failed payments**: invoice id, amount, currency, decline reason, dates and how many recovery emails were sent."
+    - "**Update-card links**: only a hash of the token is stored."
+  trademarks: [Churnkey, Stripe, Slack]

@@ -152,16 +152,16 @@ export const listCustomers = cache(async (q: string, status: string) => {
   const conds = [eq(customers.workspaceId, v.workspaceId)];
   if (q) conds.push(or(ilike(customers.name, `%${q}%`), ilike(customers.email, `%${q}%`), ilike(customers.stripeId, `%${q}%`))!);
   if (["active", "canceled", "past_due"].includes(status)) conds.push(eq(customers.status, status));
-  const lastAt = sql<string | null>`(select max(e."at") from "events" e where e."customer_id" = "customers"."id")`;
+  const lastSeenSql = sql<string | null>`(select max(e."at") from "events" e where e."customer_id" = "customers"."id")`;
   const rows = await db
     .select({
       c: customers,
-      lastAt: lastAt.mapWith((x) => (x ? new Date(x as string) : null)),
+      lastAt: lastSeenSql.mapWith((x) => (x ? new Date(x as string) : null)),
       flows: sql<number>`(select count(*) from "cancel_sessions" s where s."customer_id" = "customers"."id")::int`,
     })
     .from(customers)
     .where(and(...conds))
-    .orderBy(sql`${lastAt} desc nulls last`)
+    .orderBy(sql`${lastSeenSql} desc nulls last`)
     .limit(200);
   return rows;
 });

@@ -1,0 +1,13 @@
+{
+  "rows": [
+    [
+      "sql-date",
+      "PASS",
+      "no Date in raw sql`` templates"
+    ]
+  ],
+  "details": {
+    "sql-date": []
+  },
+  "at": "2026-12-04T21:18:28"
+}
