@@ -8,6 +8,27 @@ CREATE TABLE "audit_log" (
 	"detail" text
 );
 --> statement-breakpoint
+CREATE TABLE "cancel_sessions" (
+	"id" text PRIMARY KEY NOT NULL,
+	"workspace_id" integer NOT NULL,
+	"flow_id" integer,
+	"customer_id" integer,
+	"subscription_id" text,
+	"locale" text DEFAULT 'en' NOT NULL,
+	"mrr_cents" integer DEFAULT 0 NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"reason_id" text,
+	"feedback" text,
+	"themes" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"offer_id" text,
+	"offer_kind" text,
+	"offer_shown" boolean DEFAULT false NOT NULL,
+	"outcome" text,
+	"test" boolean DEFAULT false NOT NULL,
+	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"completed_at" timestamp with time zone
+);
+--> statement-breakpoint
 CREATE TABLE "connections" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"workspace_id" integer NOT NULL,
@@ -16,6 +37,64 @@ CREATE TABLE "connections" (
 	"secrets_encrypted" text,
 	"currency" text,
 	"status" text DEFAULT 'saved' NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "customers" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"workspace_id" integer NOT NULL,
+	"stripe_id" text NOT NULL,
+	"email" text,
+	"name" text,
+	"plan" text,
+	"interval" text,
+	"mrr_cents" integer DEFAULT 0 NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"status" text DEFAULT 'active' NOT NULL,
+	"customer_since" timestamp with time zone,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "events" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"workspace_id" integer NOT NULL,
+	"customer_id" integer,
+	"type" text NOT NULL,
+	"detail" text,
+	"amount_cents" integer,
+	"currency" text,
+	"at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "failed_payments" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"workspace_id" integer NOT NULL,
+	"customer_id" integer,
+	"invoice_id" text NOT NULL,
+	"amount_cents" integer NOT NULL,
+	"currency" text DEFAULT 'USD' NOT NULL,
+	"status" text DEFAULT 'open' NOT NULL,
+	"failure_reason" text,
+	"emails_sent" integer DEFAULT 0 NOT NULL,
+	"last_email_at" timestamp with time zone,
+	"link_hash" text,
+	"failed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"resolved_at" timestamp with time zone
+);
+--> statement-breakpoint
+CREATE TABLE "flows" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"workspace_id" integer NOT NULL,
+	"name" text NOT NULL,
+	"status" text DEFAULT 'draft' NOT NULL,
+	"weight" integer DEFAULT 50 NOT NULL,
+	"segment" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"texts" jsonb NOT NULL,
+	"reasons" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"offers" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"default_offer_id" text,
+	"translations" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -44,21 +123,25 @@ CREATE TABLE "invites" (
 	CONSTRAINT "invites_token_hash_unique" UNIQUE("token_hash")
 );
 --> statement-breakpoint
-CREATE TABLE "items" (
-	"id" serial PRIMARY KEY NOT NULL,
-	"workspace_id" integer NOT NULL,
-	"name" text NOT NULL,
-	"category" text DEFAULT 'general' NOT NULL,
-	"amount" double precision DEFAULT 0 NOT NULL,
-	"currency" text DEFAULT 'USD' NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE "memberships" (
 	"user_id" integer NOT NULL,
 	"workspace_id" integer NOT NULL,
 	"role" text NOT NULL,
 	CONSTRAINT "memberships_user_id_workspace_id_pk" PRIMARY KEY("user_id","workspace_id")
+);
+--> statement-breakpoint
+CREATE TABLE "retention_settings" (
+	"workspace_id" integer PRIMARY KEY NOT NULL,
+	"public_id" text NOT NULL,
+	"brand_name" text DEFAULT '' NOT NULL,
+	"accent" text,
+	"support_email" text,
+	"one_click_cancel" boolean DEFAULT true NOT NULL,
+	"powered_by" boolean DEFAULT true NOT NULL,
+	"dunning_enabled" boolean DEFAULT true NOT NULL,
+	"dunning_steps" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "retention_settings_public_id_unique" UNIQUE("public_id")
 );
 --> statement-breakpoint
 CREATE TABLE "sessions" (
@@ -92,13 +175,28 @@ CREATE TABLE "workspaces" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "cancel_sessions" ADD CONSTRAINT "cancel_sessions_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "cancel_sessions" ADD CONSTRAINT "cancel_sessions_flow_id_flows_id_fk" FOREIGN KEY ("flow_id") REFERENCES "public"."flows"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "cancel_sessions" ADD CONSTRAINT "cancel_sessions_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "connections" ADD CONSTRAINT "connections_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "customers" ADD CONSTRAINT "customers_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "events" ADD CONSTRAINT "events_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "failed_payments" ADD CONSTRAINT "failed_payments_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "failed_payments" ADD CONSTRAINT "failed_payments_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "flows" ADD CONSTRAINT "flows_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invites" ADD CONSTRAINT "invites_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "items" ADD CONSTRAINT "items_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "retention_settings" ADD CONSTRAINT "retention_settings_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "audit_log_at_idx" ON "audit_log" USING btree ("at");--> statement-breakpoint
+CREATE INDEX "cancel_sessions_ws_idx" ON "cancel_sessions" USING btree ("workspace_id","started_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "connections_ws_provider_idx" ON "connections" USING btree ("workspace_id","provider");--> statement-breakpoint
-CREATE INDEX "items_ws_idx" ON "items" USING btree ("workspace_id","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "customers_ws_stripe_idx" ON "customers" USING btree ("workspace_id","stripe_id");--> statement-breakpoint
+CREATE INDEX "events_customer_idx" ON "events" USING btree ("customer_id","at");--> statement-breakpoint
+CREATE INDEX "events_ws_idx" ON "events" USING btree ("workspace_id","at");--> statement-breakpoint
+CREATE UNIQUE INDEX "failed_payments_ws_invoice_idx" ON "failed_payments" USING btree ("workspace_id","invoice_id");--> statement-breakpoint
+CREATE INDEX "failed_payments_status_idx" ON "failed_payments" USING btree ("status");--> statement-breakpoint
+CREATE INDEX "flows_ws_idx" ON "flows" USING btree ("workspace_id");--> statement-breakpoint
 CREATE INDEX "sessions_user_idx" ON "sessions" USING btree ("user_id");

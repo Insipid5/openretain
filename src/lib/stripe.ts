@@ -1,0 +1,264 @@
+import { createHmac } from "node:crypto";
+import { safeEqual } from "@/lib/crypto";
+import { safeFetch, type FetchLike } from "@/lib/outbound";
+import { subscriptionMrrCents, type StripeDiscountLike, type StripeItemLike } from "@/lib/retention/mrr";
+
+/*
+ * The Stripe calls OpenRetain makes, over the REST API with form encoding (no SDK, so the dependency list
+ * stays short). Every call goes through safeFetch locked to api.stripe.com. Pinned API version below.
+ * A restricted key needs: Customers read, Subscriptions write, Coupons write, Invoices write,
+ * Customer portal write (see src/config/providers.json).
+ */
+
+export const STRIPE_API_VERSION = "2025-03-31.basil";
+const API = "https://api.stripe.com/v1";
+
+export class StripeError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+    this.name = "StripeError";
+  }
+}
+
+/** Form-encodes nested params the way Stripe expects: a[b][0][c]=x. */
+export function formEncode(params: Record<string, unknown>, prefix = ""): string {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null) continue;
+    const key = prefix ? `${prefix}[${k}]` : k;
+    if (Array.isArray(v)) {
+      v.forEach((item, i) => {
+        if (item !== null && typeof item === "object") out.push(formEncode(item as Record<string, unknown>, `${key}[${i}]`));
+        else out.push(`${encodeURIComponent(`${key}[${i}]`)}=${encodeURIComponent(String(item))}`);
+      });
+    } else if (typeof v === "object") {
+      out.push(formEncode(v as Record<string, unknown>, key));
+    } else {
+      out.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(v))}`);
+    }
+  }
+  return out.filter(Boolean).join("&");
+}
+
+export interface SubscriptionInfo {
+  id: string;
+  status: string;
+  priceId: string | null;
+  plan: string | null;
+  interval: string | null;
+  mrrCents: number;
+  currency: string;
+  itemId: string | null;
+  startedAt: Date;
+  trialEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+}
+
+export interface CustomerInfo {
+  id: string;
+  email: string | null;
+  name: string | null;
+  createdAt: Date;
+  subscriptions: SubscriptionInfo[];
+}
+
+export interface StripeApi {
+  readonly mode: "live" | "test" | "demo";
+  customer(id: string): Promise<CustomerInfo>;
+  applyDiscount(subId: string, percentOff: number, months: number): Promise<void>;
+  pause(subId: string, months: number): Promise<void>;
+  switchPlan(subId: string, itemId: string, priceId: string): Promise<void>;
+  extendTrial(subId: string, days: number): Promise<void>;
+  cancelAtPeriodEnd(subId: string): Promise<void>;
+  /** A Stripe-hosted page where the customer updates their card. */
+  updateCardUrl(customerId: string, returnUrl: string): Promise<string>;
+  /** Retries an open invoice now (after the card was updated). */
+  payInvoice(invoiceId: string): Promise<boolean>;
+}
+
+interface RawSub {
+  id: string;
+  status: string;
+  start_date: number;
+  trial_end: number | null;
+  cancel_at_period_end: boolean;
+  discount?: StripeDiscountLike | null;
+  discounts?: unknown[];
+  items: { data: (StripeItemLike & { id: string; price: StripeItemLike["price"] & { id: string; nickname?: string | null; product?: string | { name?: string } } })[] };
+}
+
+export function toSubscriptionInfo(s: RawSub): SubscriptionInfo {
+  const item = s.items.data[0];
+  const product = item?.price.product;
+  return {
+    id: s.id,
+    status: s.status,
+    priceId: item?.price.id ?? null,
+    plan: (typeof product === "object" ? product?.name : null) ?? item?.price.nickname ?? item?.price.id ?? null,
+    interval: item?.price.recurring?.interval ?? null,
+    mrrCents: subscriptionMrrCents(s.items.data, s.discount),
+    currency: (item?.price.currency ?? "usd").toUpperCase(),
+    itemId: item?.id ?? null,
+    startedAt: new Date(s.start_date * 1000),
+    trialEnd: s.trial_end ? new Date(s.trial_end * 1000) : null,
+    cancelAtPeriodEnd: s.cancel_at_period_end,
+  };
+}
+
+const addMonths = (d: Date, m: number) => {
+  const x = new Date(d);
+  x.setUTCMonth(x.getUTCMonth() + m);
+  return x;
+};
+
+export class RestStripe implements StripeApi {
+  readonly mode: "live" | "test";
+  constructor(
+    private key: string,
+    private fetch: FetchLike = safeFetch({ allowHosts: ["api.stripe.com"] }),
+    private now: () => Date = () => new Date(),
+  ) {
+    this.mode = key.includes("_live_") ? "live" : "test";
+  }
+
+  private async call<T>(method: "GET" | "POST", path: string, params: Record<string, unknown> = {}, idempotencyKey?: string): Promise<T> {
+    const body = formEncode(params);
+    const url = method === "GET" && body ? `${API}${path}?${body}` : `${API}${path}`;
+    const headers: Record<string, string> = { authorization: `Bearer ${this.key}`, "stripe-version": STRIPE_API_VERSION };
+    if (method === "POST") headers["content-type"] = "application/x-www-form-urlencoded";
+    if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
+    const res = await this.fetch(url, { method, headers, body: method === "POST" ? body : undefined });
+    const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } } & T;
+    // Stripe error messages never contain the key; they are safe to show to the admin.
+    if (!res.ok) throw new StripeError(json.error?.message ?? `Stripe answered HTTP ${res.status}.`, res.status);
+    return json;
+  }
+
+  async customer(id: string): Promise<CustomerInfo> {
+    const c = await this.call<{ id: string; email: string | null; name: string | null; created: number; deleted?: boolean }>("GET", `/customers/${encodeURIComponent(id)}`);
+    if (c.deleted) throw new StripeError("This customer was deleted in Stripe.", 404);
+    const subs = await this.call<{ data: RawSub[] }>("GET", "/subscriptions", { customer: id, status: "all", limit: 20, expand: ["data.items.data.price.product"] });
+    return {
+      id: c.id,
+      email: c.email,
+      name: c.name,
+      createdAt: new Date(c.created * 1000),
+      subscriptions: subs.data.filter((s) => ["active", "trialing", "past_due"].includes(s.status)).map(toSubscriptionInfo),
+    };
+  }
+
+  async applyDiscount(subId: string, percentOff: number, months: number) {
+    const coupon = await this.call<{ id: string }>("POST", "/coupons", {
+      percent_off: percentOff,
+      duration: "repeating",
+      duration_in_months: months,
+      name: `OpenRetain save offer ${percentOff}% x ${months}mo`,
+      max_redemptions: 1,
+    });
+    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { discounts: [{ coupon: coupon.id }] });
+  }
+
+  async pause(subId: string, months: number) {
+    const resumesAt = Math.floor(addMonths(this.now(), months).getTime() / 1000);
+    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { pause_collection: { behavior: "void", resumes_at: resumesAt } });
+  }
+
+  async switchPlan(subId: string, itemId: string, priceId: string) {
+    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, {
+      items: [{ id: itemId, price: priceId }],
+      proration_behavior: "create_prorations",
+    });
+  }
+
+  async extendTrial(subId: string, days: number) {
+    const sub = toSubscriptionInfo(await this.call<RawSub>("GET", `/subscriptions/${encodeURIComponent(subId)}`));
+    const from = sub.trialEnd && sub.trialEnd > this.now() ? sub.trialEnd : this.now();
+    const trialEnd = Math.floor(from.getTime() / 1000) + days * 86400;
+    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { trial_end: trialEnd, proration_behavior: "none" });
+  }
+
+  async cancelAtPeriodEnd(subId: string) {
+    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { cancel_at_period_end: true, cancellation_details: { comment: "Cancelled in the OpenRetain cancel flow" } });
+  }
+
+  async updateCardUrl(customerId: string, returnUrl: string) {
+    const s = await this.call<{ url: string }>("POST", "/billing_portal/sessions", {
+      customer: customerId,
+      return_url: returnUrl,
+      flow_data: { type: "payment_method_update", after_completion: { type: "redirect", redirect: { return_url: returnUrl } } },
+    });
+    return s.url;
+  }
+
+  async payInvoice(invoiceId: string) {
+    try {
+      const inv = await this.call<{ status: string }>("POST", `/invoices/${encodeURIComponent(invoiceId)}/pay`, {}, `openretain-pay-${invoiceId}-${Math.floor(this.now().getTime() / 60000)}`);
+      return inv.status === "paid";
+    } catch (err) {
+      if (err instanceof StripeError && err.status === 402) return false; // card declined again
+      throw err;
+    }
+  }
+}
+
+/** Demo and preview mode: no network, every action "succeeds" and is recorded. */
+export class DemoStripe implements StripeApi {
+  readonly mode = "demo" as const;
+  readonly calls: string[] = [];
+  async customer(id: string): Promise<CustomerInfo> {
+    this.calls.push(`customer ${id}`);
+    const created = new Date(Date.now() - 200 * 86400000);
+    return {
+      id,
+      email: "preview@example.com",
+      name: "Preview customer",
+      createdAt: created,
+      subscriptions: [
+        { id: "sub_preview", status: "active", priceId: "price_team_monthly", plan: "Team", interval: "month", mrrCents: 9900, currency: "USD", itemId: "si_preview", startedAt: created, trialEnd: null, cancelAtPeriodEnd: false },
+      ],
+    };
+  }
+  async applyDiscount(subId: string, p: number, m: number) {
+    this.calls.push(`discount ${subId} ${p}% ${m}mo`);
+  }
+  async pause(subId: string, m: number) {
+    this.calls.push(`pause ${subId} ${m}mo`);
+  }
+  async switchPlan(subId: string, _item: string, price: string) {
+    this.calls.push(`switch ${subId} ${price}`);
+  }
+  async extendTrial(subId: string, d: number) {
+    this.calls.push(`trial ${subId} +${d}d`);
+  }
+  async cancelAtPeriodEnd(subId: string) {
+    this.calls.push(`cancel ${subId}`);
+  }
+  async updateCardUrl(_c: string, returnUrl: string) {
+    return returnUrl;
+  }
+  async payInvoice() {
+    return true;
+  }
+}
+
+/**
+ * Verifies a Stripe webhook signature header ("t=...,v1=...") over the raw body, with a 5-minute tolerance.
+ * https://docs.stripe.com/webhooks#verify-manually
+ */
+export function verifyStripeSignature(rawBody: string, header: string | null, secret: string, nowSec = Math.floor(Date.now() / 1000), toleranceSec = 300): boolean {
+  if (!header || !secret) return false;
+  const parts = header.split(",").map((p) => p.split("=") as [string, string]);
+  const t = Number(parts.find(([k]) => k === "t")?.[1]);
+  const sigs = parts.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!Number.isFinite(t) || !sigs.length) return false;
+  if (Math.abs(nowSec - t) > toleranceSec) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+  return sigs.some((s) => s.length === expected.length && safeEqual(s, expected));
+}
+
+export function signStripePayload(rawBody: string, secret: string, t = Math.floor(Date.now() / 1000)): string {
+  return `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex")}`;
+}

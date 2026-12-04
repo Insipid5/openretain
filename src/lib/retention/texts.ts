@@ -1,0 +1,104 @@
+import type { DunningStep, FlowTexts, Offer, Reason } from "@/db/schema";
+
+export const DEFAULT_TEXTS: FlowTexts = {
+  title: "Before you go",
+  question: "What is the main reason you are cancelling?",
+  followUpLabel: "Anything we could have done better? (optional)",
+  keepButton: "Keep my subscription",
+  cancelButton: "Cancel subscription",
+  savedMessage: "Done. Thank you for staying with us.",
+  canceledMessage: "Your subscription is cancelled. It stays active until the end of the billing period.",
+};
+
+export const DEFAULT_OFFERS: Offer[] = [
+  { id: "discount", kind: "discount", title: "Stay for 30% off", body: "Keep everything you have now for 30% less for the next 3 months.", percentOff: 30, durationMonths: 3 },
+  { id: "pause", kind: "pause", title: "Pause instead", body: "Take a break: no charges for 2 months, your data stays as it is.", pauseMonths: 2 },
+  { id: "contact", kind: "contact", title: "Talk to the founder", body: "Missing something? Book 15 minutes and tell us what you need.", contactUrl: "https://example.com/book" },
+];
+
+export const DEFAULT_REASONS: Reason[] = [
+  { id: "price", label: "It is too expensive", offerId: "discount" },
+  { id: "not-using", label: "I am not using it enough", offerId: "pause" },
+  { id: "missing", label: "It is missing a feature I need", offerId: "contact", followUp: true },
+  { id: "switching", label: "I am switching to another tool", offerId: "discount", followUp: true },
+  { id: "temporary", label: "I only needed it for a project", offerId: "pause" },
+  { id: "other", label: "Something else", offerId: "none", followUp: true },
+];
+
+export const DEFAULT_DUNNING: DunningStep[] = [
+  { day: 0, subject: "Your payment didn't go through", body: "Hi {name},\n\nWe couldn't charge your card for {amount}. It happens: cards expire and banks block charges.\n\nUpdate your card here and we'll retry right away:\n{link}\n\nThanks,\n{brand}" },
+  { day: 3, subject: "Reminder: update your card to keep {brand}", body: "Hi {name},\n\nYour last payment of {amount} is still open. Update your card in one minute:\n{link}\n\n{brand}" },
+  { day: 7, subject: "Your {brand} account will be paused soon", body: "Hi {name},\n\nWe've tried a few times but the payment of {amount} still fails. Update your card to keep your account active:\n{link}\n\n{brand}" },
+];
+
+/** Keys a translation can override: texts, reason labels and offer titles/bodies. */
+export function translationKeys(reasons: Reason[], offers: Offer[]): string[] {
+  return [
+    ...Object.keys(DEFAULT_TEXTS),
+    ...reasons.map((r) => `reason.${r.id}`),
+    ...offers.flatMap((o) => [`offer.${o.id}.title`, `offer.${o.id}.body`]),
+  ];
+}
+
+export interface FlowContent {
+  texts: FlowTexts;
+  reasons: Reason[];
+  offers: Offer[];
+}
+
+/** The flow in one language: the translation where it has a key, the base text otherwise. */
+export function localize(
+  base: { texts: FlowTexts; reasons: Reason[]; offers: Offer[]; translations: Record<string, Record<string, string>> },
+  locale: string,
+): FlowContent {
+  const tr = base.translations[locale] ?? base.translations[locale.split("-")[0] ?? ""] ?? {};
+  const t = (key: string, fallback: string) => (tr[key]?.trim() ? tr[key]! : fallback);
+  const texts = Object.fromEntries(Object.entries({ ...DEFAULT_TEXTS, ...base.texts }).map(([k, v]) => [k, t(k, v)])) as unknown as FlowTexts;
+  return {
+    texts,
+    reasons: base.reasons.map((r) => ({ ...r, label: t(`reason.${r.id}`, r.label) })),
+    offers: base.offers.map((o) => ({ ...o, title: t(`offer.${o.id}.title`, o.title), body: t(`offer.${o.id}.body`, o.body) })),
+  };
+}
+
+/** Picks the best locale the flow has for an Accept-Language header or ?locale=. */
+export function pickLocale(available: string[], wanted: string | null | undefined): string {
+  const have = new Set(["en", ...available]);
+  for (const part of (wanted ?? "").split(",")) {
+    const tag = part.split(";")[0]!.trim().toLowerCase();
+    if (!tag) continue;
+    if (have.has(tag)) return tag;
+    const short = tag.split("-")[0]!;
+    if (have.has(short)) return short;
+  }
+  return "en";
+}
+
+/** Fills {name} {amount} {link} {brand} in a dunning email. */
+export function fillTemplate(tpl: string, vars: Record<string, string>): string {
+  return tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k]! : m));
+}
+
+/** Which dunning step is due, given days since the failure and emails already sent. */
+export function dueStep(steps: DunningStep[], daysSinceFailure: number, emailsSent: number): number | null {
+  const sorted = [...steps].sort((a, b) => a.day - b.day);
+  const next = sorted[emailsSent];
+  if (!next) return null;
+  return daysSinceFailure >= next.day ? emailsSent : null;
+}
+
+/** Human summary of an offer, for tables and Slack. */
+export function offerSummary(o: Pick<Offer, "kind" | "percentOff" | "durationMonths" | "pauseMonths" | "priceLabel" | "priceId" | "trialDays">): string {
+  switch (o.kind) {
+    case "discount":
+      return `${o.percentOff ?? 0}% off for ${o.durationMonths ?? 1} month${(o.durationMonths ?? 1) === 1 ? "" : "s"}`;
+    case "pause":
+      return `Pause ${o.pauseMonths ?? 1} month${(o.pauseMonths ?? 1) === 1 ? "" : "s"}`;
+    case "switch_plan":
+      return `Switch to ${o.priceLabel || o.priceId || "another plan"}`;
+    case "extend_trial":
+      return `${o.trialDays ?? 14} more trial days`;
+    case "contact":
+      return "Talk to us";
+  }
+}

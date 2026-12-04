@@ -2,40 +2,78 @@
   "_comment": "Connections UX, data-driven. Every field needs a 'Where do I find this?' helper: 1-4 concrete steps, deep links (https) to the exact settings page, never an empty step. forge_check's `connections` gate enforces it. Secrets are stored encrypted and shown masked; non-secret values are kept so a reconnect never asks for them again.",
   "providers": [
     {
-      "id": "acme",
-      "name": "Acme API",
-      "description": "Example provider: replace with the service your app reads from.",
+      "id": "stripe",
+      "name": "Stripe",
+      "description": "Reads the customer who clicks Cancel, applies the offer they accept (coupon, pause, plan switch, trial), cancels at period end, and receives failed-payment webhooks.",
       "allowHostSuffixes": [],
       "fields": [
         {
-          "name": "baseUrl",
-          "label": "API base URL",
-          "kind": "url",
-          "placeholder": "https://api.acme.io",
-          "help": [
-            { "text": "Open Acme and go to Settings › Developers.", "href": "https://example.org/acme/settings/developers", "linkText": "Settings › Developers" },
-            { "text": "Copy the address shown under API endpoint (it starts with https://)." }
-          ]
-        },
-        {
-          "name": "accountId",
-          "label": "Account ID",
-          "kind": "text",
-          "placeholder": "acc_123456",
-          "pattern": "^[A-Za-z0-9_-]{3,64}$",
-          "help": [
-            { "text": "In Acme, open Settings › Account.", "href": "https://example.org/acme/settings/account", "linkText": "Settings › Account" },
-            { "text": "Copy the value next to Account ID (it starts with acc_)." }
-          ]
-        },
-        {
-          "name": "token",
-          "label": "API token",
+          "name": "secretKey",
+          "label": "Restricted API key",
           "kind": "secret",
-          "placeholder": "paste the token",
+          "placeholder": "rk_live_... or rk_test_...",
           "help": [
-            { "text": "In Acme, open Settings › API tokens.", "href": "https://example.org/acme/settings/tokens", "linkText": "Settings › API tokens" },
-            { "text": "Click Create token, give it read-only access, and copy it right away: Acme shows it once." }
+            { "text": "In Stripe, open Developers › API keys and click Create restricted key.", "href": "https://dashboard.stripe.com/apikeys/create", "linkText": "Create restricted key" },
+            { "text": "Give it Write access to Subscriptions, Coupons, Invoices and Customer portal, and Read access to Customers and Products." },
+            { "text": "Copy the key (it starts with rk_). Use a test-mode key (rk_test_) first: every flow then runs against test data." }
+          ]
+        },
+        {
+          "name": "webhookSecret",
+          "label": "Webhook signing secret",
+          "kind": "secret",
+          "placeholder": "whsec_...",
+          "help": [
+            { "text": "In Stripe, open Developers › Webhooks and click Add destination.", "href": "https://dashboard.stripe.com/webhooks/create", "linkText": "Add destination" },
+            { "text": "Paste the endpoint URL shown on the Install page of OpenRetain, and select the events invoice.payment_failed, invoice.paid, customer.subscription.updated, customer.subscription.deleted and payment_method.attached." },
+            { "text": "Open the new destination and click Reveal under Signing secret. Copy it (it starts with whsec_)." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "description": "Posts a message to a channel when a customer is saved, cancels, or a failed payment is recovered.",
+      "allowHostSuffixes": [],
+      "fields": [
+        {
+          "name": "webhookUrl",
+          "label": "Incoming webhook URL",
+          "kind": "secret",
+          "placeholder": "https://hooks.slack.com/services/...",
+          "help": [
+            { "text": "Open Slack's app directory and create an app from scratch for your workspace.", "href": "https://api.slack.com/apps?new_app=1", "linkText": "Create a Slack app" },
+            { "text": "In the app, open Incoming Webhooks, switch it on, and click Add New Webhook to Workspace." },
+            { "text": "Pick the channel and copy the webhook URL (it starts with https://hooks.slack.com/services/)." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "webhook",
+      "name": "Webhook",
+      "description": "Sends every save, cancel and recovery as signed JSON to your own endpoint (header X-OpenRetain-Signature: HMAC-SHA256 of the body).",
+      "allowHostSuffixes": [],
+      "fields": [
+        {
+          "name": "url",
+          "label": "Endpoint URL",
+          "kind": "secret",
+          "placeholder": "https://api.your-app.com/hooks/openretain",
+          "help": [
+            { "text": "Use a public https URL of your own backend that accepts POST requests with a JSON body." },
+            { "text": "For a quick test, open webhook.site and copy the unique URL it gives you.", "href": "https://webhook.site", "linkText": "webhook.site" }
+          ]
+        },
+        {
+          "name": "signingSecret",
+          "label": "Signing secret",
+          "kind": "secret",
+          "placeholder": "any long random string",
+          "help": [
+            { "text": "Make up a long random string, for example with: openssl rand -hex 32" },
+            { "text": "Store the same value in your backend and compare it with the X-OpenRetain-Signature header, as shown in the docs.", "href": "https://github.com/Insipid5/openretain/blob/main/docs/webhooks.md", "linkText": "docs/webhooks.md" }
           ]
         }
       ]

@@ -1,4 +1,4 @@
-import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /*
  * Decided before v1 (OpenMargin reworked schema and auth twice by adding these late):
@@ -128,17 +128,191 @@ export const connections = pgTable(
   (t) => [uniqueIndex("connections_ws_provider_idx").on(t.workspaceId, t.provider)],
 );
 
-/** Example domain table. Replace with your own, keep workspace_id, then `npm run db:generate`. */
-export const items = pgTable(
-  "items",
+/* ------------------------------------------------------------------------------------------------------------
+ * OpenRetain domain. Money is stored in minor units (cents) with its currency. Every table carries workspace_id.
+ * ---------------------------------------------------------------------------------------------------------- */
+
+export const OFFER_KINDS = ["discount", "pause", "switch_plan", "extend_trial", "contact"] as const;
+export type OfferKind = (typeof OFFER_KINDS)[number];
+
+export interface Offer {
+  id: string;
+  kind: OfferKind;
+  title: string;
+  body: string;
+  /** discount */
+  percentOff?: number;
+  durationMonths?: number;
+  /** pause */
+  pauseMonths?: number;
+  /** switch_plan: the Stripe price to move to */
+  priceId?: string;
+  priceLabel?: string;
+  /** extend_trial */
+  trialDays?: number;
+  /** contact */
+  contactUrl?: string;
+}
+
+export interface Reason {
+  id: string;
+  label: string;
+  /** Offer shown after this answer; empty = the flow's default offer. "none" = no offer. */
+  offerId?: string;
+  /** Ask for a free-text answer after this choice. */
+  followUp?: boolean;
+}
+
+export interface Segment {
+  /** Stripe price ids or product names; empty = any plan. */
+  plans?: string[];
+  intervals?: ("month" | "year")[];
+  /** In whole currency units per month. */
+  minMrr?: number;
+  maxMrr?: number;
+  minTenureDays?: number;
+  maxTenureDays?: number;
+}
+
+export interface FlowTexts {
+  title: string;
+  question: string;
+  followUpLabel: string;
+  keepButton: string;
+  cancelButton: string;
+  savedMessage: string;
+  canceledMessage: string;
+}
+
+/** A cancel flow: exit survey, offers per answer, segment. Two active flows on the same segment = an A/B test. */
+export const flows = pgTable(
+  "flows",
   {
     id: serial("id").primaryKey(),
     workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    category: text("category").notNull().default("general"),
-    amount: doublePrecision("amount").notNull().default(0),
-    currency: text("currency").notNull().default("USD"),
+    status: text("status", { enum: ["active", "draft"] }).notNull().default("draft"),
+    /** Traffic share when several active flows match the same customer (A/B test). */
+    weight: integer("weight").notNull().default(50),
+    segment: jsonb("segment").$type<Segment>().notNull().default({}),
+    texts: jsonb("texts").$type<FlowTexts>().notNull(),
+    reasons: jsonb("reasons").$type<Reason[]>().notNull().default([]),
+    offers: jsonb("offers").$type<Offer[]>().notNull().default([]),
+    defaultOfferId: text("default_offer_id"),
+    /** locale -> key -> text, e.g. { de: { "title": "...", "reason.price": "...", "offer.d20.title": "..." } } */
+    translations: jsonb("translations").$type<Record<string, Record<string, string>>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("items_ws_idx").on(t.workspaceId, t.createdAt)],
+  (t) => [index("flows_ws_idx").on(t.workspaceId)],
 );
+
+/** Customers seen through a cancel flow or a Stripe webhook. */
+export const customers = pgTable(
+  "customers",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    stripeId: text("stripe_id").notNull(),
+    email: text("email"),
+    name: text("name"),
+    plan: text("plan"),
+    interval: text("interval"),
+    mrrCents: integer("mrr_cents").notNull().default(0),
+    currency: text("currency").notNull().default("USD"),
+    status: text("status").notNull().default("active"),
+    customerSince: timestamp("customer_since", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("customers_ws_stripe_idx").on(t.workspaceId, t.stripeId)],
+);
+
+export const OUTCOMES = ["saved", "canceled", "abandoned"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+/** One visit to a cancel flow. The id is a random token: it is the only credential of the public flow page. */
+export const cancelSessions = pgTable(
+  "cancel_sessions",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    flowId: integer("flow_id").references(() => flows.id, { onDelete: "set null" }),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    subscriptionId: text("subscription_id"),
+    locale: text("locale").notNull().default("en"),
+    mrrCents: integer("mrr_cents").notNull().default(0),
+    currency: text("currency").notNull().default("USD"),
+    reasonId: text("reason_id"),
+    feedback: text("feedback"),
+    themes: jsonb("themes").$type<string[]>().notNull().default([]),
+    offerId: text("offer_id"),
+    offerKind: text("offer_kind"),
+    offerShown: boolean("offer_shown").notNull().default(false),
+    outcome: text("outcome", { enum: OUTCOMES }),
+    test: boolean("test").notNull().default(false),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [index("cancel_sessions_ws_idx").on(t.workspaceId, t.startedAt)],
+);
+
+/** Failed invoices and their recovery. */
+export const failedPayments = pgTable(
+  "failed_payments",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    invoiceId: text("invoice_id").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("USD"),
+    status: text("status", { enum: ["open", "recovered", "lost"] }).notNull().default("open"),
+    failureReason: text("failure_reason"),
+    emailsSent: integer("emails_sent").notNull().default(0),
+    lastEmailAt: timestamp("last_email_at", { withTimezone: true }),
+    /** SHA-256 of the update-card link token. */
+    linkHash: text("link_hash"),
+    failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("failed_payments_ws_invoice_idx").on(t.workspaceId, t.invoiceId), index("failed_payments_status_idx").on(t.status)],
+);
+
+/** Customer timeline. */
+export const events = pgTable(
+  "events",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    detail: text("detail"),
+    amountCents: integer("amount_cents"),
+    currency: text("currency"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("events_customer_idx").on(t.customerId, t.at), index("events_ws_idx").on(t.workspaceId, t.at)],
+);
+
+export interface DunningStep {
+  /** Days after the first failed charge. */
+  day: number;
+  subject: string;
+  body: string;
+}
+
+/** Per-workspace product settings (one row per workspace). */
+export const retentionSettings = pgTable("retention_settings", {
+  workspaceId: integer("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  /** Public id used by the embed script and hosted links. Rotating it invalidates every signed link. */
+  publicId: text("public_id").notNull().unique(),
+  brandName: text("brand_name").notNull().default(""),
+  accent: text("accent"),
+  supportEmail: text("support_email"),
+  /** Show "Cancel subscription" on every step (click-to-cancel rules). */
+  oneClickCancel: boolean("one_click_cancel").notNull().default(true),
+  poweredBy: boolean("powered_by").notNull().default(true),
+  dunningEnabled: boolean("dunning_enabled").notNull().default(true),
+  dunningSteps: jsonb("dunning_steps").$type<DunningStep[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
