@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { acceptAction, answerAction, cancelAction, type FlowState } from "@/app/flow/actions";
 import type { FlowTexts, Offer } from "@/db/schema";
 
@@ -15,6 +15,10 @@ interface Props {
   expired: boolean;
   finished: "saved" | "canceled" | null;
   supportEmail: string | null;
+  /** Theme decoration inside the card (server-rendered slot). */
+  accent?: ReactNode;
+  /** Theme mark shown after a save (Stamp: a KEPT stamp). */
+  kept?: ReactNode;
 }
 
 type Step = "survey" | "offer" | "confirm" | "saved" | "canceled";
@@ -76,16 +80,26 @@ export function CancelFlow(p: Props) {
 
   const cancelLink =
     p.oneClickCancel && (step === "survey" || step === "offer") ? (
-      <button type="button" className="link flow-skip" onClick={() => setStep("confirm")} disabled={pending || p.expired}>
+      <button type="button" className="flow-skip" onClick={() => setStep("confirm")} disabled={pending || p.expired}>
         {t.cancelButton} →
       </button>
     ) : null;
 
   return (
     <section className="flow-card" aria-live="polite" data-step={step}>
+      {p.accent}
       <header className="flow-head">
-        <span className="flow-brand">{p.brandName}</span>
-        {p.preview ? <span className="badge" data-testid="preview-badge">Preview: nothing is charged or cancelled</span> : null}
+        <span className="flow-brand">
+          <span className="flow-brand-dot" aria-hidden>
+            {p.brandName.trim().slice(0, 1).toUpperCase() || "·"}
+          </span>
+          {p.brandName}
+        </span>
+        {p.preview ? (
+          <span className="flow-badge" data-testid="preview-badge">
+            Preview: nothing is charged or cancelled
+          </span>
+        ) : null}
         {step !== "saved" && step !== "canceled" ? (
           <button type="button" className="flow-x" aria-label="Close" onClick={close}>
             ×
@@ -117,10 +131,10 @@ export function CancelFlow(p: Props) {
             </label>
           ) : null}
           <div className="flow-actions">
-            <button type="button" className="quiet" onClick={close} disabled={pending}>
+            <button type="button" className="flow-btn flow-btn-quiet" onClick={close} disabled={pending}>
               {t.keepButton}
             </button>
-            <button type="submit" disabled={!reason || pending || p.expired}>
+            <button type="submit" className="flow-btn flow-btn-primary" disabled={!reason || pending || p.expired}>
               {pending ? "…" : "Continue"}
             </button>
           </div>
@@ -130,14 +144,16 @@ export function CancelFlow(p: Props) {
 
       {step === "offer" && offer && (
         <div>
-          <p className="flow-eyebrow">An offer before you go</p>
-          <h1>{offer.title}</h1>
-          <p className="flow-body">{offer.body}</p>
+          <div className="flow-offer">
+            <p className="flow-eyebrow">An offer before you go</p>
+            <h1>{offer.title}</h1>
+            <p className="flow-body">{offer.body}</p>
+          </div>
           <div className="flow-actions">
-            <button type="button" className="quiet" onClick={() => setStep("confirm")} disabled={pending}>
+            <button type="button" className="flow-btn flow-btn-quiet" onClick={() => setStep("confirm")} disabled={pending}>
               No thanks
             </button>
-            <button type="button" onClick={accept} disabled={pending} data-testid="accept-offer">
+            <button type="button" className="flow-btn flow-btn-primary" onClick={accept} disabled={pending} data-testid="accept-offer">
               {pending ? "…" : offer.kind === "contact" ? "Yes, let's talk" : "Accept offer"}
             </button>
           </div>
@@ -150,10 +166,10 @@ export function CancelFlow(p: Props) {
           <h1>{t.cancelButton}?</h1>
           <p className="flow-body">Your subscription stays active until the end of the current billing period. You can come back any time.</p>
           <div className="flow-actions">
-            <button type="button" className="quiet" onClick={close} disabled={pending}>
+            <button type="button" className="flow-btn flow-btn-quiet" onClick={close} disabled={pending}>
               {t.keepButton}
             </button>
-            <button type="button" className="danger" onClick={cancel} disabled={pending || p.expired} data-testid="confirm-cancel">
+            <button type="button" className="flow-btn flow-btn-danger" onClick={cancel} disabled={pending || p.expired} data-testid="confirm-cancel">
               {pending ? "…" : t.cancelButton}
             </button>
           </div>
@@ -162,11 +178,11 @@ export function CancelFlow(p: Props) {
 
       {step === "saved" && (
         <div className="flow-done">
-          <span className="flow-kept">⚓ Kept</span>
+          {p.kept ?? <span className="flow-kept">Kept</span>}
           <h1>{t.savedMessage}</h1>
           {contactUrl ? (
             <p>
-              <a className="button" href={contactUrl} target="_blank" rel="noopener noreferrer">
+              <a className="flow-btn flow-btn-primary" href={contactUrl} target="_blank" rel="noopener noreferrer">
                 Book the call
               </a>
             </p>
@@ -178,7 +194,7 @@ export function CancelFlow(p: Props) {
         <div className="flow-done">
           <h1>{t.canceledMessage}</h1>
           {p.supportEmail ? (
-            <p className="muted">
+            <p>
               Questions? <a href={`mailto:${p.supportEmail}`}>{p.supportEmail}</a>
             </p>
           ) : null}
@@ -186,7 +202,7 @@ export function CancelFlow(p: Props) {
       )}
 
       {error ? (
-        <p role="alert" className="error">
+        <p role="alert" className="flow-error">
           {error}
         </p>
       ) : null}

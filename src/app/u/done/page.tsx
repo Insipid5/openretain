@@ -1,3 +1,5 @@
+import { currentTheme } from "@/themes/server";
+
 export const metadata = { title: "Payment details", robots: { index: false, follow: false } };
 
 const MESSAGES: Record<string, [string, string]> = {
@@ -10,11 +12,12 @@ const MESSAGES: Record<string, [string, string]> = {
 
 export default async function Done({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   const [title, body] = MESSAGES[(await searchParams).state ?? "ok"] ?? MESSAGES.ok!;
+  const { theme } = await currentTheme();
   return (
-    <main className="flow-page">
+    <main className="flow-page" data-theme={theme} data-mode="light">
       <section className="flow-card flow-done">
         <h1>{title}</h1>
-        <p className="muted">{body}</p>
+        <p>{body}</p>
       </section>
     </main>
   );
