@@ -1,15 +1,18 @@
-import { TriangleAlert } from "lucide-react";
+import { DoorOpen, Gift, MessageSquareText, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { DailyChart } from "@/components/charts/daily-chart";
 import { KpiGrid } from "@/components/kpi";
 import { PageHeader } from "@/components/shell/page-header";
 import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Bars } from "@/components/ui/bars";
 import { DataTable } from "@/components/ui/data-table";
-import { Empty, Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
+import { MoneyCell } from "@/components/ui/money";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 import { ptsChange, relChange, retentionOverview } from "@/lib/data";
-import { fmtDateTime, integer, money } from "@/lib/format";
+import { fmtDateTime, integer, money, moneyCell } from "@/lib/format";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
 import { CHART_STYLE } from "@/themes/registry";
@@ -24,7 +27,7 @@ const OFFER_LABEL: Record<string, string> = { discount: "Discount", pause: "Paus
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = resolveRange(await searchParams);
-  const [{ fx, totals: t, previous: p, accepted, prevAccepted, daily, reasons, offers, recent }, { theme }, { OverviewHero }] = await Promise.all([
+  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, daily, reasons, offers, recent }, { theme }, { OverviewHero }] = await Promise.all([
     retentionOverview(range),
     currentTheme(),
     themeSlots(),
@@ -135,7 +138,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         {reasons.length ? (
           <Bars rows={reasons.map((r) => ({ key: r.id, label: r.label, share: r.share, savedShare: r.count ? (r.saved / r.count) * r.share : 0, note: `${r.count} · ${r.saved} saved` }))} />
         ) : (
-          <Empty>No answers yet. They appear here as soon as a customer opens a cancel flow.</Empty>
+          <EmptyState compact icon={<MessageSquareText />} title="No answers in this range">
+            They appear here as soon as a customer opens a cancel flow.
+          </EmptyState>
         )}
       </PanelBody>
     </Panel>
@@ -147,10 +152,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <DataTable
         caption="Offers"
         initialSort={{ key: "accepted", dir: "desc" }}
-        empty="No offers shown yet."
+        empty={{ title: "No offers shown yet", children: "Each answer in a cancel flow can lead to an offer: a discount, a pause, a plan switch or a call.", icon: <Gift /> }}
         columns={[
           { key: "offer", label: "Offer" },
-          { key: "shown", label: "Shown", numeric: true },
+          { key: "shown", label: "Shown", numeric: true, hideOnMobile: true },
           { key: "accepted", label: "Accepted", numeric: true },
           { key: "rate", label: "Rate", numeric: true },
           { key: "kept", label: "MRR kept", numeric: true },
@@ -162,7 +167,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             shown: { node: integer(o.shown), sort: o.shown },
             accepted: { node: integer(o.accepted), sort: o.accepted },
             rate: { node: pct(o.rate), sort: o.rate },
-            kept: { node: money(o.savedMrrCents, cur), sort: o.savedMrrCents },
+            kept: { node: moneyCell(o.savedMrrCents, cur), sort: o.savedMrrCents },
           },
         }))}
       />
@@ -174,11 +179,16 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <PanelHeader title="Latest cancel flows" description="The eight most recent customers who clicked Cancel." />
       <DataTable
         caption="Latest cancel flows"
-        empty={
-          <>
-            Nothing yet. Add the embed script from <Link href="/install" className="underline">Install</Link> to your cancel button.
-          </>
-        }
+        empty={{
+          title: "No cancel flows in this range",
+          children: "They appear here as soon as a customer clicks Cancel. Add the embed script to your cancel button to start.",
+          icon: <DoorOpen />,
+          action: (
+            <Link href="/install" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+              Open Install
+            </Link>
+          ),
+        }}
         columns={[
           { key: "customer", label: "Customer" },
           { key: "when", label: "When", hideOnMobile: true },
@@ -201,10 +211,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               sort: s.customerName ?? "",
             },
             when: { node: <span className="text-muted num">{fmtDateTime(s.startedAt)}</span>, sort: s.startedAt.getTime() },
-            answer: s.reasonLabel ?? "–",
+            answer: (
+              <span className="block max-w-[28ch] truncate" title={s.reasonLabel ?? undefined}>
+                {s.reasonLabel ?? "–"}
+              </span>
+            ),
             offer: s.offerKind ? (OFFER_LABEL[s.offerKind] ?? s.offerKind) : "–",
             outcome: { node: <StatusBadge status={s.outcome} />, sort: s.outcome ?? "" },
-            mrr: { node: money(s.mrrCents, s.currency), sort: s.mrrCents },
+            mrr: { node: <MoneyCell cents={s.mrrCents} currency={s.currency} reporting={cur} />, sort: s.mrrCents },
           },
         }))}
       />
@@ -226,7 +240,27 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           Add a rate for {t.unconverted.join(", ")} in Settings: those amounts are left out of the totals.
         </Notice>
       ) : null}
-      {side ? (
+      {!started ? (
+        <Panel className="overflow-hidden" data-testid="welcome">
+          <div className="grid gap-6 px-6 py-8 sm:px-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+            <div className="max-w-[60ch]">
+              <p className="text-muted label">Getting started</p>
+              <h2 className="mt-1.5 text-[26px] leading-tight text-ink display">Waiting for your first cancel attempt</h2>
+              <p className="mt-2 text-[14px] leading-relaxed text-fg-2">
+                Add the embed script to your cancel button and connect Stripe. The first customer who clicks Cancel shows up here with their answer, the offer they saw and what they decided.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              <Button asChild size="lg">
+                <Link href="/install">Open Install</Link>
+              </Button>
+              <Button asChild variant="quiet" size="lg">
+                <Link href="/flows">Preview a cancel flow</Link>
+              </Button>
+            </div>
+          </div>
+        </Panel>
+      ) : side ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] lg:[grid-template-areas:'chart_chart'_'hero_kpis'] xl:grid-cols-[minmax(0,370px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-6 xl:[grid-template-areas:'hero_chart'_'hero_kpis']">
           <div className="lg:[grid-area:hero] xl:sticky xl:top-6 xl:self-start">{hero}</div>
           <div className="min-w-0 lg:[grid-area:chart]">{chart}</div>
@@ -239,7 +273,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           {chart}
         </div>
       )}
-      <div className="mt-5 grid gap-5 lg:grid-cols-2 xl:mt-6 xl:gap-6">
+      <div className="mt-5 grid items-start gap-5 lg:grid-cols-2 xl:mt-6 xl:gap-6">
         {why}
         {offerTable}
       </div>
