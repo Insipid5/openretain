@@ -1,0 +1,98 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+
+/*
+ * The whole cancel flow and the Stripe webhooks against a real (embedded) Postgres with the demo data:
+ * signed start -> flow choice -> survey -> offer -> save, and the cancel path; failed payment -> recovered.
+ * DEMO=true swaps Stripe for DemoStripe (no network), everything else is the production code path.
+ */
+process.env.DEMO = "true";
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "openretain-it-"));
+process.env.APP_SECRET = "integration-test-secret-0123456789abcdef";
+
+type Service = typeof import("@/lib/retention/service");
+let svc: Service;
+let sign: (customer: string) => string;
+
+beforeAll(async () => {
+  svc = await import("@/lib/retention/service");
+  const { getDb } = await import("@/db");
+  await getDb();
+  const { signCustomer } = await import("@/lib/retention/signing");
+  const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
+  sign = (c) => signCustomer(svc.secretFor(DEMO_PUBLIC_ID), c);
+}, 60_000);
+
+const start = (customer = "cus_test12345", hash?: string) => svc.startSession({ publicId: "ws_demo_acme", customer, hash: hash ?? sign(customer), locale: "de-DE,de;q=0.9" }, () => 0.1);
+
+describe("cancel flow", () => {
+  it("refuses unsigned, wrongly signed and malformed customers", async () => {
+    await expect(svc.startSession({ publicId: "ws_demo_acme", customer: "cus_test12345", hash: null })).rejects.toThrow(/hash does not match/);
+    await expect(start("cus_test12345", sign("cus_other12345"))).rejects.toThrow(/hash does not match/);
+    await expect(start("acct_123")).rejects.toThrow(/cus_/);
+    await expect(svc.startSession({ publicId: "ws_nope_123", customer: "cus_test12345", hash: "a".repeat(64) })).rejects.toThrow(/Unknown workspace/);
+  });
+
+  it("picks a flow, localises it, applies the offer and counts the save once", async () => {
+    const id = await start();
+    const loaded = (await svc.loadSession(id))!;
+    expect(loaded.flow?.name).toBe("Default flow"); // weight 50/50, rnd 0.1 -> first flow
+    expect(loaded.session.locale).toBe("de");
+    expect(loaded.content.texts.title).toBe("Bevor du gehst");
+    const offer = await svc.answer(id, "price", "Honestly too expensive for our budget");
+    expect(offer?.kind).toBe("discount");
+    await svc.acceptOffer(id);
+    const after = (await svc.loadSession(id))!;
+    expect(after.session.outcome).toBe("saved");
+    expect(after.session.themes).toEqual(["price"]);
+    await expect(svc.acceptOffer(id)).rejects.toThrow(/already finished/);
+    await expect(svc.confirmCancel(id)).rejects.toThrow(/already finished/);
+  });
+
+  it("goes straight to the confirmation when the answer has no offer, and cancels", async () => {
+    const id = await start("cus_test67890");
+    expect(await svc.answer(id, "other", "")).toBeNull();
+    await expect(svc.answer(id, "not-an-answer", "")).rejects.toThrow(/Pick one/);
+    await svc.confirmCancel(id);
+    expect((await svc.loadSession(id))!.session.outcome).toBe("canceled");
+  });
+
+  it("previews never touch Stripe and are marked as tests", async () => {
+    const id = await svc.startPreview(1, 1);
+    expect(svc.isPreview(id)).toBe(true);
+    await svc.answer(id, "not-using", "");
+    await svc.acceptOffer(id);
+    expect((await svc.loadSession(id))!.session).toMatchObject({ outcome: "saved", test: true, customerId: null });
+  });
+
+  it("rejects ids that are not session tokens", async () => {
+    expect(await svc.loadSession("../../etc/passwd")).toBeNull();
+    expect(await svc.loadSession("x".repeat(32))).toBeNull();
+  });
+});
+
+describe("Stripe webhooks", () => {
+  const ev = (type: string, object: Record<string, unknown>) => ({ id: `evt_${type}`, type, data: { object } });
+
+  it("records a failed subscription payment once, then marks it recovered", async () => {
+    const failed = ev("invoice.payment_failed", { id: "in_it_1", customer: "cus_demo1001", amount_due: 9900, currency: "usd", parent: { subscription_details: { subscription: "sub_x" } } });
+    expect(await svc.handleStripeEvent(1, failed)).toBe("failed payment recorded");
+    expect(await svc.handleStripeEvent(1, failed)).toBe("already recorded");
+    expect(await svc.handleStripeEvent(1, ev("invoice.paid", { id: "in_it_1", customer: "cus_demo1001" }))).toBe("recovered");
+    expect(await svc.handleStripeEvent(1, ev("invoice.paid", { id: "in_it_1", customer: "cus_demo1001" }))).toBe("paid invoice (not a tracked failure)");
+  });
+
+  it("ignores one-off invoices and unknown events", async () => {
+    expect(await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_2", customer: "cus_demo1001", amount_due: 500, currency: "usd" }))).toMatch(/not a subscription/);
+    expect(await svc.handleStripeEvent(1, ev("charge.refunded", {}))).toBe("ignored");
+  });
+
+  it("retries open invoices when a new card is attached, and marks them lost when the subscription ends", async () => {
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_3", customer: "cus_demo1002", amount_due: 2900, currency: "usd", subscription: "sub_y" }));
+    expect(await svc.handleStripeEvent(1, ev("payment_method.attached", { id: "pm_1", customer: "cus_demo1002" }))).toBe("retried 1, paid 1");
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_4", customer: "cus_demo1003", amount_due: 2900, currency: "usd", subscription: "sub_z" }));
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_z", customer: "cus_demo1003" }))).toBe("subscription ended");
+  });
+});
