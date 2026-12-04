@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
       rows.map(({ fp, name, email }) => [fp.failedAt.toISOString(), name, email, fp.failureReason, fp.emailsSent, fp.status, fp.resolvedAt?.toISOString() ?? "", major(fp.amountCents), fp.currency]),
     );
   } else if (kind === "customers") {
-    const rows = await listCustomers(String(sp.get("q") ?? "").slice(0, 80), String(sp.get("status") ?? ""));
+    const { rows } = await listCustomers(String(sp.get("q") ?? "").slice(0, 80), String(sp.get("status") ?? ""), 1, 50_000);
     csv = csvOf(
       "stripe_id,name,email,plan,interval,status,mrr,currency,cancel_flows,last_activity",
       rows.map(({ c, lastAt, flows }) => [c.stripeId, c.name, c.email, c.plan, c.interval, c.status, major(c.mrrCents), c.currency, flows, lastAt?.toISOString() ?? ""]),

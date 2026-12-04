@@ -23,6 +23,8 @@ export interface ConnectionView {
   currency: string | null;
   status: string;
   updatedAt: Date | null;
+  /** Demo only: what a saved secret looks like masked (rk_live_••••4f2a). Real installs never show any part of one. */
+  masks?: Record<string, string>;
 }
 
 function decodeSecrets(blob: string | null): Record<string, string> {

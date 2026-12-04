@@ -1,9 +1,10 @@
-import { ArrowRight, CreditCard, Gift, Layers, MessageSquareText, Percent, Users, type LucideIcon } from "lucide-react";
+import { ArrowRight, CalendarRange, CreditCard, Gift, Layers, MessageSquareText, Percent, Scale, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { KpiGrid } from "@/components/kpi";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Empty, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 import { ptsChange, relChange, whyData } from "@/lib/data";
 import { integer, money } from "@/lib/format";
@@ -111,7 +112,9 @@ export default async function WhyPage({ searchParams }: { searchParams: Promise<
           ) : null}
           {drivers.length && rest > 0 ? <p className="border-t border-border px-5 py-3 text-[12.5px] text-muted">{rest} smaller {rest === 1 ? "change" : "changes"} left out.</p> : null}
           {drivers.length ? null : (
-            <Empty>{hasPrevious ? "Nothing moved enough to explain: the two periods look alike." : `No data for the ${vs} yet. Pick a shorter range, or come back when there is a previous period to compare.`}</Empty>
+            <EmptyState icon={hasPrevious ? <Scale /> : <CalendarRange />} title={hasPrevious ? "Nothing moved enough to explain" : `No data for the ${vs} yet`}>
+              {hasPrevious ? "The two periods look alike: no change in volume, answers, offers, plans or recovery stands out." : "Pick a shorter range, or come back when there is a previous period to compare with."}
+            </EmptyState>
           )}
         </Panel>
         <div className="order-first grid min-w-0 gap-5 xl:order-none">

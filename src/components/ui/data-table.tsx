@@ -1,8 +1,10 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { isValidElement, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { EmptyState, type EmptyStateProps } from "./empty-state";
+import { Pager } from "./pager";
 
 export interface Column {
   key: string;
@@ -14,6 +16,12 @@ export interface Column {
   hint?: string;
   /** Hidden below 640 px (secondary columns), so phones keep the essentials without scrolling. */
   hideOnMobile?: boolean;
+  /** Cells stay on one line unless the column allows wrapping (long text, badge lists). */
+  wrap?: boolean;
+  /** Right-aligned without the number face (dates, relative times at the end of a row). */
+  align?: "right";
+  /** Column width, e.g. "30%". */
+  width?: string;
   className?: string;
 }
 
@@ -44,17 +52,22 @@ export function DataTable({
   empty,
   maxHeight,
   testId,
+  pageSize,
 }: {
   columns: Column[];
   rows: Row[];
   caption: string;
   initialSort?: { key: string; dir: "asc" | "desc" } | null;
-  empty?: ReactNode;
+  /** A sentence, a node, or an EmptyState (title, line, icon, action). */
+  empty?: ReactNode | EmptyStateProps;
   /** Scroll inside the table past this height (the header stays put). */
   maxHeight?: number;
   testId?: string;
+  /** Show this many rows at a time, with a pager below (sorting covers all rows). */
+  pageSize?: number;
 }) {
   const [sort, setSort] = useState(initialSort ?? null);
+  const [page, setPage] = useState(1);
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const dir = sort.dir === "asc" ? 1 : -1;
@@ -68,11 +81,30 @@ export function DataTable({
     });
   }, [rows, sort]);
 
-  if (!rows.length) return <div className="px-5 py-12 text-center text-[13px] text-muted">{empty ?? "Nothing to show for this range."}</div>;
+  if (!rows.length) {
+    if (empty && typeof empty === "object" && !isValidElement(empty) && "title" in empty) return <EmptyState {...(empty as EmptyStateProps)} />;
+    return <EmptyState title={(empty as ReactNode) ?? "Nothing to show for this range."} />;
+  }
+  const pages = pageSize ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
+  const at = Math.min(page, pages);
+  const shown = pageSize ? sorted.slice((at - 1) * pageSize, at * pageSize) : sorted;
 
   return (
-    <div className="overflow-auto overscroll-x-contain" style={maxHeight ? { maxHeight } : undefined} data-testid={testId}>
+    <>
+    <div
+      // Without a height cap the header sticks to the window (no scroll container on wide screens); phones scroll sideways.
+      className={cn("overscroll-x-contain", maxHeight ? "overflow-auto" : "max-xl:overflow-x-auto")}
+      style={maxHeight ? { maxHeight } : undefined}
+      data-testid={testId}
+    >
       <table className="w-full border-collapse text-[13px]">
+        {columns.some((c) => c.width) ? (
+          <colgroup>
+            {columns.map((c) => (
+              <col key={c.key} style={c.width ? { width: c.width } : undefined} className={c.hideOnMobile ? "max-sm:hidden" : undefined} />
+            ))}
+          </colgroup>
+        ) : null}
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
@@ -86,7 +118,7 @@ export function DataTable({
                   aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}
                   className={cn(
                     "sticky top-0 z-10 border-b border-border bg-surface pt-1 pb-2 whitespace-nowrap text-muted label",
-                    i === 0 ? "pr-3 pl-5 text-left" : c.numeric ? "px-3 text-right" : "px-3 text-left",
+                    i === 0 ? "pr-3 pl-5 text-left" : c.numeric || c.align === "right" ? "px-3 text-right" : "px-3 text-left",
                     i === columns.length - 1 && "pr-5",
                     c.hideOnMobile && "max-sm:hidden",
                     c.className,
@@ -96,8 +128,11 @@ export function DataTable({
                     <button
                       type="button"
                       title={c.hint}
-                      onClick={() => setSort({ key: c.key, dir: active && sort!.dir === "desc" ? "asc" : "desc" })}
-                      className={cn("group inline-flex items-center gap-1 rounded [text-transform:inherit] hover:text-fg", active && "text-fg", c.numeric && "flex-row-reverse")}
+                      onClick={() => {
+                        setSort({ key: c.key, dir: active && sort!.dir === "desc" ? "asc" : "desc" });
+                        setPage(1);
+                      }}
+                      className={cn("group inline-flex items-center gap-1 rounded [text-transform:inherit] hover:text-fg", active && "text-fg", (c.numeric || c.align === "right") && "flex-row-reverse")}
                     >
                       {c.label}
                       {active ? (
@@ -119,7 +154,7 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {sorted.map((r) => (
+          {shown.map((r) => (
             <tr key={r.id} className="rule-t transition-colors hover:bg-surface-2/70">
               {columns.map((c, i) => {
                 const content = nodeOf(r.cells[c.key]);
@@ -127,7 +162,8 @@ export function DataTable({
                   "py-2.5 align-middle",
                   i === 0 ? "pr-3 pl-5 text-left" : "px-3",
                   i === columns.length - 1 && "pr-5",
-                  c.numeric ? "text-right whitespace-nowrap num text-[12.5px]" : "text-left",
+                  c.numeric ? "text-right num text-[12.5px]" : c.align === "right" ? "text-right" : "text-left",
+                  !c.wrap && "whitespace-nowrap",
                   c.hideOnMobile && "max-sm:hidden",
                   c.className,
                 );
@@ -146,5 +182,7 @@ export function DataTable({
         </tbody>
       </table>
     </div>
+    {pageSize ? <Pager page={at} pageSize={pageSize} total={sorted.length} onPage={setPage} /> : null}
+    </>
   );
 }

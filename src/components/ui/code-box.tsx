@@ -25,7 +25,7 @@ export function CodeBox({ code, label, testId, className, lang }: { code: string
           <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <pre className="max-h-[360px] min-w-0 overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed whitespace-pre text-fg" data-testid={testId} tabIndex={0} aria-label={label}>
+      <pre className="max-h-[360px] min-w-0 overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-fg [overflow-wrap:anywhere]" data-testid={testId} tabIndex={0} aria-label={label}>
         {code}
       </pre>
     </div>

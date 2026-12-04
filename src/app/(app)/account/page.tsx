@@ -1,6 +1,9 @@
 import { PasswordForm, TotpSetup } from "@/components/forms";
 import { PageHeader } from "@/components/shell/page-header";
-import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
+import { CircleUser } from "lucide-react";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
+import { brand } from "@/config/brand";
 import { requireViewer } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +15,23 @@ export default async function AccountPage() {
     return (
       <>
         <PageHeader title="Account" />
-        <Notice tone="neutral">Accounts are off on this server (demo or local development without ADMIN_PASSWORD).</Notice>
+        <Panel>
+          <EmptyState
+            icon={<CircleUser />}
+            title={v.kind === "demo" ? "The demo has no accounts" : "Accounts are off on this server"}
+            action={
+              v.kind === "demo" ? (
+                <a href={brand.repo} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px]">
+                  Deploy your own copy
+                </a>
+              ) : undefined
+            }
+          >
+            {v.kind === "demo"
+              ? "On your own install, this is where you change your password and turn on two-factor sign-in."
+              : "Set ADMIN_PASSWORD and restart: the first sign-in creates the owner, who can invite admins and viewers."}
+          </EmptyState>
+        </Panel>
       </>
     );
   }

@@ -111,7 +111,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       <KpiGrid
         className="mb-5"
         items={[
-          { label: "MRR", value: money(c.mrrCents, c.currency), sub: c.plan ?? undefined },
+          c.status === "canceled"
+            ? { label: "Last MRR", value: money(c.mrrCents, c.currency), sub: `ended ${fmtDate(c.canceledAt)}` }
+            : { label: "MRR", value: money(c.mrrCents, c.currency), sub: c.plan ?? undefined },
           { label: "Cancel flows", value: String(sessions.length), sub: `${saved} saved` },
           { label: "Failed payments", value: String(payments.length), sub: `${payments.filter((p) => p.status === "recovered").length} recovered` },
           { label: "Emails sent", value: String(payments.reduce((n, p) => n + p.emailsSent, 0)), sub: "recovery emails" },

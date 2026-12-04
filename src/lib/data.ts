@@ -6,7 +6,7 @@ import { getDb } from "@/db";
 import { ADAPTIVE, auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, users, workspaces } from "@/db/schema";
 import { presetRange, type Range } from "@/lib/range";
 import { PROVIDERS } from "@/config/providers";
-import { connectionView } from "@/lib/connections";
+import { connectionView, type ConnectionView } from "@/lib/connections";
 import { convert, missingRates, type FxTable } from "@/lib/fx";
 import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
@@ -50,13 +50,34 @@ export const currencyStatus = cache(async () => {
 });
 
 /** Connection status for every provider: values and NAMES of saved secrets only. */
+/** The public demo looks like a connected install: Stripe and Slack saved (masked), the generic webhook left for you. */
+const DEMO_CONNECTIONS: Record<string, Pick<ConnectionView, "savedSecrets" | "masks">> = {
+  stripe: { savedSecrets: ["secretKey", "webhookSecret"], masks: { secretKey: "rk_live_••••4f2a", webhookSecret: "whsec_••••9c1d" } },
+  slack: { savedSecrets: ["webhookUrl"], masks: { webhookUrl: "https://hooks.slack.com/services/T0••••/B0••••" } },
+};
+
 export const listConnectionViews = cache(async () => {
   const v = await requireViewer();
+  if (v.kind === "demo") {
+    const at = new Date(Date.now() - 2 * 86_400_000);
+    return PROVIDERS.map((p): ConnectionView => {
+      const d = DEMO_CONNECTIONS[p.id];
+      return d ? { provider: p.id, values: {}, currency: "USD", status: "saved", updatedAt: at, ...d } : { provider: p.id, values: {}, savedSecrets: [], currency: null, status: "none", updatedAt: null };
+    });
+  }
   return Promise.all(PROVIDERS.map((p) => connectionView(v.workspaceId, p.id)));
 });
 
+/** The demo has no accounts; it shows what a team looks like. */
+const DEMO_MEMBERS = [
+  { id: -1, email: "maya@acme-analytics.example", name: "Maya Fischer", role: "owner" as const, totp: true, lastSignInAt: null },
+  { id: -2, email: "jonas@acme-analytics.example", name: "Jonas Weber", role: "admin" as const, totp: true, lastSignInAt: null },
+  { id: -3, email: "priya@acme-analytics.example", name: "Priya Patel", role: "viewer" as const, totp: false, lastSignInAt: null },
+];
+
 export const listTeam = cache(async () => {
   const v = await requireViewer();
+  if (v.kind === "demo") return { members: DEMO_MEMBERS, invites: [] };
   const db = await getDb();
   const members = await db
     .select({ id: users.id, email: users.email, name: users.name, role: memberships.role, totp: users.totpEnabled, lastSignInAt: users.lastSignInAt })
@@ -137,6 +158,11 @@ export const retentionOverview = cache(async (rangeArg: RangeArg) => {
     fxNow(),
     db.select({ id: flows.id, name: flows.name, reasons: flows.reasons }).from(flows).where(eq(flows.workspaceId, v.workspaceId)),
   ]);
+  // A brand-new workspace (nothing ever happened) gets a welcome card instead of an empty dashboard.
+  const started =
+    sessions.length + pays.length + prevSessions.length + prevPays.length > 0 ||
+    Boolean((await db.select({ id: cancelSessions.id }).from(cancelSessions).where(and(eq(cancelSessions.workspaceId, v.workspaceId), notLike(cancelSessions.id, "pv_%"))).limit(1))[0]) ||
+    Boolean((await db.select({ id: failedPayments.id }).from(failedPayments).where(eq(failedPayments.workspaceId, v.workspaceId)).limit(1))[0]);
   const payments = pays.map((p) => p.fp);
   const now = new Date();
   const reasonLabels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
@@ -157,6 +183,7 @@ export const retentionOverview = cache(async (rangeArg: RangeArg) => {
   return {
     fx,
     range,
+    started,
     totals: M.overview(sessions, payments, fx, now),
     previous: M.overview(
       prevSessions,
@@ -334,7 +361,7 @@ async function riskInputs(workspaceId: number, customerId?: number) {
 }
 
 /** The 50 customers most likely to churn next, with the reasons, and counts per level. */
-export const atRiskCustomers = cache(async () => {
+export const atRiskCustomers = cache(async (page = 1, pageSize = 50) => {
   const v = await requireViewer();
   const now = new Date();
   const scored = (await riskInputs(v.workspaceId)).map((x) => ({ customer: x.customer, risk: riskScore(x.input, now) })).filter((x) => x.risk.score > 0);
@@ -343,7 +370,8 @@ export const atRiskCustomers = cache(async () => {
   const mrr = (rows: typeof scored) => rows.reduce((s, x) => s + (convertCents(x.customer.mrrCents, x.customer.currency, fx) ?? 0), 0);
   const high = scored.filter((x) => x.risk.level === "high");
   const medium = scored.filter((x) => x.risk.level === "medium");
-  return { top: scored.slice(0, 50), high: high.length, medium: medium.length, low: scored.length - high.length - medium.length, highMrrCents: mrr(high), mediumMrrCents: mrr(medium), currency: fx.reporting };
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(scored.length / pageSize)));
+  return { top: scored.slice((at - 1) * pageSize, at * pageSize), total: scored.length, page: at, pageSize, high: high.length, medium: medium.length, low: scored.length - high.length - medium.length, highMrrCents: mrr(high), mediumMrrCents: mrr(medium), currency: fx.reporting };
 });
 
 function convertCents(cents: number, currency: string, fx: Fx): number | null {
@@ -387,24 +415,34 @@ export const lifecycleData = cache(async () => {
   return { lifecycle: lifecycleOf(settings.lifecycle), brand: settings.brandName, recent, counts: Object.fromEntries(counts.map((c) => [c.type, c.n])) as Record<string, number>, setup };
 });
 
-export const listCustomers = cache(async (q: string, status: string) => {
+/** Customers, most recently changed first, one page at a time (50 on the page, everything for the CSV export). */
+export const listCustomers = cache(async (q: string, status: string, page = 1, pageSize = 50) => {
   const v = await requireViewer();
   const db = await getDb();
   const conds = [eq(customers.workspaceId, v.workspaceId)];
   if (q) conds.push(or(ilike(customers.name, `%${q}%`), ilike(customers.email, `%${q}%`), ilike(customers.stripeId, `%${q}%`))!);
   if (["active", "canceled", "past_due"].includes(status)) conds.push(eq(customers.status, status));
-  const lastSeenSql = sql<string | null>`(select max(e."at") from "events" e where e."customer_id" = "customers"."id")`;
-  const rows = await db
-    .select({
-      c: customers,
-      lastAt: lastSeenSql.mapWith((x) => (x ? new Date(x as string) : null)),
-      flows: sql<number>`(select count(*) from "cancel_sessions" s where s."customer_id" = "customers"."id")::int`,
-    })
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(customers).where(and(...conds));
+  const total = counted?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+  const list = await db
+    .select()
     .from(customers)
     .where(and(...conds))
-    .orderBy(sql`${lastSeenSql} desc nulls last`)
-    .limit(200);
-  return rows;
+    .orderBy(desc(customers.updatedAt), desc(customers.id))
+    .limit(pageSize)
+    .offset((at - 1) * pageSize);
+  const ids = list.map((c) => c.id);
+  const [last, counts] = ids.length
+    ? await Promise.all([
+        db.select({ id: events.customerId, at: sql<string>`max(${events.at})` }).from(events).where(inArray(events.customerId, ids)).groupBy(events.customerId),
+        db.select({ id: cancelSessions.customerId, n: sql<number>`count(*)::int` }).from(cancelSessions).where(inArray(cancelSessions.customerId, ids)).groupBy(cancelSessions.customerId),
+      ])
+    : [[], []];
+  const lastBy = new Map(last.map((r) => [r.id, new Date(r.at)]));
+  const countBy = new Map(counts.map((r) => [r.id, r.n]));
+  return { rows: list.map((c) => ({ c, lastAt: lastBy.get(c.id) ?? null, flows: countBy.get(c.id) ?? 0 })), total, page: at, pageSize };
 });
 
 export const getCustomer = cache(async (id: number) => {
@@ -427,11 +465,11 @@ export const feedbackData = cache(async (rangeArg: RangeArg, theme: string, q: s
   const [sessions, flowList] = await Promise.all([sessionRows(v.workspaceId, range.from, range.to), db.select({ reasons: flows.reasons }).from(flows).where(eq(flows.workspaceId, v.workspaceId))]);
   const labels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
   const needle = q.toLowerCase();
-  const answers = sessions
+  const matching = sessions
     .filter((s) => s.feedback)
     .filter((s) => !theme || s.themes.includes(theme))
-    .filter((s) => !needle || s.feedback!.toLowerCase().includes(needle))
-    .slice(0, 100);
+    .filter((s) => !needle || s.feedback!.toLowerCase().includes(needle));
+  const answers = matching.slice(0, 60);
   const customerNames = new Map(
     (await db.select({ id: customers.id, name: customers.name }).from(customers).where(eq(customers.workspaceId, v.workspaceId))).map((c) => [c.id, c.name] as const),
   );
@@ -439,6 +477,7 @@ export const feedbackData = cache(async (rangeArg: RangeArg, theme: string, q: s
     reasons: M.reasons(sessions).map((r) => ({ ...r, label: labels.get(r.id) ?? r.id })),
     themes: M.themes(sessions),
     answered: sessions.filter((s) => s.feedback).length,
+    matched: matching.length,
     answers: answers.map((s) => ({ ...s, reasonLabel: labels.get(s.reasonId ?? "") ?? s.reasonId, customerName: s.customerId ? customerNames.get(s.customerId) ?? null : null })),
   };
 });
@@ -477,6 +516,8 @@ export const installData = cache(async () => {
   const stripe = await connectionView(v.workspaceId, "stripe");
   // The embed secret is shown to owners and admins only; the public demo shows a placeholder.
   const secret = v.kind === "demo" ? "sk_ret_demo_placeholder_not_a_real_secret" : v.canEdit ? secretFor(settings.publicId) : null;
+  // The demo is shown as a connected install (see DEMO_CONNECTIONS).
+  if (v.kind === "demo") return { settings, secret, stripeConnected: true, webhookConnected: true };
   return { settings, secret, stripeConnected: stripe.savedSecrets.includes("secretKey"), webhookConnected: stripe.savedSecrets.includes("webhookSecret") };
 });
 

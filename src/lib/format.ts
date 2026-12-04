@@ -1,7 +1,13 @@
-import { formatMoney } from "@/lib/retention/mrr";
+import { formatMoney, toMajor } from "@/lib/retention/mrr";
 
-/** Money in minor units, without cents from 100.00 up (KPIs, tables). */
+/**
+ * Money, one rule per context:
+ * - `money`: headline figures (KPI cards, slips, sentences): whole units from 100 up, cents below.
+ * - `moneyCell`: table columns: always two decimals, so digits line up under each other.
+ */
 export const money = (cents: number, currency: string) => formatMoney(cents, currency, { compact: Math.abs(cents) >= 10_000 }).replace("-", "−");
+export const moneyCell = (cents: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase(), minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(toMajor(cents, currency)).replace("-", "−");
 
 /** Axis labels: $1,600, $12.3K. Input in major units. */
 export function moneyAxis(value: number, currency: string): string {
@@ -51,5 +57,12 @@ export function relativeTime(date: Date, now = new Date()): string {
   return `${d} ${d === 1 ? "day" : "days"} ago`;
 }
 
-export const fmtDate = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "–");
-export const fmtDateTime = (d: Date) => `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)}`;
+const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
+
+/** "Aug 25, 2026" (detail pages: always with the year). */
+export const fmtDate = (d: Date | null | undefined) => (d ? dateFmt.format(d) : "–");
+/** "Dec 3" in tables, "Dec 3, 2025" when the year is not this year. */
+export const fmtDay = (d: Date | null | undefined, now = new Date()) => (d ? (d.getUTCFullYear() === now.getUTCFullYear() ? dayFmt : dayYearFmt).format(d) : "–");
+/** "Dec 3, 19:00" (year added when it is not this year). Times in UTC, like the rest of the app. */
+export const fmtDateTime = (d: Date, now = new Date()) => `${fmtDay(d, now)}, ${timeFmt.format(d)}`;
