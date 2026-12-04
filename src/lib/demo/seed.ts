@@ -1,7 +1,9 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { cancelSessions, customers, events, failedPayments, flows, instance, retentionSettings, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
-import { DEFAULT_DUNNING, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
+import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, instance, retentionSettings, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
+import { chooseAdaptive, seeded } from "@/lib/retention/bandit";
+import { cardExpiresAt, cardKey } from "@/lib/retention/lifecycle";
+import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
 
 /**
@@ -10,7 +12,10 @@ import { tagFeedback } from "@/lib/retention/themes";
  * when the newest session is more than a day old, so a long-running public demo never shows an empty month.
  * Two currencies on purpose (USD and EUR customers): conversion paths run in every demo.
  */
-export const DEMO_DAYS = 90;
+/** Six months, so every preset up to 90 days has a full previous period to compare with. */
+export const DEMO_DAYS = 180;
+/** Customers in the demo SaaS (about 30% of them sign up during the window). */
+export const DEMO_CUSTOMERS = 2500;
 export const DEMO_PUBLIC_ID = "ws_demo_acme";
 
 function prng(seed: number) {
@@ -60,9 +65,11 @@ export function demoFlows(): DemoFlow[] {
       weight: 50,
       segment: {},
       texts: DEFAULT_TEXTS,
-      reasons: DEFAULT_REASONS.map((r) => ({ ...r, offerId: r.offerId === "contact" ? "call" : r.offerId })),
+      // "Too expensive" is adaptive: the server learns whether 30% for 3 months or 15% for 6 months keeps more customers.
+      reasons: DEFAULT_REASONS.map((r) => (r.id === "price" ? { ...r, offerId: ADAPTIVE, candidates: ["discount", "d15"] } : { ...r, offerId: r.offerId === "contact" ? "call" : r.offerId })),
       offers: [
         { id: "discount", kind: "discount", title: "Stay for 30% off", body: "Keep every dashboard and report for 30% less for the next 3 months.", percentOff: 30, durationMonths: 3 },
+        { id: "d15", kind: "discount", title: "Stay for 15% off for 6 months", body: "A smaller discount for longer: 15% off every invoice for the next 6 months.", percentOff: 15, durationMonths: 6 },
         { id: "pause", kind: "pause", title: "Pause for 2 months", body: "No charges for 2 months. Your dashboards and data stay exactly as they are.", pauseMonths: 2 },
         contact,
       ],
@@ -86,7 +93,11 @@ export function demoFlows(): DemoFlow[] {
       weight: 50,
       segment: {},
       texts: { ...DEFAULT_TEXTS, title: "We'd hate to see you go" },
-      reasons: DEFAULT_REASONS.map((r) => ({ ...r, offerId: r.id === "other" ? "half" : r.offerId === "contact" ? "starter" : r.offerId === "discount" ? "half" : r.offerId })),
+      reasons: DEFAULT_REASONS.map((r) =>
+        r.id === "not-using"
+          ? { ...r, offerId: ADAPTIVE, candidates: ["pause", "starter"] }
+          : { ...r, offerId: r.id === "other" ? "half" : r.offerId === "contact" ? "starter" : r.offerId === "discount" ? "half" : r.offerId },
+      ),
       offers: [
         { id: "half", kind: "discount", title: "50% off for 2 months", body: "Half price for the next two months, then your normal plan. Cancel any time.", percentOff: 50, durationMonths: 2 },
         { id: "pause", kind: "pause", title: "Pause for a month", body: "Skip next month's charge and come back when you are ready.", pauseMonths: 1 },
@@ -126,22 +137,79 @@ export function demoFlows(): DemoFlow[] {
 
 const DAY = 86_400_000;
 
+const addMonths = (d: Date, m: number) => {
+  const x = new Date(d);
+  x.setUTCMonth(x.getUTCMonth() + m);
+  return x;
+};
+
+/** True acceptance rates the demo customers follow (the adaptive sampler has to discover them). */
+const TRUE_RATE: Record<string, number> = { discount: 0.36, d15: 0.24, half: 0.44, pause: 0.33, starter: 0.27, call: 0.14, annual20: 0.36, pause3: 0.3, trial: 0.3 };
+
+export interface DemoPerson {
+  stripeId: string;
+  name: string;
+  email: string;
+  plan: string;
+  priceId: string;
+  interval: string;
+  mrrCents: number;
+  currency: string;
+  customerSince: Date;
+  status: "active" | "canceled" | "past_due";
+  cardExpMonth: number;
+  cardExpYear: number;
+  pauseResumesAt: Date | null;
+  discountEndsAt: Date | null;
+  canceledAt: Date | null;
+}
+
+export interface DemoSession {
+  person: number;
+  flow: number;
+  startedAt: Date;
+  reasonId: string;
+  feedback: string | null;
+  offerId: string | null;
+  offerKind: string | null;
+  outcome: "saved" | "canceled" | null;
+  locale: string;
+}
+
+export interface DemoPayment {
+  person: number;
+  failedAt: Date;
+  status: "open" | "recovered" | "lost";
+  emailsSent: number;
+  resolvedAt: Date | null;
+  reason: string;
+}
+
 /** All demo rows, computed in memory (pure and deterministic for a given day). */
 export function demoData(today: Date) {
   const rnd = prng(42);
+  const banditRnd = seeded(3);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)]!;
   const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - DEMO_DAYS * DAY);
+  const thisMonth = { m: today.getUTCMonth() + 1, y: today.getUTCFullYear() };
 
-  const people = Array.from({ length: 240 }, (_, i) => {
+  const people: DemoPerson[] = Array.from({ length: DEMO_CUSTOMERS }, (_, i) => {
     const plan = PLANS[i % 7 === 0 ? 4 : i % 5 === 0 ? 3 : i % 4 === 0 ? 2 : i % 3 === 0 ? 0 : 1]!;
     const first = FIRST[i % FIRST.length]!;
     const last = LAST[(i * 7) % LAST.length]!;
     const eur = i % 5 === 2;
-    const since = new Date(start.getTime() - Math.floor(rnd() * 600) * DAY);
+    // Most customers predate the window; about 30% sign up during it (low tenure is an at-risk signal).
+    const joinsLater = rnd() < 0.3;
+    const since = joinsLater ? new Date(start.getTime() + Math.floor(rnd() * (DEMO_DAYS - 3)) * DAY + 9 * 3600_000) : new Date(start.getTime() - Math.floor(rnd() * 700 + 1) * DAY);
+    // Cards: about 3% expire this month, 3% next month, the rest over the next four years.
+    const c = rnd();
+    const ahead = c < 0.03 ? 0 : c < 0.06 ? 1 : 2 + Math.floor(rnd() * 46);
+    const exp = addMonths(new Date(Date.UTC(thisMonth.y, thisMonth.m - 1, 1)), ahead);
+    const co = CO[i % CO.length]!;
     return {
       stripeId: `cus_demo${String(1000 + i)}`,
       name: `${first} ${last}`,
-      email: `${first.toLowerCase()}@${CO[i % CO.length]}.${eur ? "de" : "com"}`,
+      email: i < 48 ? `${first.toLowerCase()}@${co}.${eur ? "de" : "com"}` : `${first.toLowerCase()}.${last.toLowerCase()}${i}@${co}.${eur ? "de" : "com"}`,
       plan: plan.name,
       priceId: plan.priceId,
       interval: plan.interval,
@@ -149,74 +217,101 @@ export function demoData(today: Date) {
       currency: eur ? "EUR" : "USD",
       customerSince: since,
       status: "active",
+      cardExpMonth: exp.getUTCMonth() + 1,
+      cardExpYear: exp.getUTCFullYear(),
+      pauseResumesAt: null,
+      discountEndsAt: null,
+      canceledAt: null,
     };
   });
 
-  // Cancel sessions: ~2.4 a day, more recently (the demo SaaS is growing).
-  const sessions: {
-    person: number;
-    flow: number;
-    startedAt: Date;
-    reasonId: string;
-    feedback: string | null;
-    offerId: string | null;
-    offerKind: string | null;
-    outcome: "saved" | "canceled" | null;
-    locale: string;
-  }[] = [];
+  // Cancel sessions: 8 a day six months ago, about 15 a day now (the demo SaaS is growing, and so is churn).
+  const sessions: DemoSession[] = [];
   const fl = demoFlows();
   // Once someone cancels they are gone: no later cancel flows and no later failed renewals.
   const canceledAt = new Map<number, Date>();
   const tookKind = new Map<number, Set<string>>();
+  // Accepts and declines per flow, answer and offer: what the adaptive sampler sees.
+  const arms = new Map<string, { accepted: number; declined: number }>();
+  const pickPerson = (at: Date): number | null => {
+    for (let tries = 0; tries < 30; tries++) {
+      const p = Math.floor(rnd() * people.length);
+      if (!canceledAt.has(p) && people[p]!.customerSince.getTime() + 5 * DAY <= at.getTime()) return p;
+    }
+    return null;
+  };
   for (let d = 0; d < DEMO_DAYS; d++) {
-    const n = Math.floor(rnd() * (2 + (d / DEMO_DAYS) * 3) + 1.1);
+    const t = d / DEMO_DAYS;
+    const n = Math.max(3, Math.round(8 + 7 * t + (rnd() - 0.5) * 5));
     for (let k = 0; k < n; k++) {
-      const person = Math.floor(rnd() * people.length);
+      const startedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 3) * 3600_000 + Math.floor(rnd() * 60) * 60_000);
+      const person = pickPerson(startedAt);
+      if (person === null) continue;
       const p = people[person]!;
       const flow = p.interval === "year" ? 2 : rnd() < 0.5 ? 0 : 1;
       const f = fl[flow]!;
+      // Price complaints grow over the window; a missing feature starts to hurt in the last two months.
+      const pPrice = 0.28 + 0.12 * t;
+      const pMissing = d > DEMO_DAYS - 60 ? 0.2 : 0.12;
       const r = rnd();
-      const reasonId = r < 0.34 ? "price" : r < 0.56 ? "not-using" : r < 0.72 ? "missing" : r < 0.83 ? "switching" : r < 0.92 ? "temporary" : "other";
+      const reasonId = r < pPrice ? "price" : r < pPrice + 0.2 ? "not-using" : r < pPrice + 0.2 + pMissing ? "missing" : r < pPrice + 0.32 + pMissing ? "switching" : r < pPrice + 0.4 + pMissing ? "temporary" : "other";
       const reason = f.reasons.find((x) => x.id === reasonId)!;
-      const offerId = reason.offerId === "none" ? null : reason.offerId || f.defaultOfferId;
-      // Same rule as the live flow: a discount, pause or trial extension at most once a year per customer.
-      const offered = f.offers.find((o) => o.id === offerId) ?? null;
-      const offer = offered && ["discount", "pause", "extend_trial"].includes(offered.kind) && tookKind.get(person)?.has(offered.kind) ? null : offered;
-      const base = offer?.kind === "discount" ? 0.36 : offer?.kind === "pause" ? 0.33 : offer?.kind === "switch_plan" ? 0.28 : offer?.kind === "contact" ? 0.14 : 0;
-      const lift = flow === 1 ? 0.1 : 0;
+      // Same rules as the live flow: adaptive answers sample among their candidates; a discount, pause or trial
+      // extension at most once a year per customer.
+      const blocked = (o: { kind: string }) => ["discount", "pause", "extend_trial"].includes(o.kind) && Boolean(tookKind.get(person)?.has(o.kind));
+      let offer: Offer | null;
+      if (reason.offerId === ADAPTIVE) {
+        const cands = (reason.candidates ?? []).map((id) => f.offers.find((o) => o.id === id)!).filter(Boolean);
+        const stats = new Map(cands.map((o) => [o.id, arms.get(`${flow}:${reasonId}:${o.id}`) ?? { accepted: 0, declined: 0 }]));
+        const id = chooseAdaptive(cands, stats, blocked, banditRnd);
+        offer = cands.find((o) => o.id === id) ?? null;
+      } else {
+        const offered = f.offers.find((o) => o.id === (reason.offerId === "none" ? null : reason.offerId || f.defaultOfferId)) ?? null;
+        offer = offered && blocked(offered) ? null : offered;
+      }
+      const lift = flow === 1 ? 0.05 : 0;
       const abandon = rnd() < 0.07;
-      const saved = !abandon && rnd() < base + lift;
+      const saved = !abandon && Boolean(offer) && rnd() < (TRUE_RATE[offer!.id] ?? 0.25) + lift;
       const fbKey = reasonId === "price" ? "price" : reasonId === "missing" ? "missing" : reasonId === "switching" ? "switching" : reasonId === "other" ? "other" : null;
       const feedback = fbKey && (reason.followUp || rnd() < 0.3) && rnd() < 0.75 ? pick(FEEDBACK[fbKey]!) : null;
-      const startedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 3) * 3600_000);
-      if (canceledAt.has(person)) continue;
+      if (offer && !abandon) {
+        const key = `${flow}:${reasonId}:${offer.id}`;
+        const st = arms.get(key) ?? { accepted: 0, declined: 0 };
+        if (saved) st.accepted++;
+        else st.declined++;
+        arms.set(key, st);
+      }
       if (saved && offer) tookKind.set(person, new Set([...(tookKind.get(person) ?? []), offer.kind]));
       if (!abandon && !saved) canceledAt.set(person, startedAt);
       sessions.push({ person, flow, startedAt, reasonId, feedback, offerId: offer?.id ?? null, offerKind: offer?.kind ?? null, outcome: abandon ? null : saved ? "saved" : "canceled", locale: p.currency === "EUR" && flow === 0 && rnd() < 0.5 ? "de" : "en" });
     }
   }
 
-  // Failed payments: ~0.8 a day; 64% of the closed ones recovered; the last week still open.
-  const payments: { person: number; failedAt: Date; status: "open" | "recovered" | "lost"; emailsSent: number; resolvedAt: Date | null; reason: string }[] = [];
+  // Failed payments: about 3 a day; roughly 60% of the closed ones recovered; the last week still open.
+  const payments: DemoPayment[] = [];
   const declines = ["Your card has insufficient funds.", "Your card has expired.", "Your card was declined.", "Your card does not support this type of purchase."];
   for (let d = 0; d < DEMO_DAYS; d++) {
-    if (rnd() > 0.82) continue;
-    const person = Math.floor(rnd() * people.length);
-    const failedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20) * 3600_000);
-    const gone = canceledAt.get(person);
-    if (gone && gone < failedAt) continue;
-    const age = DEMO_DAYS - d;
-    const recovered = rnd() < 0.64;
-    const status = age <= 7 && rnd() < 0.7 ? "open" : recovered ? "recovered" : "lost";
-    const days = status === "recovered" ? Math.floor(rnd() * 8) : 10;
-    payments.push({
-      person,
-      failedAt,
-      status,
-      emailsSent: status === "open" ? Math.min(3, age >= 7 ? 3 : age >= 3 ? 2 : 1) : status === "recovered" ? (days >= 7 ? 3 : days >= 3 ? 2 : 1) : 3,
-      resolvedAt: status === "open" ? null : new Date(failedAt.getTime() + days * DAY + 3600_000),
-      reason: pick(declines),
-    });
+    const k = Math.floor(rnd() * 9) + 1;
+    for (let j = 0; j < k; j++) {
+      const person = Math.floor(rnd() * people.length);
+      const failedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 1) * 3600_000);
+      const gone = canceledAt.get(person);
+      const recovered = rnd() < 0.58 + 0.1 * (d / DEMO_DAYS);
+      const days = Math.floor(rnd() * 8);
+      const reason = pick(declines);
+      if ((gone && gone < failedAt) || people[person]!.customerSince > failedAt) continue;
+      const age = DEMO_DAYS - d;
+      const status = age <= 7 && rnd() < 0.7 ? "open" : recovered ? "recovered" : "lost";
+      const fixDays = status === "recovered" ? days : 10;
+      payments.push({
+        person,
+        failedAt,
+        status,
+        emailsSent: status === "open" ? Math.min(3, age >= 7 ? 3 : age >= 3 ? 2 : 1) : status === "recovered" ? (fixDays >= 7 ? 3 : fixDays >= 3 ? 2 : 1) : 3,
+        resolvedAt: status === "open" ? null : new Date(failedAt.getTime() + fixDays * DAY + 3600_000),
+        reason,
+      });
+    }
   }
   // Nothing in the future: a payment "recovered" after today is still open, and only emails already due were sent.
   for (const p of payments) {
@@ -227,18 +322,59 @@ export function demoData(today: Date) {
     const due = DEFAULT_DUNNING.filter((s) => p.failedAt.getTime() + s.day * DAY + 3600_000 <= (p.resolvedAt ?? today).getTime()).length;
     p.emailsSent = p.status === "lost" ? Math.max(due, 1) : Math.min(p.emailsSent, Math.max(1, due));
   }
+  // One failure per customer at a time: a second failure while one is open is left out.
+  const openUntil = new Map<number, number>();
+  const kept: DemoPayment[] = [];
+  for (const p of [...payments].sort((a, b) => a.failedAt.getTime() - b.failedAt.getTime())) {
+    if ((openUntil.get(p.person) ?? 0) > p.failedAt.getTime()) continue;
+    openUntil.set(p.person, p.resolvedAt ? p.resolvedAt.getTime() : Infinity);
+    kept.push(p);
+  }
   // A subscription lost to failed payments ends too: nothing for that customer after it.
-  for (const p of payments) {
+  for (const p of kept) {
     if (p.status !== "lost" || !p.resolvedAt) continue;
     const prev = canceledAt.get(p.person);
     if (!prev || p.resolvedAt < prev) canceledAt.set(p.person, p.resolvedAt);
   }
   const alive = (person: number, at: Date) => !canceledAt.has(person) || at <= canceledAt.get(person)!;
-  return {
-    people,
-    sessions: sessions.filter((s) => s.startedAt <= today && alive(s.person, s.startedAt)),
-    payments: payments.filter((p) => p.failedAt <= today && alive(p.person, p.failedAt)),
-  };
+  const finalSessions = sessions.filter((s) => s.startedAt <= today && alive(s.person, s.startedAt));
+  const finalPayments = kept.filter((p) => p.failedAt <= today && alive(p.person, p.failedAt));
+
+  // Where each customer stands today: cancelled, failing, paused, on a discount, on a cheaper plan.
+  for (const s of finalSessions) {
+    const p = people[s.person]!;
+    const done = new Date(s.startedAt.getTime() + 90_000);
+    if (s.outcome === "canceled") {
+      p.status = "canceled";
+      p.canceledAt = done;
+    }
+    if (s.outcome !== "saved" || !s.offerId) continue;
+    const offer = fl[s.flow]!.offers.find((o) => o.id === s.offerId)!;
+    if (offer.kind === "discount") p.discountEndsAt = addMonths(done, offer.durationMonths ?? 1);
+    if (offer.kind === "pause") p.pauseResumesAt = addMonths(done, offer.pauseMonths ?? 1);
+    if (offer.kind === "switch_plan") {
+      p.plan = "Starter";
+      p.priceId = "price_starter_m";
+      p.mrrCents = p.currency === "EUR" ? 2700 : 2900;
+    }
+  }
+  for (const pm of finalPayments) {
+    const p = people[pm.person]!;
+    if (pm.status === "lost") {
+      p.status = "canceled";
+      p.canceledAt = p.canceledAt && p.canceledAt < pm.resolvedAt! ? p.canceledAt : pm.resolvedAt;
+    } else if (pm.status === "open" && p.status !== "canceled") p.status = "past_due";
+  }
+  for (const p of people) {
+    // Only what is still ahead stays on the customer; ended discounts and pauses are history.
+    if (p.discountEndsAt && p.discountEndsAt <= today) p.discountEndsAt = null;
+    if (p.pauseResumesAt && p.pauseResumesAt <= today) p.pauseResumesAt = null;
+    if (p.status === "canceled") {
+      p.discountEndsAt = null;
+      p.pauseResumesAt = null;
+    }
+  }
+  return { people, sessions: finalSessions, payments: finalPayments };
 }
 
 async function wipe(db: Db, workspaceId: number) {
@@ -251,7 +387,12 @@ async function wipe(db: Db, workspaceId: number) {
 
 function keptAfter(offer: Offer | undefined, mrr: number): number {
   if (offer?.kind === "contact") return 0;
+  if (offer?.kind === "switch_plan") return Math.min(mrr, 2900);
   return offer?.kind === "discount" && offer.percentOff ? Math.round(mrr * (1 - offer.percentOff / 100)) : mrr;
+}
+
+async function insertAll<T>(rows: T[], size: number, insert: (chunk: T[]) => Promise<unknown>) {
+  for (let i = 0; i < rows.length; i += size) await insert(rows.slice(i, i + size));
 }
 
 export async function ensureDemoData(db: Db, today = new Date()) {
@@ -263,9 +404,10 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   await wipe(db, wsId);
 
   await db.insert(instance).values({ id: 1, reportingCurrency: "USD", fxBase: "USD", fxRates: { EUR: 1.08 }, fxSource: "manual", fxDate: today.toISOString().slice(0, 10) }).onConflictDoNothing();
+  const lifecycle = { ...DEFAULT_LIFECYCLE, winback: { ...DEFAULT_LIFECYCLE.winback, enabled: true } };
   await db
     .insert(retentionSettings)
-    .values({ workspaceId: wsId, publicId: DEMO_PUBLIC_ID, brandName: "Acme Analytics", supportEmail: "support@example.com", dunningSteps: DEFAULT_DUNNING })
+    .values({ workspaceId: wsId, publicId: DEMO_PUBLIC_ID, brandName: "Acme Analytics", supportEmail: "support@example.com", dunningSteps: DEFAULT_DUNNING, lifecycle })
     .onConflictDoNothing();
 
   const flowRows = await db
@@ -273,26 +415,74 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     .values(demoFlows().map((f) => ({ ...f, workspaceId: wsId })))
     .returning({ id: flows.id });
   const { people, sessions, payments } = demoData(today);
-  const custRows = await db
-    .insert(customers)
-    .values(
-      people.map((p) => ({ stripeId: p.stripeId, name: p.name, email: p.email, plan: p.plan, interval: p.interval, mrrCents: p.mrrCents, currency: p.currency, customerSince: p.customerSince, status: p.status, workspaceId: wsId })),
-    )
-    .returning({ id: customers.id });
-
-  const canceledPeople = new Set<number>();
   const evs: (typeof events.$inferInsert)[] = [];
+  const lc = lifecycle;
+
+  // Lifecycle emails that were already due by today, with the claim columns the cron job would have set.
+  const extra = people.map((p) => {
+    const row: Partial<typeof customers.$inferInsert> = {};
+    const exp = cardExpiresAt(p.cardExpMonth, p.cardExpYear);
+    const cardSent = new Date(exp.getTime() - lc.cardExpiry.days * DAY + 8 * 3600_000);
+    if (p.status !== "canceled" && cardSent <= today && exp > today) {
+      row.cardNoticeFor = cardKey(p.cardExpMonth, p.cardExpYear);
+      row.cardNoticeAt = cardSent;
+    }
+    if (p.pauseResumesAt) {
+      const sent = new Date(p.pauseResumesAt.getTime() - lc.pauseEnding.days * DAY);
+      if (sent <= today) {
+        row.pauseNoticeFor = p.pauseResumesAt;
+        row.cardNoticeAt = sent;
+      }
+    }
+    if (p.canceledAt) {
+      const sent = new Date(p.canceledAt.getTime() + lc.winback.days * DAY);
+      if (sent <= today) row.winbackSentAt = sent;
+    }
+    return row;
+  });
+
+  const custRows: { id: number }[] = [];
+  await insertAll(
+    people.map((p, i) => ({
+      workspaceId: wsId,
+      stripeId: p.stripeId,
+      name: p.name,
+      email: p.email,
+      plan: p.plan,
+      priceId: p.priceId,
+      interval: p.interval,
+      mrrCents: p.mrrCents,
+      currency: p.currency,
+      customerSince: p.customerSince,
+      status: p.status,
+      cardExpMonth: p.cardExpMonth,
+      cardExpYear: p.cardExpYear,
+      pauseResumesAt: p.pauseResumesAt,
+      discountEndsAt: p.discountEndsAt,
+      canceledAt: p.canceledAt,
+      ...extra[i],
+    })),
+    500,
+    async (chunk) => custRows.push(...(await db.insert(customers).values(chunk).returning({ id: customers.id }))),
+  );
+  people.forEach((p, i) => {
+    const cid = custRows[i]!.id;
+    const x = extra[i]!;
+    if (x.cardNoticeAt && x.cardNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "card_expiry_email", detail: lc.cardExpiry.subject.replace("{brand}", "Acme Analytics"), at: x.cardNoticeAt });
+    if (x.pauseNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "pause_reminder_email", detail: lc.pauseEnding.subject.replace("{brand}", "Acme Analytics").replace("{date}", x.pauseNoticeFor.toISOString().slice(0, 10)), at: new Date(x.pauseNoticeFor.getTime() - lc.pauseEnding.days * DAY) });
+    if (x.winbackSentAt) evs.push({ workspaceId: wsId, customerId: cid, type: "winback_email", detail: lc.winback.subject.replace("{brand}", "Acme Analytics"), at: x.winbackSentAt });
+  });
+
+  const fl = demoFlows();
   const sessionRows = sessions.map((s, i) => {
     const p = people[s.person]!;
     const cid = custRows[s.person]!.id;
+    const offer = fl[s.flow]!.offers.find((o) => o.id === s.offerId);
     const completedAt = s.outcome ? new Date(s.startedAt.getTime() + 90_000) : null;
-    evs.push({ workspaceId: wsId, customerId: cid, type: "flow_opened", detail: `Flow "${demoFlows()[s.flow]!.name}"`, amountCents: p.mrrCents, currency: p.currency, at: s.startedAt });
+    evs.push({ workspaceId: wsId, customerId: cid, type: "flow_opened", detail: `Flow "${fl[s.flow]!.name}"`, amountCents: p.mrrCents, currency: p.currency, at: s.startedAt });
     evs.push({ workspaceId: wsId, customerId: cid, type: "survey_answered", detail: `${DEFAULT_REASONS.find((r) => r.id === s.reasonId)!.label}${s.feedback ? `: "${s.feedback}"` : ""}`, at: new Date(s.startedAt.getTime() + 40_000) });
-    if (s.outcome === "saved") evs.push({ workspaceId: wsId, customerId: cid, type: "saved", detail: `Accepted: ${s.offerKind}`, amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
-    if (s.outcome === "canceled") {
-      canceledPeople.add(s.person);
-      evs.push({ workspaceId: wsId, customerId: cid, type: "canceled", detail: "Cancelled at period end", amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
-    }
+    if (s.outcome === "saved") evs.push({ workspaceId: wsId, customerId: cid, type: "saved", detail: `Accepted: ${offer?.title ?? s.offerKind}`, amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
+    if (s.outcome === "canceled") evs.push({ workspaceId: wsId, customerId: cid, type: "canceled", detail: "Cancelled at period end", amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
     return {
       id: `demo_${String(i).padStart(27, "0")}`.slice(0, 32),
       workspaceId: wsId,
@@ -301,7 +491,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       subscriptionId: `sub_demo${1000 + s.person}`,
       locale: s.locale,
       mrrCents: p.mrrCents,
-      keptMrrCents: s.outcome === "saved" ? keptAfter(demoFlows()[s.flow]!.offers.find((o) => o.id === s.offerId), p.mrrCents) : null,
+      keptMrrCents: s.outcome === "saved" ? keptAfter(offer, p.mrrCents) : null,
       currency: p.currency,
       reasonId: s.reasonId,
       feedback: s.feedback,
@@ -314,7 +504,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       completedAt,
     };
   });
-  for (let i = 0; i < sessionRows.length; i += 200) await db.insert(cancelSessions).values(sessionRows.slice(i, i + 200));
+  await insertAll(sessionRows, 400, (chunk) => db.insert(cancelSessions).values(chunk));
 
   const payRows = payments.map((pm, i) => {
     const p = people[pm.person]!;
@@ -323,10 +513,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     evs.push({ workspaceId: wsId, customerId: cid, type: "payment_failed", detail: `Invoice in_demo${5000 + i}: ${pm.reason}`, amountCents: amount, currency: p.currency, at: pm.failedAt });
     for (let e = 0; e < pm.emailsSent; e++) evs.push({ workspaceId: wsId, customerId: cid, type: "dunning_email", detail: `Email ${e + 1}: ${DEFAULT_DUNNING[e]!.subject.replace("{brand}", "Acme Analytics")}`, at: new Date(pm.failedAt.getTime() + DEFAULT_DUNNING[e]!.day * DAY + 3600_000) });
     if (pm.status === "recovered") evs.push({ workspaceId: wsId, customerId: cid, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
-    if (pm.status === "lost") {
-      canceledPeople.add(pm.person);
-      evs.push({ workspaceId: wsId, customerId: cid, type: "subscription_ended", detail: "Ended after failed payments", at: pm.resolvedAt! });
-    }
+    if (pm.status === "lost") evs.push({ workspaceId: wsId, customerId: cid, type: "subscription_ended", detail: "Ended after failed payments", at: pm.resolvedAt! });
     return {
       workspaceId: wsId,
       customerId: cid,
@@ -341,10 +528,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       resolvedAt: pm.resolvedAt,
     };
   });
-  if (payRows.length) await db.insert(failedPayments).values(payRows);
+  await insertAll(payRows, 400, (chunk) => db.insert(failedPayments).values(chunk));
   const past = evs.filter((e) => !e.at || e.at <= today);
-  for (let i = 0; i < past.length; i += 300) await db.insert(events).values(past.slice(i, i + 300));
-  for (const i of canceledPeople) await db.update(customers).set({ status: "canceled" }).where(eq(customers.id, custRows[i]!.id));
-  const open = new Set(payments.filter((p) => p.status === "open").map((p) => p.person));
-  for (const i of open) await db.update(customers).set({ status: "past_due" }).where(eq(customers.id, custRows[i]!.id));
+  await insertAll(past, 800, (chunk) => db.insert(events).values(chunk));
 }

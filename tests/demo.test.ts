@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { demoData, demoFlows } from "@/lib/demo/seed";
+import { DEMO_DAYS, demoData, demoFlows } from "@/lib/demo/seed";
+import { ADAPTIVE } from "@/db/schema";
 
 const today = new Date("2026-12-04T12:00:00Z");
 
@@ -9,8 +10,10 @@ describe("demo data", () => {
   });
   it("looks real: customers, a few cancel flows a day, recovered and open payments", () => {
     const d = demoData(today);
-    expect(d.people.length).toBeGreaterThan(100);
-    expect(d.sessions.length).toBeGreaterThan(150);
+    expect(d.people.length).toBeGreaterThanOrEqual(1500);
+    expect(d.people.length).toBeLessThanOrEqual(2500);
+    expect(d.sessions.length).toBeGreaterThan(1500);
+    expect(d.payments.length / DEMO_DAYS).toBeGreaterThan(2.5);
     for (const p of d.people) expect(p.mrrCents).toBeGreaterThan(0);
     const statuses = new Set(d.payments.map((p) => p.status));
     expect(statuses).toEqual(new Set(["open", "recovered", "lost"]));
@@ -18,6 +21,31 @@ describe("demo data", () => {
     const decided = d.sessions.filter((s) => s.outcome).length;
     expect(saved / decided).toBeGreaterThan(0.15);
     expect(saved / decided).toBeLessThan(0.5);
+  });
+  it("has 8 to 15 cancel attempts a day, trending up, so every chart looks alive", () => {
+    const d = demoData(today);
+    const perDay = (fromDaysAgo: number, toDaysAgo: number) =>
+      d.sessions.filter((s) => s.startedAt.getTime() >= today.getTime() - fromDaysAgo * 86_400_000 && s.startedAt.getTime() < today.getTime() - toDaysAgo * 86_400_000).length / (fromDaysAgo - toDaysAgo);
+    expect(perDay(DEMO_DAYS, DEMO_DAYS - 30)).toBeGreaterThanOrEqual(7);
+    expect(perDay(30, 0)).toBeGreaterThanOrEqual(11);
+    expect(perDay(30, 0)).toBeLessThanOrEqual(16);
+    expect(perDay(30, 0)).toBeGreaterThan(perDay(DEMO_DAYS, DEMO_DAYS - 30));
+  });
+  it("has adaptive answers whose sampler favours the offer that is taken more often", () => {
+    const flow = demoFlows()[0]!;
+    const price = flow.reasons.find((r) => r.id === "price")!;
+    expect(price.offerId).toBe(ADAPTIVE);
+    expect(price.candidates).toEqual(["discount", "d15"]);
+    const shown = (id: string) => demoData(today).sessions.filter((s) => s.flow === 0 && s.reasonId === "price" && s.offerId === id).length;
+    expect(shown("discount")).toBeGreaterThan(shown("d15"));
+    expect(shown("d15")).toBeGreaterThan(0);
+  });
+  it("gives customers lifecycle facts: card expiry, pauses and discounts that end, sign-ups in the window", () => {
+    const d = demoData(today);
+    expect(d.people.filter((p) => p.cardExpYear === today.getUTCFullYear() && p.cardExpMonth === today.getUTCMonth() + 1).length).toBeGreaterThan(20);
+    expect(d.people.filter((p) => p.pauseResumesAt && p.pauseResumesAt > today).length).toBeGreaterThan(5);
+    expect(d.people.filter((p) => p.discountEndsAt && p.discountEndsAt > today).length).toBeGreaterThan(20);
+    for (const p of d.people) if (p.status === "canceled") expect(p.canceledAt!.getTime()).toBeLessThanOrEqual(today.getTime());
   });
   it("is relative to today, so a long-running demo never shows an empty month", () => {
     const d = demoData(today);
