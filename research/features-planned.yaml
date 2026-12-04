@@ -1,0 +1,161 @@
+# From parity.py backlog: copy each entry into features.yaml `features:` and add evidence when it ships.
+- id: cancel-flows
+  title: Cancel flows with exit survey
+  claim: Cancel flows with exit survey
+  status: planned
+  compare:
+    label: Cancel flows with exit survey
+    them:
+    - 'yes'
+- id: offers
+  title: 'Save offers: discount, pause, plan switch, trial extension, contact'
+  claim: 'Save offers: discount, pause, plan switch, trial extension, contact'
+  status: planned
+  compare:
+    label: 'Save offers: discount, pause, plan switch, trial extension, contact'
+    them:
+    - 'yes'
+- id: hosted-flows
+  title: Hosted cancel flow link (no code)
+  claim: Hosted cancel flow link (no code)
+  status: planned
+  compare:
+    label: Hosted cancel flow link (no code)
+    them:
+    - 'yes'
+- id: embed-sdk
+  title: Embed script and React component
+  claim: Embed script and React component
+  status: planned
+  compare:
+    label: Embed script and React component
+    them:
+    - 'yes'
+- id: dunning
+  title: Dunning email campaigns for failed payments
+  claim: Dunning email campaigns for failed payments
+  status: planned
+  compare:
+    label: Dunning email campaigns for failed payments
+    them:
+    - 'yes'
+- id: update-card
+  title: Hosted update-card page from dunning emails
+  claim: Hosted update-card page from dunning emails
+  status: planned
+  compare:
+    label: Hosted update-card page from dunning emails
+    them:
+    - 'yes'
+- id: retries
+  title: Payment retries (Stripe Smart Retries + instant retry after card update)
+  claim: Payment retries (Stripe Smart Retries + instant retry after card update)
+  status: planned
+  compare:
+    label: Payment retries (Stripe Smart Retries + instant retry after card update)
+    them:
+    - 'yes'
+- id: metrics
+  title: Metrics (saved MRR
+  claim: Metrics (saved MRR
+  status: planned
+  compare:
+    label: Metrics (saved MRR
+    them:
+    - 'yes'
+- id: timelines
+  title: Customer timelines
+  claim: Customer timelines
+  status: planned
+  compare:
+    label: Customer timelines
+    them:
+    - 'yes'
+- id: ab-tests
+  title: A/B testing of flows
+  claim: A/B testing of flows
+  status: planned
+  compare:
+    label: A/B testing of flows
+    them:
+    - partial
+- id: segments
+  title: Segmentation by plan
+  claim: Segmentation by plan
+  status: planned
+  compare:
+    label: Segmentation by plan
+    them:
+    - partial
+- id: webhooks-slack
+  title: API
+  claim: API
+  status: planned
+  compare:
+    label: API
+    them:
+    - partial
+- id: feedback-ai
+  title: Feedback insights (free-text answers auto-tagged into themes)
+  claim: Feedback insights (free-text answers auto-tagged into themes)
+  status: planned
+  compare:
+    label: Feedback insights (free-text answers auto-tagged into themes)
+    them:
+    - partial
+- id: translations
+  title: Flow translations
+  claim: Flow translations
+  status: planned
+  compare:
+    label: Flow translations
+    them:
+    - partial
+- id: compliance
+  title: Cancel always one click away (click-to-cancel compliance)
+  claim: Cancel always one click away (click-to-cancel compliance)
+  status: planned
+  compare:
+    label: Cancel always one click away (click-to-cancel compliance)
+    them:
+    - partial
+- id: white-label
+  title: White label (your brand
+  claim: White label (your brand
+  status: planned
+  compare:
+    label: White label (your brand
+    them:
+    - partial
+- id: support
+  title: Human support
+  claim: Human support
+  status: planned
+  compare:
+    label: Human support
+    them:
+    - 'yes'
+- id: test-mode
+  title: Test mode with Stripe test keys
+  claim: Test mode with Stripe test keys
+  status: planned
+  compare:
+    label: Test mode with Stripe test keys
+    them:
+    - 'yes'
+- id: flat-price
+  title: Free self-host
+  claim: Free self-host
+  status: planned
+  compare:
+    label: Free self-host
+    them:
+    - 'no'
+- id: data-ownership
+  title: Customer data and cancel reasons in your own database
+  claim: Customer data and cancel reasons in your own database
+  status: planned
+  compare:
+    label: Customer data and cancel reasons in your own database
+    them:
+    - 'no'

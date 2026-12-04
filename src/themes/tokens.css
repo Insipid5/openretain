@@ -1,46 +1,12 @@
-/*
- * Theme tokens, written by oss-forge design.py from the direction the owner picked (phase 4).
- * Components use only these variables; a theme is a token set, light and dark.
- * [data-theme] and [data-mode] sit on <html>, set on the server from cookies (no flash).
- */
-:root, [data-theme="brand"] {
-  --bg: #F6F7F7; --surface: #ffffff; --ink: #101418; --text: #1e252b; --muted: #5c6670; --rule: #dde2e6;
-  --accent: #2F6FEB; --on-accent: #ffffff; --danger: #c0392b; --radius: 12px;
-  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif; --font-num: var(--font-ui);
-}
-[data-theme="brand"][data-mode="dark"] {
-  --bg: #0E1215; --surface: #161b20; --ink: #f1f4f6; --text: #d6dce1; --muted: #8d99a3; --rule: #263038;
-  --accent: #6EA0FF; --on-accent: #0b0f12; --danger: #ff7a6b;
-}
-[data-theme="paper"] {
-  --bg: #f5f0e6; --surface: #fffdf8; --ink: #1d1a14; --text: #2d2920; --muted: #6f675a; --rule: #e2d9c8;
-  --accent: #9a3b1f; --on-accent: #fffdf8; --danger: #b3261e; --radius: 4px;
-  --font-ui: "Iowan Old Style", Georgia, serif; --font-num: Georgia, serif;
-}
-[data-theme="paper"][data-mode="dark"] {
-  --bg: #1b1813; --surface: #24201a; --ink: #f3ecdf; --text: #e2d9c8; --muted: #a59b88; --rule: #3a342a;
-  --accent: #e08a62; --on-accent: #1b1813; --danger: #ff8a80;
-}
-[data-theme="mono"] {
-  --bg: #ffffff; --surface: #ffffff; --ink: #000000; --text: #111111; --muted: #555555; --rule: #000000;
-  --accent: #ff4f00; --on-accent: #000000; --danger: #d00000; --radius: 0px;
-  --font-ui: ui-sans-serif, system-ui, sans-serif; --font-num: ui-monospace, "SF Mono", Menlo, monospace;
-}
-[data-theme="mono"][data-mode="dark"] {
-  --bg: #000000; --surface: #0a0a0a; --ink: #ffffff; --text: #eeeeee; --muted: #9a9a9a; --rule: #ffffff;
-  --accent: #ff6a1f; --on-accent: #000000; --danger: #ff5252;
-}
+/* Theme tokens, written by oss-forge design.py pick. Components use only these variables. */
+:root, [data-theme="harbor"] { --bg: #F1F4F8; --surface: #FFFFFF; --ink: #0E1B2E; --text: #1D2B40; --muted: #5D6B80; --rule: #DCE3EC; --accent: #B07D1A; --on-accent: #FFFFFF; --danger: #C0392B; --radius: 16px; --font-ui: "SF Pro Rounded", ui-rounded, system-ui, sans-serif; --font-num: ui-rounded, system-ui, sans-serif; }
+[data-theme="harbor"][data-mode="dark"] { --bg: #0A1424; --surface: #112036; --ink: #EEF3FA; --text: #CFD9E8; --muted: #8495AD; --rule: #1F3048; --accent: #E3AE45; --on-accent: #0A1424; --danger: #FF7B6E; }
+[data-theme="stamp"] { --bg: #F6F2EA; --surface: #FFFDF8; --ink: #1F1A14; --text: #2E281F; --muted: #6E6457; --rule: #E2D9C8; --accent: #C2362B; --on-accent: #FFFFFF; --danger: #9E1F16; --radius: 4px; --font-ui: "Iowan Old Style", Georgia, serif; --font-num: Georgia, serif; }
+[data-theme="stamp"][data-mode="dark"] { --bg: #16130F; --surface: #201C16; --ink: #F4EDE1; --text: #DDD3C3; --muted: #9A8F7F; --rule: #342E25; --accent: #F0675A; --on-accent: #16130F; --danger: #FF8A7E; }
+[data-theme="pulse"] { --bg: #EEF1F0; --surface: #FAFCFB; --ink: #0D1312; --text: #1B2322; --muted: #5D6866; --rule: #D2D9D7; --accent: #E5484D; --on-accent: #FFFFFF; --danger: #B4232A; --radius: 3px; --font-ui: ui-sans-serif, system-ui, sans-serif; --font-num: ui-monospace, "SF Mono", Menlo, monospace; }
+[data-theme="pulse"][data-mode="dark"] { --bg: #080B0B; --surface: #111616; --ink: #EEF4F2; --text: #CFD9D6; --muted: #7F8D8A; --rule: #1F2928; --accent: #FF6B6F; --on-accent: #080B0B; --danger: #FF8F92; }
 @media (prefers-color-scheme: dark) {
-  [data-theme="brand"][data-mode="system"] {
-    --bg: #0E1215; --surface: #161b20; --ink: #f1f4f6; --text: #d6dce1; --muted: #8d99a3; --rule: #263038;
-    --accent: #6EA0FF; --on-accent: #0b0f12; --danger: #ff7a6b;
-  }
-  [data-theme="paper"][data-mode="system"] {
-    --bg: #1b1813; --surface: #24201a; --ink: #f3ecdf; --text: #e2d9c8; --muted: #a59b88; --rule: #3a342a;
-    --accent: #e08a62; --on-accent: #1b1813; --danger: #ff8a80;
-  }
-  [data-theme="mono"][data-mode="system"] {
-    --bg: #000000; --surface: #0a0a0a; --ink: #ffffff; --text: #eeeeee; --muted: #9a9a9a; --rule: #ffffff;
-    --accent: #ff6a1f; --on-accent: #000000; --danger: #ff5252;
-  }
+  [data-theme="harbor"][data-mode="system"] { --bg: #0A1424; --surface: #112036; --ink: #EEF3FA; --text: #CFD9E8; --muted: #8495AD; --rule: #1F3048; --accent: #E3AE45; --on-accent: #0A1424; --danger: #FF7B6E; }
+  [data-theme="stamp"][data-mode="system"] { --bg: #16130F; --surface: #201C16; --ink: #F4EDE1; --text: #DDD3C3; --muted: #9A8F7F; --rule: #342E25; --accent: #F0675A; --on-accent: #16130F; --danger: #FF8A7E; }
+  [data-theme="pulse"][data-mode="system"] { --bg: #080B0B; --surface: #111616; --ink: #EEF4F2; --text: #CFD9D6; --muted: #7F8D8A; --rule: #1F2928; --accent: #FF6B6F; --on-accent: #080B0B; --danger: #FF8F92; }
 }

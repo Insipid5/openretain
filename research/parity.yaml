@@ -1,0 +1,146 @@
+incumbent:
+  name: Churnkey
+  compare_url: https://churnkey.co/pricing
+  checked: 4 Dec 2026
+features:
+- id: cancel-flows
+  label: Cancel flows with exit survey
+  them: true
+  on_their_table: true
+  mentions: 0
+  us: v1
+- id: offers
+  label: 'Save offers: discount, pause, plan switch, trial extension, contact'
+  them: true
+  on_their_table: true
+  us: v1
+- id: hosted-flows
+  label: Hosted cancel flow link (no code)
+  them: true
+  on_their_table: true
+  us: v1
+- id: embed-sdk
+  label: Embed script and React component
+  them: true
+  on_their_table: true
+  us: v1
+- id: dunning
+  label: Dunning email campaigns for failed payments
+  them: true
+  on_their_table: true
+  us: v1
+- id: update-card
+  label: Hosted update-card page from dunning emails
+  them: true
+  on_their_table: false
+  us: v1
+- id: retries
+  label: Payment retries (Stripe Smart Retries + instant retry after card update)
+  them: true
+  on_their_table: true
+  us: v1
+- id: metrics
+  label: Metrics (saved MRR
+  save rate: null
+  recovered revenue): null
+  them: true
+  on_their_table: true
+  us: v1
+- id: timelines
+  label: Customer timelines
+  them: true
+  on_their_table: true
+  us: v1
+- id: ab-tests
+  label: A/B testing of flows
+  them: partial
+  on_their_table: true
+  us: v1
+  pain: only on Core ($500/mo) and up
+- id: segments
+  label: Segmentation by plan
+  MRR: null
+  tenure: null
+  them: partial
+  on_their_table: true
+  us: v1
+  pain: only on Core ($500/mo) and up
+- id: webhooks-slack
+  label: API
+  webhooks and Slack alerts: null
+  them: partial
+  on_their_table: true
+  us: v1
+  pain: only on Core ($500/mo) and up
+- id: feedback-ai
+  label: Feedback insights (free-text answers auto-tagged into themes)
+  them: partial
+  on_their_table: true
+  us: v1
+- id: adaptive-offers
+  label: AI adaptive offers
+  them: partial
+  on_their_table: true
+  us: later
+  why_not: needs months of save data per account; v1 ships rule-based segments and A/B tests first
+- id: account-agent
+  label: AI account agent
+  them: partial
+  on_their_table: true
+  us: never
+  why_not: 'out of scope: OpenRetain does not talk to your customers through an AI agent'
+- id: translations
+  label: Flow translations
+  them: partial
+  on_their_table: true
+  us: v1
+  pain: AI translations only on Intelligence
+- id: compliance
+  label: Cancel always one click away (click-to-cancel compliance)
+  them: partial
+  on_their_table: true
+  us: v1
+- id: white-label
+  label: White label (your brand
+  no vendor logo): null
+  them: partial
+  on_their_table: true
+  us: v1
+- id: strategy-call
+  label: Recurring strategy call and shared Slack
+  them: partial
+  on_their_table: true
+  us: never
+  why_not: 'open-source project: GitHub issues and discussions; the hosted plan includes email support'
+- id: support
+  label: Human support
+  them: true
+  on_their_table: true
+  us: v1
+  pain: GitHub issues; email on hosted plan
+- id: providers
+  label: Billing providers beyond Stripe (Chargebee, Paddle, Braintree, Maxio)
+  them: true
+  on_their_table: false
+  mentions: 0
+  us: later
+  why_not: Stripe first; the provider interface is pluggable and Paddle is next
+- id: test-mode
+  label: Test mode with Stripe test keys
+  them: true
+  on_their_table: false
+  mentions: 1
+  us: v1
+  pain: missing sandbox support (Trustpilot, Nov 2025)
+- id: flat-price
+  label: Free self-host
+  no churn-volume pricing: null
+  them: false
+  on_their_table: false
+  us: v1
+  pain: $250-1,425/mo by churn volume
+- id: data-ownership
+  label: Customer data and cancel reasons in your own database
+  them: false
+  on_their_table: false
+  us: v1

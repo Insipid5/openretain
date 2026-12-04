@@ -1,0 +1,32 @@
+# Three distinct directions for OpenRetain (picked by Claude on the owner's behalf: owner asked not to be asked).
+directions:
+- id: stamp
+  name: Stamp
+  idea: 'A desk of kept subscriptions: warm paper, ink serif figures, a red rubber stamp that says SAVED.'
+  motion: print
+  radius: 4
+  font_ui: '"Iowan Old Style", Georgia, serif'
+  font_num: Georgia, serif
+  signature: '<span style="border:2px solid var(--accent);color:var(--accent);padding:2px 8px;transform:rotate(-6deg);display:inline-block;font-weight:700;letter-spacing:.12em">SAVED</span>'
+  light: {bg: '#F6F2EA', surface: '#FFFDF8', ink: '#1F1A14', text: '#2E281F', muted: '#6E6457', rule: '#E2D9C8', accent: '#C2362B', on_accent: '#FFFFFF', danger: '#9E1F16'}
+  dark: {bg: '#16130F', surface: '#201C16', ink: '#F4EDE1', text: '#DDD3C3', muted: '#9A8F7F', rule: '#342E25', accent: '#F0675A', on_accent: '#16130F', danger: '#FF8A7E'}
+- id: pulse
+  name: Pulse
+  idea: 'A patient monitor for your MRR: near-black glass, monospace vitals, a coral heartbeat line when a customer is kept.'
+  motion: sweep
+  radius: 3
+  font_ui: ui-sans-serif, system-ui, sans-serif
+  font_num: ui-monospace, "SF Mono", Menlo, monospace
+  signature: '<svg width="120" height="24" viewBox="0 0 120 24"><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="0,12 40,12 48,3 56,21 64,12 120,12"/></svg>'
+  light: {bg: '#EEF1F0', surface: '#FAFCFB', ink: '#0D1312', text: '#1B2322', muted: '#5D6866', rule: '#D2D9D7', accent: '#E5484D', on_accent: '#FFFFFF', danger: '#B4232A'}
+  dark: {bg: '#080B0B', surface: '#111616', ink: '#EEF4F2', text: '#CFD9D6', muted: '#7F8D8A', rule: '#1F2928', accent: '#FF6B6F', on_accent: '#080B0B', danger: '#FF8F92'}
+- id: harbor
+  name: Harbor
+  idea: 'Customers moored, not drifting: deep harbor navy, brass highlights, big rounded cards like buoys.'
+  motion: rise
+  radius: 16
+  font_ui: '"SF Pro Rounded", ui-rounded, system-ui, sans-serif'
+  font_num: ui-rounded, system-ui, sans-serif
+  signature: '<span style="display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:var(--on_accent);border-radius:999px;padding:4px 12px;font-weight:600">&#9875; Kept</span>'
+  light: {bg: '#F1F4F8', surface: '#FFFFFF', ink: '#0E1B2E', text: '#1D2B40', muted: '#5D6B80', rule: '#DCE3EC', accent: '#B07D1A', on_accent: '#FFFFFF', danger: '#C0392B'}
+  dark: {bg: '#0A1424', surface: '#112036', ink: '#EEF3FA', text: '#CFD9E8', muted: '#8495AD', rule: '#1F3048', accent: '#E3AE45', on_accent: '#0A1424', danger: '#FF7B6E'}

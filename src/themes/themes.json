@@ -1,10 +1,22 @@
 {
-  "_comment": "Written by oss-forge design.py (phase 4). The first theme is the default; picker=false hides the picker.",
-  "default": "brand",
+  "_comment": "Written by oss-forge design.py pick.",
+  "default": "harbor",
   "picker": true,
   "themes": [
-    { "id": "brand", "name": "OpenRetain", "description": "The house style: brand colours on a quiet neutral ground." },
-    { "id": "paper", "name": "Paper", "description": "Warm off-white paper, ink-black type, a serif for big numbers." },
-    { "id": "mono", "name": "Mono", "description": "High contrast, monospace figures, one signal colour." }
+    {
+      "id": "harbor",
+      "name": "Harbor",
+      "description": "Customers moored, not drifting: deep harbor navy, brass highlights, big rounded cards like buoys."
+    },
+    {
+      "id": "stamp",
+      "name": "Stamp",
+      "description": "A desk of kept subscriptions: warm paper, ink serif figures, a red rubber stamp that says SAVED."
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse",
+      "description": "A patient monitor for your MRR: near-black glass, monospace vitals, a coral heartbeat line when a customer is kept."
+    }
   ]
 }

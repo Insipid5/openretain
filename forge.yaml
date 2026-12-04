@@ -5,11 +5,14 @@ features_file: features.yaml
 name: OpenRetain
 slug: openretain
 tagline: The open-source alternative to Churnkey.
-headline: ""                 # benefit line, e.g. "Know your true profit, every day."
+headline: Keep the customers who click Cancel.
 about: The open-source alternative to Churnkey. Self-host free.
-category: ""                 # e.g. "Shopify profit dashboard" (HN titles lead with this)
-audience: ""
-pitch: ""                    # 2-3 sentences: what it is, who it replaces, self-host
+category: Stripe cancel flows and failed-payment recovery
+audience: SaaS founders billing with Stripe
+pitch: >-
+  OpenRetain is a free, open-source retention tool for SaaS on Stripe. It shows a cancel flow with an exit survey and
+  save offers (discount, pause, plan switch) when a customer clicks Cancel, and emails customers whose card failed with
+  a link to update it. Self-host it, keep your customer data, and stop paying by churn volume.
 license: AGPL-3.0-only
 version: 0.1.0
 repo: https://github.com/Insipid5/openretain
@@ -17,17 +20,20 @@ links: {site: "", demo: "", docs: "", discord: "", x: ""}
 
 competitor:
   name: Churnkey
-  url: ""
-  price: "about $250/month"         # the PAID entry price, with "about" if second-hand
-  price_note: ""             # e.g. "paid plans; a free plan exists"
-  contract: ""
-  checked: ""
-  complaints: []
+  url: https://churnkey.co
+  price: "$250/month"         # the PAID entry price, with "about" if second-hand
+  price_note: "Starter plan billed yearly ($300 monthly); no free plan"             # e.g. "paid plans; a free plan exists"
+  contract: price by churn volume, re-reviewed yearly
+  checked: 4 Dec 2026
+  complaints:
+    - a ~$3k/year floor that only pays off above ~$30k MRR
+    - A/B tests, segments, webhooks and Slack locked to the $500/month plan
+    - test-mode gaps (no sandbox until April 2026)
 
 brand:
   colors:
-    light: {bg: "#F6F7F7", ink: "#101418", accent: "#2F6FEB"}
-    dark: {bg: "#0E1215", accent: "#6EA0FF"}
+    light: {bg: "#F1F4F8", surface: "#FFFFFF", ink: "#0E1B2E", text: "#1D2B40", muted: "#5D6B80", rule: "#DCE3EC", accent: "#B07D1A", accent_soft: "#F5ECD9"}
+    dark: {bg: "#0A1424", surface: "#112036", ink: "#EEF3FA", text: "#CFD9E8", muted: "#8495AD", rule: "#1F3048", accent: "#E3AE45", accent_soft: "#2A2A1E"}
   fonts: {}                  # {display: {family, file: path/to.woff2}, text: {...}}
   logo: {}                   # {lockup_light, lockup_dark, favicon}
   tags: []
@@ -53,7 +59,7 @@ app:
 
 design:
   directions_file: design/directions.yaml       # phase 4: 3 directions -> boards + motion -> owner picks
-  picked: ""                                    # id of the picked direction (design.py pick writes it)
+  picked: "harbor"                                    # id of the picked direction (design.py pick writes it)
 
 parity:
   file: research/parity.yaml                    # phase 2: features from real reviews + incumbent's table
