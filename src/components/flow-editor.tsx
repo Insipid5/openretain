@@ -43,9 +43,9 @@ function uniqueId(base: string, taken: string[]) {
   return id;
 }
 
-function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+function Section({ id, title, description, children }: { id?: string; title: string; description?: ReactNode; children: ReactNode }) {
   return (
-    <fieldset className="panel grid min-w-0 gap-4 px-5 pt-4 pb-5">
+    <fieldset id={id} className="panel grid min-w-0 scroll-mt-24 gap-4 px-5 pt-4 pb-5">
       <legend className="sr-only">{title}</legend>
       <div>
         <h2 className="text-[16px] font-semibold text-fg">{title}</h2>
@@ -61,8 +61,18 @@ const item = "grid gap-3 rounded-[var(--radius-control)] border border-border bg
 
 type PreviewStep = "survey" | "offer" | "saved";
 
-/** What the customer sees, drawn with the cancel flow's own CSS and updated on every keystroke. */
-function LivePreview({ f }: { f: FlowInput }) {
+export interface PreviewLook {
+  /** The admin's theme: the preview uses its light tokens, as the real flow does. */
+  theme: string;
+  brandName: string;
+  accent: string | null;
+}
+
+/**
+ * What the customer sees, drawn with the cancel flow's own CSS and updated on every keystroke. Always light
+ * and in the workspace's brand name and colour, like the real flow, whatever the admin's mode is.
+ */
+function LivePreview({ f, look }: { f: FlowInput; look: PreviewLook }) {
   const [step, setStep] = useState<PreviewStep>("survey");
   const [reasonId, setReasonId] = useState<string | null>(null);
   const reason = f.reasons.find((r) => r.id === reasonId) ?? null;
@@ -97,14 +107,20 @@ function LivePreview({ f }: { f: FlowInput }) {
           ))}
         </div>
       </div>
-      <div className="rounded-[var(--radius-panel)] border border-dashed border-border-strong bg-[var(--bg)] p-3 sm:p-4" data-testid="flow-live-preview">
+      <div
+        className="rounded-[var(--radius-panel)] border border-dashed border-border-strong bg-[var(--bg)] p-3 sm:p-4"
+        data-testid="flow-live-preview"
+        data-theme={look.theme}
+        data-mode="light"
+        style={look.accent ? ({ "--accent": look.accent, "--flow-primary": look.accent, "--on-flow-primary": "#fff" } as React.CSSProperties) : undefined}
+      >
         <div className="flow-card text-left" aria-label="Preview of the cancel card">
           <div className="flow-head">
             <span className="flow-brand">
               <span className="flow-brand-dot" aria-hidden>
-                A
+                {look.brandName.trim().slice(0, 1).toUpperCase() || "·"}
               </span>
-              Your app
+              {look.brandName || "Your app"}
             </span>
             <span className="flow-x" aria-hidden>
               ×
@@ -119,9 +135,9 @@ function LivePreview({ f }: { f: FlowInput }) {
                   <button key={r.id} type="button" onClick={() => setReasonId(r.id)} className="flow-reason text-left" data-checked={reasonId === r.id}>
                     <span
                       aria-hidden
-                      className={cn("grid size-[18px] shrink-0 place-items-center rounded-full border-[1.5px] border-border-strong", reasonId === r.id && "border-[var(--accent)] bg-[var(--accent)]")}
+                      className={cn("grid size-[18px] shrink-0 place-items-center rounded-full border-[1.5px] border-[var(--control-edge)]", reasonId === r.id && "border-[var(--flow-primary)] bg-[var(--flow-primary)]")}
                     >
-                      {reasonId === r.id ? <span className="size-2 rounded-full bg-[var(--on-accent)]" /> : null}
+                      {reasonId === r.id ? <span className="size-2 rounded-full bg-[var(--on-flow-primary)]" /> : null}
                     </span>
                     {r.label || "Answer"}
                   </button>
@@ -158,73 +174,107 @@ function LivePreview({ f }: { f: FlowInput }) {
             <div className="flow-done">
               <span className="flow-kept">Kept</span>
               <h3 className="mt-4 text-[22px] leading-tight text-ink display">{f.texts.savedMessage || "Message after a save"}</h3>
+              <div className="flow-actions flow-actions-center">
+                <span className="flow-btn flow-btn-primary">Done</span>
+              </div>
             </div>
           ) : null}
         </div>
       </div>
-      <p className="text-[12px] text-muted">Click an answer in the preview to see the offer it leads to. The real flow uses your brand colour from Install.</p>
+      <p className="text-[12px] text-muted">Click an answer in the preview to see the offer it leads to. Brand name and colour come from Install.</p>
     </div>
   );
 }
 
-export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; initial: FlowInput; readOnly: boolean }) {
+const SECTIONS = [
+  { id: "basics", label: "Basics" },
+  { id: "who", label: "Who sees it" },
+  { id: "texts", label: "Texts" },
+  { id: "answers", label: "Answers" },
+  { id: "offers", label: "Offers" },
+];
+
+type Translations = Record<string, Record<string, string>>;
+
+/** The flow as a customer in `locale` reads it: translated texts, English where a key is missing. */
+function localized(f: FlowInput, tr: Translations, locale: string): FlowInput {
+  const t = tr[locale];
+  if (locale === "en" || !t) return f;
+  const pick = (key: string, en: string) => t[key] || en;
+  return {
+    ...f,
+    texts: Object.fromEntries(TEXT_FIELDS.map((x) => [x.key, pick(x.key, f.texts[x.key])])) as FlowInput["texts"],
+    reasons: f.reasons.map((r) => ({ ...r, label: pick(`reason.${r.id}`, r.label) })),
+    offers: f.offers.map((o) => ({ ...o, title: pick(`offer.${o.id}.title`, o.title), body: pick(`offer.${o.id}.body`, o.body) })),
+  };
+}
+
+export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number; initial: FlowInput; readOnly: boolean; look: PreviewLook }) {
   const [f, setF] = useState<FlowInput>(initial);
-  const [trJson, setTrJson] = useState(JSON.stringify(initial.translations, null, 2));
+  const [tr, setTrState] = useState<Translations>(initial.translations);
+  const [locale, setLocale] = useState("en");
+  const [trJson, setTrJson] = useState<string | null>(null);
   const [trError, setTrError] = useState<string | null>(null);
   const [state, action, pending] = useActionState<ActionState, FormData>(saveFlowAction, {});
   const set = <K extends keyof FlowInput>(k: K, v: FlowInput[K]) => setF((x) => ({ ...x, [k]: v }));
   const seg = (patch: Partial<Segment>) => set("segment", { ...f.segment, ...patch });
   const setReason = (i: number, patch: Partial<Reason>) => set("reasons", f.reasons.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const setOffer = (i: number, patch: Partial<Offer>) => set("offers", f.offers.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  const en = locale === "en";
+  const locales = ["en", ...Object.keys(tr)];
+  /** A translatable text: English edits the flow itself, another language edits its translation (English as the placeholder). */
+  const text = (key: string, enValue: string, setEn: (v: string) => void) =>
+    en
+      ? { value: enValue, onChange: (e: { target: { value: string } }) => setEn(e.target.value) }
+      : {
+          value: tr[locale]?.[key] ?? "",
+          placeholder: enValue,
+          onChange: (e: { target: { value: string } }) => setTrState((x) => ({ ...x, [locale]: { ...x[locale], [key]: e.target.value } })),
+        };
 
   const [newLocale, setNewLocale] = useState("");
   const addLocale = () => {
-    const locale = newLocale.trim();
-    if (!/^[a-z]{2}(-[A-Z]{2})?$/.test(locale)) return setTrError("Use a locale code like de, fr or pt-BR.");
+    const code = newLocale.trim();
+    if (!/^[a-z]{2}(-[A-Z]{2})?$/.test(code)) return setTrError("Use a locale code like de, fr or pt-BR.");
+    if (code === "en" || tr[code]) return setTrError(`${code} is already there.`);
     setTrError(null);
     setNewLocale("");
-    const keys = [
-      ...TEXT_FIELDS.map((t) => [t.key, f.texts[t.key]] as const),
-      ...f.reasons.map((r) => [`reason.${r.id}`, r.label] as const),
-      ...f.offers.flatMap((o) => [[`offer.${o.id}.title`, o.title] as const, [`offer.${o.id}.body`, o.body] as const]),
-    ];
-    const next = { ...parsed(), [locale]: Object.fromEntries(keys) };
-    setTrJson(JSON.stringify(next, null, 2));
+    setTrState((x) => ({ ...x, [code]: {} }));
+    setLocale(code);
   };
-  const parsed = (): Record<string, Record<string, string>> => {
-    try {
-      return JSON.parse(trJson || "{}");
-    } catch {
-      return {};
-    }
+  const removeLocale = (code: string) => {
+    setTrState((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== code)));
+    setLocale("en");
   };
 
-  const payload = (() => {
-    try {
-      return JSON.stringify({ ...f, translations: JSON.parse(trJson || "{}") });
-    } catch {
-      return "";
-    }
-  })();
+  const payload = JSON.stringify({ ...f, translations: tr });
+  const preview = localized(f, tr, locale);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
       <form
-        className="grid min-w-0 content-start gap-5"
+        className="grid min-w-0 content-start gap-5 pb-4"
         action={action}
         data-form="flow"
         onSubmit={(e) => {
-          if (!payload) {
+          if (trJson !== null) {
             e.preventDefault();
-            setTrError("Translations are not valid JSON.");
-          } else setTrError(null);
+            setTrError("Apply or close the JSON first.");
+          }
         }}
       >
         <input type="hidden" name="flowId" value={flowId} />
         <input type="hidden" name="payload" value={payload} />
+        <nav aria-label="Flow sections" className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-1 rounded-b-[var(--radius-control)] border-b border-border bg-[var(--bg)]/95 px-1 py-2 backdrop-blur">
+          {SECTIONS.map((x) => (
+            <a key={x.id} href={`#${x.id}`} className="rounded-full px-3 py-1 text-[13px] font-medium text-fg-2 hover:bg-surface hover:text-fg">
+              {x.label}
+            </a>
+          ))}
+        </nav>
         <fieldset disabled={readOnly} className="grid min-w-0 gap-5">
           <legend className="sr-only">Flow</legend>
-          <Section title="Basics">
+          <Section id="basics" title="Basics">
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="field">
                 Name
@@ -244,7 +294,7 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
             </div>
           </Section>
 
-          <Section title="Who sees it" description="Leave everything empty for everyone. Plans match the Stripe price id (price_...) or the product name.">
+          <Section id="who" title="Who sees it" description="Leave everything empty for everyone. Plans match the Stripe price id (price_...) or the product name.">
             <div className={cols}>
               <label className="field sm:col-span-2">
                 Plans (comma separated)
@@ -297,28 +347,72 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
             </div>
           </Section>
 
-          <Section title="Texts" description="Everything the customer reads. The preview updates as you type.">
+          <div className="grid gap-2.5 rounded-[var(--radius-panel)] border border-border bg-surface-2/60 px-4 py-3" data-testid="flow-languages">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-[13px] font-semibold text-fg">Language</span>
+              <div role="tablist" aria-label="Language of the texts below" className="flex flex-wrap gap-0.5 rounded-[var(--radius-control)] border border-border bg-surface p-0.5">
+                {locales.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    role="tab"
+                    aria-selected={locale === l}
+                    onClick={() => setLocale(l)}
+                    className={cn("h-7 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[12.5px] font-semibold uppercase text-fg-2 hover:bg-surface-2", locale === l && "bg-primary text-on-primary hover:bg-primary")}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+              {readOnly ? null : (
+                <span className="flex items-center gap-1.5">
+                  <input value={newLocale} onChange={(e) => setNewLocale(e.target.value)} placeholder="fr" aria-label="New language code" className="!min-h-8 !w-16 !py-1" />
+                  <Button type="button" variant="quiet" size="sm" onClick={addLocale}>
+                    <Plus aria-hidden /> Add
+                  </Button>
+                </span>
+              )}
+              {!en && !readOnly ? (
+                <Button type="button" variant="ghost" size="sm" className="ml-auto px-2" onClick={() => removeLocale(locale)}>
+                  <Trash2 aria-hidden /> Remove {locale.toUpperCase()}
+                </Button>
+              ) : null}
+            </div>
+            <p className="text-[12.5px] text-muted">
+              {en
+                ? "The flow opens in the customer's browser language when a translation exists (or pass data-locale). Pick a language to edit its texts below."
+                : `Editing the ${locale.toUpperCase()} texts below; empty fields fall back to English. Offers, amounts and rules are shared by all languages.`}
+            </p>
+            {trError ? (
+              <p className="text-[13px] text-bad" role="alert">
+                {trError}
+              </p>
+            ) : null}
+          </div>
+
+          <Section id="texts" title={en ? "Texts" : `Texts (${locale.toUpperCase()})`} description="Everything the customer reads. The preview updates as you type.">
             <div className={cols}>
               {TEXT_FIELDS.map((t) => (
                 <label key={t.key} className="field">
                   {t.label}
-                  <input value={f.texts[t.key]} onChange={(e) => set("texts", { ...f.texts, [t.key]: e.target.value })} maxLength={300} />
+                  <input {...text(t.key, f.texts[t.key], (v) => set("texts", { ...f.texts, [t.key]: v }))} maxLength={300} />
                 </label>
               ))}
             </div>
           </Section>
 
-          <Section title="Survey answers" description="Each answer leads to an offer (or straight to the cancel confirmation). Ask for free text where you want to learn more.">
+          <Section id="answers" title={en ? "Survey answers" : `Survey answers (${locale.toUpperCase()})`} description="Each answer leads to an offer (or straight to the cancel confirmation). Ask for free text where you want to learn more.">
             {f.reasons.map((r, i) => (
               <div className={item} key={i} data-testid="reason">
                 <div className={cols}>
                   <label className="field">
                     Answer
-                    <input value={r.label} onChange={(e) => setReason(i, { label: e.target.value })} maxLength={120} />
+                    <input {...text(`reason.${r.id}`, r.label, (v) => setReason(i, { label: v }))} maxLength={120} />
                   </label>
                   <label className="field">
                     Then show
                     <select
+                      disabled={!en}
                       value={r.offerId ?? ""}
                       onChange={(e) =>
                         setReason(i, {
@@ -367,12 +461,15 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
                     <input type="checkbox" checked={Boolean(r.followUp)} onChange={(e) => setReason(i, { followUp: e.target.checked })} />
                     Ask for free text
                   </label>
-                  <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => set("reasons", f.reasons.filter((_, j) => j !== i))}>
+                  {readOnly || !en ? null : (
+                    <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => set("reasons", f.reasons.filter((_, j) => j !== i))}>
                     <Trash2 aria-hidden /> Remove
                   </Button>
+                  )}
                 </div>
               </div>
             ))}
+            {readOnly || !en ? null : (
             <Button
               type="button"
               variant="quiet"
@@ -392,15 +489,16 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
             >
               <Plus aria-hidden /> Add answer
             </Button>
+            )}
           </Section>
 
-          <Section title="Offers">
+          <Section id="offers" title={en ? "Offers" : `Offers (${locale.toUpperCase()})`}>
             {f.offers.map((o, i) => (
               <div className={item} key={i} data-testid="offer">
                 <div className={cols}>
                   <label className="field">
                     Kind
-                    <select value={o.kind} onChange={(e) => setOffer(i, { kind: e.target.value as OfferKind })}>
+                    <select value={o.kind} disabled={!en} onChange={(e) => setOffer(i, { kind: e.target.value as OfferKind })}>
                       {KINDS.map((k) => (
                         <option key={k.kind} value={k.kind}>
                           {k.label}
@@ -410,7 +508,7 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
                   </label>
                   <label className="field">
                     Title
-                    <input value={o.title} onChange={(e) => setOffer(i, { title: e.target.value })} maxLength={120} />
+                    <input {...text(`offer.${o.id}.title`, o.title, (v) => setOffer(i, { title: v }))} maxLength={120} />
                   </label>
                   {o.kind === "discount" ? (
                     <>
@@ -457,17 +555,20 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
                 </div>
                 <label className="field">
                   Text
-                  <textarea rows={2} value={o.body} onChange={(e) => setOffer(i, { body: e.target.value })} maxLength={400} />
+                  <textarea rows={2} {...text(`offer.${o.id}.body`, o.body, (v) => setOffer(i, { body: v }))} maxLength={400} />
                 </label>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[12px] text-muted num">id: {o.id}</span>
-                  <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => set("offers", f.offers.filter((_, j) => j !== i))}>
+                  {readOnly || !en ? null : (
+                    <Button type="button" variant="ghost" size="sm" className="px-2" onClick={() => set("offers", f.offers.filter((_, j) => j !== i))}>
                     <Trash2 aria-hidden /> Remove
                   </Button>
+                  )}
                 </div>
               </div>
             ))}
             <div className="flex flex-wrap items-end justify-between gap-3">
+              {readOnly || !en ? <span /> : (
               <Button
                 type="button"
                 variant="quiet"
@@ -490,9 +591,10 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
               >
                 <Plus aria-hidden /> Add offer
               </Button>
+              )}
               <label className="field min-w-[200px]">
                 Default offer
-                <select value={f.defaultOfferId ?? ""} onChange={(e) => set("defaultOfferId", e.target.value || null)}>
+                <select value={f.defaultOfferId ?? ""} disabled={!en} onChange={(e) => set("defaultOfferId", e.target.value || null)}>
                   <option value="">None</option>
                   {f.offers.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -504,38 +606,51 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
             </div>
           </Section>
 
-          <Section
-            title="Translations"
-            description={
-              <>
-                The flow opens in the customer&apos;s browser language when a translation exists (or pass <code>data-locale</code>). Missing keys fall back to the texts above.
-              </>
-            }
-          >
-            <textarea rows={8} value={trJson} onChange={(e) => setTrJson(e.target.value)} spellCheck={false} className="font-mono text-[12.5px]" aria-label="Translations JSON" />
-            <div className="flex flex-wrap items-center gap-2">
-              <input value={newLocale} onChange={(e) => setNewLocale(e.target.value)} placeholder="de" aria-label="New language code" className="w-24" />
-              <Button type="button" variant="quiet" onClick={addLocale}>
-                Add a language
-              </Button>
-              {trError ? (
-                <span className="text-[13px] text-bad" role="alert">
-                  {trError}
-                </span>
-              ) : null}
-            </div>
-          </Section>
+          <details className="panel px-5 py-3.5" onToggle={(e) => setTrJson(e.currentTarget.open ? JSON.stringify(tr, null, 2) : null)}>
+            <summary className="cursor-pointer text-[13.5px] font-medium text-fg">Edit translations as JSON</summary>
+            {trJson !== null ? (
+              <div className="mt-3 grid gap-2.5">
+                <textarea rows={10} value={trJson} onChange={(e) => setTrJson(e.target.value)} spellCheck={false} className="font-mono text-[12.5px]" aria-label="Translations JSON" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="quiet"
+                    size="sm"
+                    onClick={() => {
+                      try {
+                        const next = JSON.parse(trJson || "{}") as Translations;
+                        if (typeof next !== "object" || Array.isArray(next)) throw new Error();
+                        setTrState(next);
+                        setTrError(null);
+                        if (locale !== "en" && !next[locale]) setLocale("en");
+                      } catch {
+                        setTrError("Translations are not valid JSON.");
+                      }
+                    }}
+                  >
+                    Apply JSON
+                  </Button>
+                  <span className="text-[12px] text-muted">
+                    Keys: <code>title</code>, <code>reason.&lt;id&gt;</code>, <code>offer.&lt;id&gt;.title</code>, <code>offer.&lt;id&gt;.body</code>.
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </details>
         </fieldset>
 
-        <div className="sticky bottom-0 z-20 -mx-1 flex flex-wrap items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-surface/95 px-4 py-3 shadow-[var(--shadow-pop)] backdrop-blur">
-          <Button type="submit" disabled={pending || readOnly}>
-            {readOnly ? "Read-only" : pending ? "Saving…" : "Save flow"}
-          </Button>
-          <FormMessage state={state} />
-        </div>
+        {readOnly ? null : (
+          <div className="sticky bottom-3 z-20 -mx-1 mt-2 flex flex-wrap items-center gap-3 rounded-[var(--radius-panel)] border border-border-strong bg-surface px-4 py-3 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.25),var(--shadow-pop)]">
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save flow"}
+            </Button>
+            <span className="text-[12.5px] text-muted">Changes apply to the next customer who opens this flow.</span>
+            <FormMessage state={state} />
+          </div>
+        )}
       </form>
       <aside className="min-w-0 xl:sticky xl:top-6 xl:self-start" aria-label="Live preview">
-        <LivePreview f={f} />
+        <LivePreview f={preview} look={look} />
       </aside>
     </div>
   );

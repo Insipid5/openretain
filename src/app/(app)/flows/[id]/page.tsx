@@ -7,7 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
 import { Panel, PanelHeader } from "@/components/ui/panel";
-import { adaptiveStats, getFlow, type ArmView } from "@/lib/data";
+import { adaptiveStats, getFlow, workspaceSettings, type ArmView } from "@/lib/data";
+import { currentTheme } from "@/themes/server";
 import { integer } from "@/lib/format";
 import { pct } from "@/lib/retention/metrics";
 import { cn } from "@/lib/utils";
@@ -21,11 +22,11 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
   const id = Number((await params).id);
   const flow = Number.isInteger(id) ? await getFlow(id) : null;
   if (!flow) notFound();
-  const adaptive = await adaptiveStats(flow.id);
+  const [adaptive, settings, { theme }] = await Promise.all([adaptiveStats(flow.id), workspaceSettings(), currentTheme()]);
   const locales = ["en", ...Object.keys(flow.translations)];
   return (
     <>
-      <PageHeader
+      <PageHeader editable
         back={{ href: "/flows", label: "Cancel flows" }}
         title={flow.name}
         description={
@@ -68,7 +69,11 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
                 <Shuffle className="size-4 text-muted" aria-hidden /> Adaptive offers
               </span>
             }
-            description="For these answers the server picks one candidate per customer by Thompson sampling: a Beta(1 + accepted, 1 + declined) draw per offer from this flow's past sessions, highest draw shown. Better offers get shown more; the others keep a small share so the numbers stay honest."
+            description={
+              <span title="Thompson sampling: one Beta(1 + accepted, 1 + declined) draw per offer from this flow's past sessions; the highest draw is shown.">
+                For these answers each customer sees one of several offers. The offer that gets taken more is shown more; the others keep a small share so the numbers stay honest.
+              </span>
+            }
           />
           <div className={cn("grid gap-px border-t border-border bg-border", adaptive.length > 1 && "lg:grid-cols-2")}>
             {adaptive.map((r) => (
@@ -80,6 +85,7 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
       <FlowEditor
         flowId={flow.id}
         readOnly={!v.canEdit}
+        look={{ theme, brandName: settings.brandName, accent: settings.accent }}
         initial={{
           name: flow.name,
           status: flow.status,

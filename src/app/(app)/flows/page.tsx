@@ -16,6 +16,25 @@ import { cn } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Cancel flows" };
 
+type Stat = { saved: number; canceled: number; saveRate: number | null } | null | undefined;
+
+/** "Discount first is ahead by 6.2 points; about 340 more decisions needed" (z stays in the tooltip). */
+function standing(names: [string, string], a: Stat, b: Stat): string | null {
+  if (!a || !b) return null;
+  const na = a.saved + a.canceled;
+  const nb = b.saved + b.canceled;
+  if (!na || !nb) return null;
+  const pa = a.saved / na;
+  const pb = b.saved / nb;
+  const diff = Math.abs(pa - pb);
+  if (diff < 0.001) return "Both flows save the same share so far.";
+  const p = (a.saved + b.saved) / (na + nb);
+  const perFlow = 2 * p * (1 - p) * (1.96 / diff) ** 2;
+  const more = Math.max(0, Math.ceil((2 * perFlow - (na + nb)) / 10) * 10);
+  const leader = pa > pb ? names[0] : names[1];
+  return `${leader} is ahead by ${(diff * 100).toFixed(1)} points${more ? `; about ${integer(more)} more decisions needed to be sure` : ""}.`;
+}
+
 export default async function FlowsPage() {
   const v = await requireViewer();
   const { flows, groups } = await listFlowsWithStats();
@@ -55,21 +74,21 @@ export default async function FlowsPage() {
                       <p className="text-[13px] text-muted">Same segment, traffic split by weight.</p>
                     </div>
                   </div>
-                  {verdict === null ? (
-                    <Badge tone="neutral">Too early to call</Badge>
-                  ) : verdict.winner ? (
+                  {verdict?.winner ? (
                     <Badge tone="good">
                       <Trophy className="size-3" aria-hidden /> {byId.get(verdict.winner)!.name} wins
                     </Badge>
                   ) : (
-                    <Badge tone="warn">No clear winner yet</Badge>
+                    <Badge tone="neutral" dot>
+                      Running
+                    </Badge>
                   )}
                 </div>
                 <div className={cn("mt-4 grid gap-px border-t border-border bg-border", members.length > 1 && "sm:grid-cols-2")}>
                   {members.map((f) => {
                     const lead = (f.stats?.saveRate ?? 0) === best && best > 0;
                     return (
-                      <div key={f.id} className="bg-surface px-5 py-4">
+                      <div key={f.id} className={cn("bg-surface px-5 py-4", !lead && "[&>*]:opacity-70")}>
                         <div className="flex items-center justify-between gap-2">
                           <Link href={`/flows/${f.id}`} className="truncate font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
                             {f.name}
@@ -90,12 +109,12 @@ export default async function FlowsPage() {
                     );
                   })}
                 </div>
-                <p className="border-t border-border bg-surface-2/60 px-5 py-3 text-[13px] text-fg-2">
+                <p className="border-t border-border bg-surface-2/60 px-5 py-3 text-[13px] text-fg-2" title={verdict ? `z = ${verdict.z.toFixed(2)} (1.96 is about 95% confidence)` : undefined}>
                   {verdict === null
                     ? "Each flow needs 20 decisions before the test can be called."
                     : verdict.winner
-                      ? `${byId.get(verdict.winner)!.name} wins with about 95% confidence (z = ${verdict.z.toFixed(2)}).`
-                      : `No clear winner yet (z = ${verdict.z.toFixed(2)}; 1.96 is about 95% confidence).`}
+                      ? `${byId.get(verdict.winner)!.name} saves more customers, with about 95% confidence.`
+                      : (standing([a!.name, b!.name], a?.stats, b?.stats) ?? "Not enough decisions yet.")}
                 </p>
               </Panel>
             );
@@ -107,11 +126,11 @@ export default async function FlowsPage() {
         <PanelHeader title="All flows" description="Open a flow to edit its survey, offers and texts, with a live preview of what customers see." />
         <DataTable
           caption="Cancel flows"
-          empty="No flows yet. Without an active flow, customers see a plain cancel confirmation."
+          empty={{ title: "No flows yet", children: "Without an active flow, customers see a plain cancel confirmation." }}
           columns={[
             { key: "name", label: "Flow" },
             { key: "status", label: "Status" },
-            { key: "who", label: "Who sees it", hideOnMobile: true },
+            { key: "who", label: "Who sees it", hideOnMobile: true, wrap: true },
             { key: "weight", label: "Weight", numeric: true, hideOnMobile: true },
             { key: "visits", label: "Visits (90d)", numeric: true, hideOnMobile: true },
             { key: "rate", label: "Save rate", numeric: true },
