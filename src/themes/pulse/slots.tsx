@@ -60,7 +60,7 @@ function PulseOverviewHero(p: OverviewHeroProps) {
             </p>
             <Delta value={p.saveRateDelta} kind="pts" vs={p.previousLabel} className="text-[var(--paper-muted)] [&_.text-good]:text-[var(--paper-good)] [&_.text-bad]:text-[var(--paper-bad)]" />
           </div>
-          <p className="mt-2 text-[64px] leading-none tracking-[-0.04em] num sm:text-[84px]">{pct(p.saveRate)}</p>
+          <p className="mt-2 text-[64px] leading-none tracking-[-0.04em] num sm:text-[84px]"><Tight text={pct(p.saveRate)} /></p>
           <p className="mt-1 text-[13px] mo-muted">
             {integer(p.saved)} kept of {integer(p.saved + p.canceled)} decisions
           </p>
@@ -99,7 +99,7 @@ function PulseKpiGrid({ items, className, columns = 4 }: { items: KpiItem[]; cla
             {k.hint ? <Info>{k.hint}</Info> : null}
           </div>
           <div className="mt-1.5 truncate text-[26px] leading-[1.1] tracking-[-0.03em] text-ink num sm:text-[29px]" data-testid={k.testId}>
-            {k.value}
+            {typeof k.value === "string" ? <Tight text={k.value} /> : k.value}
           </div>
           <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-2 text-[12px] leading-snug text-muted">
             {k.delta !== undefined && k.delta !== null ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
@@ -127,6 +127,11 @@ function PulseLoginFrame({ title, children }: { title: string; children: ReactNo
       </div>
     </div>
   );
+}
+
+/** Monospace gives "." and "," a full cell: pull them in so 32.6% does not read as "32 . 6%". */
+function Tight({ text }: { text: string }) {
+  return text.split(/([.,])/).map((part, i) => (part === "." || part === "," ? <span key={i} className="-mx-[0.2em]">{part}</span> : part));
 }
 
 function PulseFlowAccent() {
