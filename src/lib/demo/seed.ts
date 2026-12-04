@@ -250,6 +250,7 @@ async function wipe(db: Db, workspaceId: number) {
 }
 
 function keptAfter(offer: Offer | undefined, mrr: number): number {
+  if (offer?.kind === "contact") return 0;
   return offer?.kind === "discount" && offer.percentOff ? Math.round(mrr * (1 - offer.percentOff / 100)) : mrr;
 }
 

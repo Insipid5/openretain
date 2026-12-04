@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
-import { and, asc, eq, gte, isNull, like, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, like, lte, ne, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer } from "@/db/schema";
 import { appSecret, env } from "@/lib/env";
@@ -198,13 +198,22 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
 export const ONCE_A_YEAR_KINDS = ["discount", "pause", "extend_trial"];
 const OFFER_COOLDOWN_MS = 365 * DAY;
 
-async function tookOfferRecently(customerId: number | null, kind: string): Promise<boolean> {
+/** True when another session of this customer took (or is right now taking) an offer of this kind within a year. */
+async function tookOfferRecently(customerId: number | null, kind: string, exceptSessionId?: string): Promise<boolean> {
   if (!customerId || !ONCE_A_YEAR_KINDS.includes(kind)) return false;
   const db = await getDb();
   const [hit] = await db
     .select({ id: cancelSessions.id })
     .from(cancelSessions)
-    .where(and(eq(cancelSessions.customerId, customerId), eq(cancelSessions.outcome, "saved"), eq(cancelSessions.offerKind, kind), gte(cancelSessions.startedAt, new Date(Date.now() - OFFER_COOLDOWN_MS))))
+    .where(
+      and(
+        eq(cancelSessions.customerId, customerId),
+        eq(cancelSessions.offerKind, kind),
+        gte(cancelSessions.startedAt, new Date(Date.now() - OFFER_COOLDOWN_MS)),
+        or(eq(cancelSessions.outcome, "saved"), and(isNull(cancelSessions.outcome), isNotNull(cancelSessions.completedAt))),
+        exceptSessionId ? ne(cancelSessions.id, exceptSessionId) : undefined,
+      ),
+    )
     .limit(1);
   return Boolean(hit);
 }
@@ -222,7 +231,13 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
   const offer = content.offers.find((o) => o.id === session.offerId);
   if (!offer) throw new FlowError("There is no offer to accept on this step.");
   await claim(sessionId);
-  let kept = session.mrrCents;
+  // Checked again after the claim: several cancel pages opened at once must not each grant the same offer.
+  if (!isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind, sessionId))) {
+    await unclaim(sessionId);
+    throw new FlowError("This offer was already used. You can still keep your plan or cancel.", 409);
+  }
+  // MRR saved: what stays billed after the offer. Pauses and trials resume at full price; a "talk to us" click changes nothing in Stripe, so it adds no MRR.
+  let kept = offer.kind === "contact" ? 0 : session.mrrCents;
   if (!isPreview(sessionId)) try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);

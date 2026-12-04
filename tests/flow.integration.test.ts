@@ -61,6 +61,15 @@ describe("cancel flow", () => {
     expect(await svc.answer(again, "price", "")).toBeNull();
   });
 
+  it("grants a once-a-year offer once even when several cancel pages are open at the same time", async () => {
+    const ids = await Promise.all([1, 2, 3].map(() => svc.startSession({ publicId: "ws_demo_acme", customer: "cus_para12345", hash: sign("cus_para12345"), locale: "en" }, () => 0.1)));
+    for (const id of ids) expect((await svc.answer(id, "price", ""))?.kind).toBe("discount");
+    const results = await Promise.allSettled(ids.map((id) => svc.acceptOffer(id)));
+    expect(results.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(1);
+    const after = await Promise.all(ids.map(async (id) => (await svc.loadSession(id))!.session.outcome));
+    expect(after.filter((o) => o === "saved").length).toBeLessThanOrEqual(1);
+  });
+
   it("records only one decision when accept and cancel race", async () => {
     const id = await start("cus_race12345");
     await svc.answer(id, "price", "");

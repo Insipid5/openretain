@@ -21,6 +21,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <h1>Overview</h1>
           <p className="muted" style={{ margin: 0 }}>
             Cancel flows and failed payments, last {range === 365 ? "12 months" : `${range} days`}, in {cur}.
+            <br />
+            MRR saved is what stays billed after the offer: discounts at the discounted price, pauses and trials at the price they resume at, &ldquo;talk to us&rdquo; clicks at zero.
           </p>
         </div>
         <RangeTabs path="/" range={range} />
@@ -32,7 +34,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       ) : null}
       <div className="grid">
         <div className="panel kpi hero">
-          <div className="muted" title="Monthly revenue still billed right after the accepted offer: a discount counts at its discounted price.">MRR saved</div>
+          <div className="muted">MRR saved</div>
           <div className="v" data-testid="saved-mrr">
             {money(t.savedMrrCents, cur)}
           </div>

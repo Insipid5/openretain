@@ -80,12 +80,12 @@
     ],
     "gif": {
       "gif": "docs/images/demo.gif",
-      "gif_mb": 2.26,
+      "gif_mb": 2.41,
       "mp4": "docs/images/demo.mp4",
-      "mp4_mb": 0.35,
-      "seconds": 13.2,
+      "mp4_mb": 0.41,
+      "seconds": 13.0,
       "attempts": [
-        "12fps/960px/256c=2.26MB"
+        "12fps/960px/256c=2.41MB"
       ],
       "ok": true
     },
@@ -245,8 +245,8 @@
       },
       {
         "file": "mobile-dark.png",
-        "before_kb": 136,
-        "after_kb": 53,
+        "before_kb": 161,
+        "after_kb": 62,
         "action": "palette",
         "size": [
           780,
@@ -256,8 +256,8 @@
       },
       {
         "file": "mobile-light.png",
-        "before_kb": 136,
-        "after_kb": 53,
+        "before_kb": 160,
+        "after_kb": 63,
         "action": "palette",
         "size": [
           780,
@@ -267,8 +267,8 @@
       },
       {
         "file": "overview-dark.png",
-        "before_kb": 265,
-        "after_kb": 105,
+        "before_kb": 252,
+        "after_kb": 103,
         "action": "palette",
         "size": [
           2880,
@@ -278,8 +278,8 @@
       },
       {
         "file": "overview-light.png",
-        "before_kb": 265,
-        "after_kb": 106,
+        "before_kb": 252,
+        "after_kb": 104,
         "action": "palette",
         "size": [
           2880,
@@ -349,13 +349,13 @@
     [
       "demo.gif",
       "960x600",
-      2205,
+      2356,
       "ok"
     ],
     [
       "demo.mp4",
       "-",
-      342,
+      402,
       "ok"
     ],
     [
@@ -409,25 +409,25 @@
     [
       "mobile-dark.png",
       "780x2000",
-      53,
+      62,
       "ok"
     ],
     [
       "mobile-light.png",
       "780x2000",
-      53,
+      63,
       "ok"
     ],
     [
       "overview-dark.png",
       "2880x1800",
-      105,
+      103,
       "ok"
     ],
     [
       "overview-light.png",
       "2880x1800",
-      106,
+      104,
       "ok"
     ],
     [
@@ -509,6 +509,6 @@
       "ok"
     ]
   ],
-  "seconds": 78,
+  "seconds": 77,
   "ok": true
 }

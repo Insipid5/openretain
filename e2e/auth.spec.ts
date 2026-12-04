@@ -43,10 +43,14 @@ for (const p of PAGES) {
   });
 
   test(`unauthenticated RSC request for ${p.path} returns no data`, async ({ request }) => {
-    const res = await request.get(`${p.path}?_rsc=e2e`, { headers: rscHeaders(p.segments), maxRedirects: 0 });
+    // Next 16 first answers 307 to ?_rsc=<hash>: follow it, or the page is never rendered and the test passes vacuously.
+    // The router state says the client is on ANOTHER page, so the server must render this one (same page = empty answer).
+    const from = p.path === "/account" ? ["team"] : ["account"];
+    const res = await request.get(`${p.path}?_rsc=e2e`, { headers: rscHeaders(from) });
     // A 500 (a router state header the framework no longer accepts) would pass vacuously: OpenMargin's did.
     expect(res.status(), p.path).toBeLessThan(500);
     const body = await res.text();
+    expect(body, `${p.path} did not answer with the login redirect`).toContain("/login");
     for (const s of SECRETS) expect(body, `${p.path} leaked "${s}"`).not.toContain(s);
   });
 }

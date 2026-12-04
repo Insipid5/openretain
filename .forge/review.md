@@ -1,3 +1,56 @@
+# OpenRetain launch review, round 2 re-check (2026-12-04)
+
+Re-test of round-1 items 1 to 11 only, at commit `e4ad828`. Round 1 is kept unchanged below.
+
+## Verdict: NOT YET
+Seven of the eleven items are fixed and verified by running them (embed loads cross-origin in Chrome, redirects are relative, decisions are atomic, recovery emails check Stripe first). Three blockers remain: the once-a-year offer limit is bypassed by opening several cancel sessions before accepting any (verified: 3 of 3 accepted, and the discounts now stack), the RSC leak test asserts nothing because every request it sends gets a 307 with an empty body, and there is still no run against real Stripe (owner step).
+
+Counts: P0 = 3, P1 = 1, P2 = 12
+
+## Re-test of round-1 P0 and P1
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| 1 | Embed blocked cross-origin | FIXED | `next.config.ts:26-27`, `src/lib/security-headers.ts:37`. `curl -D- /embed.js`: `Cross-Origin-Resource-Policy: cross-origin`, no `X-Frame-Options`. Chrome, page on `localhost:3528` loading `127.0.0.1:3527/embed.js`: `window.OpenRetain` = `{open, close}`, `open()` shows the survey in the iframe. The e2e (`e2e/flow.spec.ts:16`) checks the header only, not a second origin (fine). |
+| 2 | Redirect to `localhost` | FIXED | `src/lib/public-url.ts:12-24`, `src/app/flow/start/route.ts:36`, `src/app/u/[token]/route.ts:15,23`. With `Host: retain.example.com` and `X-Forwarded-Host: evil.example`: `location: /flow/<id>` and `location: /u/done?state=invalid`. `docker-compose.yml:14` requires `PUBLIC_URL`; `README.md:121`. |
+| 3 | Offers without limit | PARTLY (still P0) | `src/lib/retention/service.ts:187` checks `tookOfferRecently` only in `answer()`; `acceptOffer` (`:220-224`) does not. Scratch test: 3 sessions for one customer, `answer()` on each (3 x `discount`), then `acceptOffer` on each: 3 x accepted. Because `applyDiscount` now appends (`src/lib/stripe.ts:173-175`), the coupons stack: 3 x 30% leaves 34% of the price, 7 x "50% off" leaves under 1%; trial days add up the same way. The sequential case and the keep-existing-discounts part are fixed and tested. |
+| 4 | No real Stripe run; basil calls | PARTLY (still P0, owner step) | Code: `src/lib/stripe.ts:147` expands `data.discounts` only, products read separately (`:149-154`), `toSubscriptionInfo` reads `discounts` (`:105`); shapes pinned in `tests/stripe-client.test.ts`. Not verified against Stripe by anyone yet; the checklist keeps this P0 until one real test-mode run. |
+| 5 | `/customers/[id]` not in the leak test | PARTLY (still P0) | Page added (`e2e/auth.spec.ts:19`), but the RSC test is vacuous for all 12 pages: `e2e/auth.spec.ts:47` sends `?_rsc=e2e` with `maxRedirects: 0`, and Next 16 answers any unknown `_rsc` value with `307` to `?_rsc=<hash>` and an empty body (production build, password mode: `/`, `/settings`, `/flows/1`, `/customers/1` all 307, 0 bytes). `status < 500` and "no secret in body" pass without the page being rendered. I missed this in round 1. No leak exists: following the redirect gives `200 text/x-component` with `NEXT_REDIRECT;replace;/login` and no data; the same request on the demo returns `maya@northwind.com`. |
+| 6 | Accept and cancel not atomic | FIXED | `service.ts:301-313` (`claim`, `unclaim`), called at `:224` and `:275` before Stripe; race test `tests/flow.integration.test.ts:64`. A crash between claim and finish leaves the session closed with no outcome; the customer has to reopen the link (acceptable). |
+| 7 | Recovery emails to customers who paid | FIXED | `service.ts:516-521` (status from Stripe, settles non-open rows), `:523-528` (conditional claim), `:538` (rollback), `:473` (stable token), `:447-452` (voided, uncollectible). See P2 note 22. |
+| 8 | "MRR saved" overstates | PARTLY (P1) | Discount and plan switch are right (`service.ts:233, 244-245`, `metrics.ts:93, 197`). Pause (`:235-237`), trial extension and contact still count 100% of MRR, which contradicts the tile's own definition ("monthly revenue still billed right after the accepted offer", `src/app/(app)/page.tsx:35`): a paused customer is billed 0, and a contact click changes nothing. The definition is a hover `title` only (not on touch, not in the README). Recovered label is fixed (`recovery/page.tsx:21`). |
+| 9 | No way to cancel without reasons | FIXED | `src/components/cancel-flow.tsx:28`. No test added (P2 note 21). |
+| 10 | Recovery emails off, undocumented | FIXED | `docker-compose.yml:13-21`, `docs/environment.md` (three rows), `README.md:141`, `src/lib/data.ts:209-217`, `src/app/(app)/recovery/page.tsx:26-30`. |
+| 11 | Rate limit trusts client header | FIXED behind a proxy | Both routes use `clientKey()` (`flow/start/route.ts:25`, `u/[token]/route.ts:15`). With a proxy-appended chain (`X-Forwarded-For: 9.9.9.n, 127.0.0.1`): 429 for every spoofed value. See P2 note 20. |
+
+## What was run (round 2)
+| Check | Result |
+|---|---|
+| Scratch clone of `e4ad828`, `npm install`, `next dev` demo on 3527 | OK, `/api/health` 200 |
+| `curl -D- /embed.js`; Chrome cross-origin load and `OpenRetain.open()` | CORP `cross-origin`; modal opens with the survey |
+| `/flow/start` (valid hash) and `/u/badtoken` with forged `Host` / `X-Forwarded-Host` | Relative `Location` in both |
+| 34 requests to `/flow/start`, then spoofed `X-Forwarded-For` | 429 from request 27; spoofed single value sent directly still passes (6 of 6); spoofed value followed by a proxy-appended address is blocked (3 of 3) |
+| Scratch vitest: 3 parallel sessions, answer all, accept all | 3 x `discount` offered, 3 x accepted |
+| `next build` + `next start`, password mode with `SEED_DEMO`: crafted RSC requests as in the e2e, and with the redirect followed | 307 + 0 bytes for every page; followed: redirect to `/login`, no data |
+| forge_check table (`.forge/check.json`, 21:40) | Only `images-current` FAIL (plus the known `personal-info` WARN) |
+| Not run | Full unit and e2e suites (caller reports 75 and 66 pass), Docker image, real Stripe, real mail |
+
+## P0: blocks launch
+3. **Offer limit bypassed with parallel sessions; discounts now stack.** Fix: in `acceptOffer`, after `claim()`, refuse when another session of the same customer and offer kind was claimed or saved in the last 365 days (`completedAt` not null, different id), unclaim and fall through to the confirm step; add the three-session case to `tests/flow.integration.test.ts`. Also skip a discount offer when the subscription already carries an "OpenRetain save offer" coupon.
+4. **No run against real Stripe.** Owner step: one test-mode pass (start, each of the five offers, cancel, failed invoice, update card, retry) before any post.
+5. **The RSC leak test checks nothing.** Fix in `e2e/auth.spec.ts:46-52`: follow the redirect (drop `maxRedirects: 0`, or send no `_rsc` parameter), then assert `content-type` is `text/x-component`, the body contains `/login`, and no secret; keep the signed-in control and add one for `/customers/1` that expects the customer email.
+
+## P1: should fix before launch
+8. **Pause, trial and contact saves still count full MRR.** Fix: store `keptMrrCents = 0` for pause and for a trial extension on a trialing subscription, and leave contact out of "MRR saved" (still a save in the save rate, shown as "talks"); or keep the numbers and change the definition to "MRR of customers who accepted an offer; discounts at the discounted price", in visible text under the tile and in the README. Either is acceptable; the current mix of a strict definition and loose numbers is not.
+
+## P2: new notes (round-1 items 12 to 20 still open, not re-tested)
+20. **Rate limit without a proxy.** Next keeps a client-written `X-Forwarded-For` when it is the only entry, so an install exposed directly on port 3000 can still be bypassed. Say in `docs/environment.md` that the app must sit behind a reverse proxy.
+21. **No test for the empty-reasons cancel page** (`cancel-flow.tsx:28`).
+22. **`runDunning` sends when Stripe cannot be asked.** `service.ts:516`: `.catch(() => "open")` treats a Stripe error as "still unpaid". Skip the row for this run instead.
+
+`images-current` FAIL: not a real problem. The eight older PNGs (customer, feedback, flow-editor, install; 21:17) show pages whose rendering did not change in `9afabc1` (a new event label and a refactor of the origin helper), and the changed pages were re-rendered at 21:40. The gate compares commit times; a note or an override in the gate is enough.
+
+---
+
 # OpenRetain launch review, round 1 (2026-12-04)
 
 ## Verdict: NOT YET

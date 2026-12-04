@@ -58,7 +58,7 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a a pr
 - **Translations**: translate every text of a flow; the customer's browser language picks it.
 - **Failed-payment emails**: up to six recovery emails on the days you choose, each with a link to update the card.
 - **Update-card link and instant retry**: the email link opens Stripe's card form; a new card retries the open invoices at once.
-- **Retention metrics**: saved MRR, save rate, recovered payments and at-risk revenue, by week, reason and offer.
+- **Retention metrics**: MRR saved (what stays billed after the offer, discounts at the discounted price), save rate, recovered payments and at-risk revenue, by week, reason and offer.
 - **Feedback themes**: free-text answers are tagged into themes by keyword and exported as CSV.
 - **Customer timelines**: every cancel attempt, offer, failed payment and email per customer on one page.
 - **Cancel is never hidden**: a direct cancel link on every step of the flow (on by default).

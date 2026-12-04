@@ -88,7 +88,7 @@ features:
       - {path: tests/flow.integration.test.ts, pattern: "retries open invoices when a new card is attached"}
   - id: metrics
     title: Retention metrics
-    claim: saved MRR, save rate, recovered payments and at-risk revenue, by week, reason and offer
+    claim: "MRR saved (what stays billed after the offer, discounts at the discounted price), save rate, recovered payments and at-risk revenue, by week, reason and offer"
     status: shipped
     evidence:
       - {path: src/lib/retention/metrics.ts, pattern: "export function overview"}
