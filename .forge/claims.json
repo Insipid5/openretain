@@ -10,7 +10,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:72",
+        "tests/flow.integration.test.ts:81",
         "e2e/flow.spec.ts:51"
       ]
     },
@@ -100,7 +100,7 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:489",
+        "src/lib/retention/service.ts:504",
         "src/app/retention-actions.ts:186"
       ],
       "missing": [],
@@ -114,11 +114,11 @@
       "ok": true,
       "evidence": [
         "src/lib/stripe.ts:205",
-        "src/lib/retention/service.ts:433"
+        "src/lib/retention/service.ts:448"
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:117"
+        "tests/flow.integration.test.ts:126"
       ]
     },
     {
@@ -176,12 +176,12 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:357",
-        "src/lib/retention/service.ts:342"
+        "src/lib/retention/service.ts:372",
+        "src/lib/retention/service.ts:357"
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:88"
+        "tests/flow.integration.test.ts:97"
       ]
     },
     {
@@ -193,7 +193,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:80"
+        "tests/flow.integration.test.ts:89"
       ]
     },
     {
@@ -202,12 +202,12 @@
       "ok": true,
       "evidence": [
         "src/lib/stripe.ts:272",
-        "src/lib/retention/service.ts:378"
+        "src/lib/retention/service.ts:393"
       ],
       "missing": [],
       "tests": [
         "tests/retention.test.ts:93",
-        "tests/flow.integration.test.ts:104"
+        "tests/flow.integration.test.ts:113"
       ]
     },
     {
@@ -216,7 +216,7 @@
       "ok": true,
       "evidence": [
         "package.json:13",
-        "src/lib/demo/seed.ts:256"
+        "src/lib/demo/seed.ts:257"
       ],
       "missing": [],
       "tests": [

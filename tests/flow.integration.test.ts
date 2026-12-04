@@ -68,6 +68,10 @@ describe("cancel flow", () => {
     expect(results.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(1);
     const after = await Promise.all(ids.map(async (id) => (await svc.loadSession(id))!.session.outcome));
     expect(after.filter((o) => o === "saved").length).toBeLessThanOrEqual(1);
+    // One by one afterwards: exactly one of the pages can still take it.
+    for (const id of ids) await svc.acceptOffer(id).catch(() => null);
+    const final = await Promise.all(ids.map(async (id) => (await svc.loadSession(id))!.session.outcome));
+    expect(final.filter((o) => o === "saved")).toHaveLength(1);
   });
 
   it("records only one decision when accept and cancel race", async () => {

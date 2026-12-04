@@ -1,3 +1,37 @@
+# OpenRetain launch review, round 3 re-check (2026-12-04)
+
+Re-test of round-2 items 3, 5 and 8 only, at commit `3ad4258`. Rounds 2 and 1 are kept unchanged below.
+
+## Verdict: READY TO SHOW OWNER
+The three code items are fixed and verified by running them. No code P0 or P1 is left open. Not ready to launch until the owner does the one real Stripe test-mode run (item 4).
+
+Counts: P0 = 0, P1 = 0, P2 = 14
+
+## Re-test of round-2 items
+| # | Item | Result | Evidence |
+|---|---|---|---|
+| 3 | Offer limit bypassed with parallel sessions | FIXED | `src/lib/retention/service.ts:202-219` (saved or claimed-in-progress, other sessions), `:234-238` (re-check after `claim()`, unclaim, 409). Scratch test, 3 sessions for one customer, `discount` offered on each: accepted in parallel = 3 x 409, all three left open; accepted again one by one = 1 saved (kept 6,930 of 9,900), 2 x 409; a refused session can still cancel. Interleaved case (A accepts, then B, which already had the offer on screen) = 409. The 409 text is shown in the page's alert line (`src/components/cancel-flow.tsx:42, 188`). See P2 notes 23 and 24. |
+| 5 | RSC leak test asserts nothing | FIXED | `e2e/auth.spec.ts:46-55` follows the 307, sends a router state for another page, asserts `/login` in the body and no secret. Run in a scratch copy (production build): the 12 RSC tests and the 12 redirect tests pass. Control done by hand: the same crafted request to the demo server returns `200 text/x-component`, 3,911 bytes, with `maya@northwind.com`, so the request does render the page when nothing guards it. |
+| 8 | "MRR saved" definition and numbers disagree | FIXED | Contact saves store 0 (`service.ts:240`, `src/lib/demo/seed.ts:253`); pause and trial count at the resume price, and the definition now says so in visible text under the Overview title (`src/app/(app)/page.tsx:24-25`, seen in the served HTML) and in `README.md:61` and `features.yaml:91`. Demo Overview: $1,651 (30 days), $5,830 (90 days), $6,129 (12 months). |
+
+## What was run (round 3)
+| Check | Result |
+|---|---|
+| `npx vitest run tests/flow.integration.test.ts` in the repo | 13 of 13 pass |
+| Scratch copy of `3ad4258`, extra vitest file: parallel accept, sequential retry, cancel after refusal, interleaved accept | Results in row 3 |
+| Scratch copy: `next build`, `playwright test e2e/auth.spec.ts` | 26 pass; the 2 tests that need a browser could not start here (no Chromium build for this Playwright version in my environment), so the signed-in RSC control was not run by me |
+| Demo on a scratch port: crafted RSC request to `/customers/1`, Overview HTML for 30, 90 and 365 days | Results in rows 5 and 8 |
+| Not run | Full unit and e2e suites (caller reports 66 e2e pass), raw SQL recompute of the new MRR saved figure, Docker image, real Stripe, real mail |
+
+## Owner steps (not code)
+4. **One run against real Stripe in test mode** before any post: start, each of the five offers, cancel, failed invoice, update card, retry. Still open; launch waits on it.
+
+## P2: new notes
+23. **The new parallel test passes when nobody gets the offer.** `tests/flow.integration.test.ts:64-71` asserts "at most one"; in a real parallel run all three are refused (each sees the other two as in progress), so the test would also pass if `acceptOffer` always threw. Add: accept the three again one after another and expect exactly one `saved`. The customer-side effect (three tabs clicked at the same instant, all get "already used", a second click works) is acceptable, but the message is wrong for that case.
+24. **A claim that never finishes blocks the offer for a year.** `service.ts:213` counts any session with `completed_at` set and no outcome. If the process dies between `claim()` and `finish()`, that customer is refused the same offer kind for 365 days. Count in-progress claims only when `completed_at` is recent (a few minutes).
+
+---
+
 # OpenRetain launch review, round 2 re-check (2026-12-04)
 
 Re-test of round-1 items 1 to 11 only, at commit `e4ad828`. Round 1 is kept unchanged below.

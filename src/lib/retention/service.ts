@@ -210,7 +210,8 @@ async function tookOfferRecently(customerId: number | null, kind: string, except
         eq(cancelSessions.customerId, customerId),
         eq(cancelSessions.offerKind, kind),
         gte(cancelSessions.startedAt, new Date(Date.now() - OFFER_COOLDOWN_MS)),
-        or(eq(cancelSessions.outcome, "saved"), and(isNull(cancelSessions.outcome), isNotNull(cancelSessions.completedAt))),
+        // A claim still in progress counts only while it is fresh: a crash between claim and finish must not block the offer for a year.
+        or(eq(cancelSessions.outcome, "saved"), and(isNull(cancelSessions.outcome), isNotNull(cancelSessions.completedAt), gte(cancelSessions.completedAt, new Date(Date.now() - 10 * 60_000)))),
         exceptSessionId ? ne(cancelSessions.id, exceptSessionId) : undefined,
       ),
     )

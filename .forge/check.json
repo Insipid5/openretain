@@ -13,7 +13,7 @@
     [
       "test",
       "PASS",
-      "3s Tests  75 passed | 1 skipped (76)"
+      "4s Tests  76 passed | 1 skipped (77)"
     ],
     [
       "build",
@@ -23,7 +23,7 @@
     [
       "e2e",
       "PASS",
-      "46s 66 passed (45.4s)"
+      "45s 66 passed (44.2s)"
     ],
     [
       "npm-audit",
@@ -98,7 +98,7 @@
     [
       "images-current",
       "FAIL",
-      "UI changed 04 Dec 21:37, oldest shot 04 Dec 21:17: run visuals.py"
+      "UI changed 04 Dec 21:51, oldest shot 04 Dec 21:17: run visuals.py"
     ],
     [
       "pr-rule",
@@ -135,7 +135,7 @@
     "test": {
       "cmd": "npm test",
       "code": 0,
-      "tail": "> openretain@0.1.0 test\n> vitest run\n\n\n RUN  v5.1.2 /home/user/forge/openretain\n\n\n Test Files  13 passed (13)\n      Tests  75 passed | 1 skipped (76)\n   Start at  21:39:19\n   Duration  2.99s (tests 80%, import 17%, transform 3%, worker 1%)\n\n    Isolate  13 workers spawned \u00b7 ~90ms startup each (spawn + environment, per file)\n             at least ~300ms faster with isolate: false \u2014 reuses workers across files instead of one per file"
+      "tail": "> openretain@0.1.0 test\n> vitest run\n\n\n RUN  v5.1.2 /home/user/forge/openretain\n\n\n Test Files  13 passed (13)\n      Tests  76 passed | 1 skipped (77)\n   Start at  21:51:47\n   Duration  3.17s (tests 79%, import 17%, transform 2%, worker 1%)\n\n    Isolate  13 workers spawned \u00b7 ~98ms startup each (spawn + environment, per file)\n             at least ~326ms faster with isolate: false \u2014 reuses workers across files instead of one per file"
     },
     "build": {
       "cmd": "npm run build",
@@ -145,7 +145,7 @@
     "e2e": {
       "cmd": "npm run test:e2e",
       "code": 0,
-      "tail": "  \u2713  58 [chromium] \u203a e2e/flow.spec.ts:28:1 \u203a a start link with a wrong signature is refused (25ms)\n  \u2713  59 [chromium] \u203a e2e/flow.spec.ts:36:1 \u203a the Stripe webhook needs a valid signature and a known workspace (24ms)\n  \u2713  60 [chromium] \u203a e2e/flow.spec.ts:44:1 \u203a an unknown session or update-card token shows a friendly page (299ms)\n  \u2713  61 [chromium] \u203a e2e/flow.spec.ts:51:1 \u203a a preview runs the whole flow: answer, offer, kept (681ms)\n  \u2713  62 [chromium] \u203a e2e/flow.spec.ts:66:1 \u203a cancel is one click away from the survey and the offer (565ms)\n  \u2713  63 [chromium] \u203a e2e/team.spec.ts:11:1 \u203a owner invites a viewer; the viewer joins, can see but not change, and turns on 2FA (4.3s)\n  \u2713  64 [chromium] \u203a e2e/team.spec.ts:54:1 \u203a WORKSPACES=multi: the owner adds a workspace and switches to it; data stays per workspace (1.6s)\n  \u2713  65 [chromium] \u203a e2e/theme.spec.ts:4:1 \u203a picking a theme and a colour mode applies at once and persists (536ms)\n  \u2713  66 [chromium] \u203a e2e/version-skew.spec.ts:24:1 \u203a a form sent from an old tab reloads once, fills the values back in and asks to paste the secret again (3.7s)\n  -  67 [chromium] \u203a e2e/version-skew.spec.ts:47:1 \u203a the build carries a deployment id when one is set (assets are tagged, old tabs hard-reload)\n\n  1 skipped\n  66 passed (45.4s)\n[WebServer] Error: Failed to find Server Action \"000000000000000000000000000000000000000000\". This request might be from an older or newer deployment.\n[WebServer] Read more: https://nextjs.org/docs/messages/failed-to-find-server-action\n[WebServer]     at by (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:1:50168)\n[WebServer]     at Object.get (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:3:267)\n[WebServer]     at t2 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:3916)\n[WebServer]     at /home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:184\n[WebServer]     at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)\n[WebServer]     at t0 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:17:12303)\n[WebServer]     at sy (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:2237)\n[WebServer]     at sv (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:3819)\n[WebServer]     at async l (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:1:11402)\n[WebServer]     at async n (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:2:4913)"
+      "tail": "  \u2713  58 [chromium] \u203a e2e/flow.spec.ts:28:1 \u203a a start link with a wrong signature is refused (27ms)\n  \u2713  59 [chromium] \u203a e2e/flow.spec.ts:36:1 \u203a the Stripe webhook needs a valid signature and a known workspace (31ms)\n  \u2713  60 [chromium] \u203a e2e/flow.spec.ts:44:1 \u203a an unknown session or update-card token shows a friendly page (311ms)\n  \u2713  61 [chromium] \u203a e2e/flow.spec.ts:51:1 \u203a a preview runs the whole flow: answer, offer, kept (644ms)\n  \u2713  62 [chromium] \u203a e2e/flow.spec.ts:66:1 \u203a cancel is one click away from the survey and the offer (515ms)\n  \u2713  63 [chromium] \u203a e2e/team.spec.ts:11:1 \u203a owner invites a viewer; the viewer joins, can see but not change, and turns on 2FA (4.2s)\n  \u2713  64 [chromium] \u203a e2e/team.spec.ts:54:1 \u203a WORKSPACES=multi: the owner adds a workspace and switches to it; data stays per workspace (1.6s)\n  \u2713  65 [chromium] \u203a e2e/theme.spec.ts:4:1 \u203a picking a theme and a colour mode applies at once and persists (452ms)\n  \u2713  66 [chromium] \u203a e2e/version-skew.spec.ts:24:1 \u203a a form sent from an old tab reloads once, fills the values back in and asks to paste the secret again (3.7s)\n  -  67 [chromium] \u203a e2e/version-skew.spec.ts:47:1 \u203a the build carries a deployment id when one is set (assets are tagged, old tabs hard-reload)\n\n  1 skipped\n  66 passed (44.2s)\n[WebServer] Error: Failed to find Server Action \"000000000000000000000000000000000000000000\". This request might be from an older or newer deployment.\n[WebServer] Read more: https://nextjs.org/docs/messages/failed-to-find-server-action\n[WebServer]     at by (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:1:50168)\n[WebServer]     at Object.get (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:3:267)\n[WebServer]     at t2 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:3916)\n[WebServer]     at /home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:184\n[WebServer]     at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)\n[WebServer]     at t0 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:17:12303)\n[WebServer]     at sy (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:2237)\n[WebServer]     at sv (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:3819)\n[WebServer]     at async l (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:1:11402)\n[WebServer]     at async n (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:2:4913)"
     },
     "hygiene": [],
     "auth_guard": {
@@ -180,13 +180,13 @@
       [
         "demo.gif",
         "960x600",
-        2205,
+        2356,
         "ok"
       ],
       [
         "demo.mp4",
         "-",
-        342,
+        402,
         "ok"
       ],
       [
@@ -240,25 +240,25 @@
       [
         "mobile-dark.png",
         "780x2000",
-        53,
+        62,
         "ok"
       ],
       [
         "mobile-light.png",
         "780x2000",
-        53,
+        63,
         "ok"
       ],
       [
         "overview-dark.png",
         "2880x1800",
-        105,
+        103,
         "ok"
       ],
       [
         "overview-light.png",
         "2880x1800",
-        106,
+        104,
         "ok"
       ],
       [
@@ -293,5 +293,5 @@
     "links": "links: 4 files, 49 links (14 external, not fetched), 0 fail, 0 warn",
     "claims": "claim             status   evidence  tests  verdict\n----------------  -------  --------  -----  ------------\ncancel-flows      shipped  2/2       2      ok\noffers            shipped  5/5       1      ok\nembed-sdk         shipped  2/2       1      ok\nsigned-customers  shipped  1/1       2      ok\nsegments          shipped  1/1       1      ok\nab-tests          shipped  2/2       2      ok\ntranslations      shipped  1/1       2      ok\ndunning           shipped  2/2       1      ok\nupdate-card       shipped  2/2       1      ok\nmetrics           shipped  1/1       1      ok\nfeedback-themes   shipped  2/2       1      ok\ntimelines         shipped  1/1       1      ok\none-click-cancel  shipped  2/2       1      ok\nnotifications     shipped  2/2       1      ok\npreview           shipped  1/1       1      ok\nwebhooks          shipped  2/2       2      ok\ndemo              shipped  2/2       1      ok\nencrypted-tokens  shipped  2/2       1      ok\nself-host         shipped  2/2       0      ok, untested\nteam              shipped  2/2       1      ok\ntwo-factor        shipped  1/1       1      ok\nmulti-currency    shipped  1/1       1      ok\nthemes            shipped  1/1       1      ok\nreact-component   planned  -         -      roadmap only\nclaims: 24 in ledger, 0 fail, 1 warn, 2 doc files scanned"
   },
-  "at": "2026-12-04T21:40:14"
+  "at": "2026-12-04T21:52:41"
 }
