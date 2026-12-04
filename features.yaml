@@ -59,4 +59,158 @@ features:
       - {path: src/components/theme-picker.tsx, pattern: "radiogroup"}
     tests:
       - {path: e2e/theme.spec.ts, pattern: "persists"}
-never_say: []
+  - id: cancel-flows
+    title: Cancel flows with an exit survey
+    claim: a cancel page with an exit survey, an optional follow-up question and a confirmation step
+    status: shipped
+    evidence:
+      - {path: src/components/cancel-flow.tsx, pattern: "step === \"survey\""}
+      - {path: src/lib/retention/service.ts, pattern: "export async function answer"}
+    tests:
+      - {path: tests/flow.integration.test.ts, pattern: "goes straight to the confirmation"}
+      - {path: e2e/flow.spec.ts, pattern: "a preview runs the whole flow"}
+  - id: offers
+    title: Save offers
+    claim: "five offer kinds applied in Stripe: discount, pause, plan switch, trial extension and a contact link"
+    status: shipped
+    evidence:
+      - {path: src/db/schema.ts, pattern: "OFFER_KINDS"}
+      - {path: src/lib/stripe.ts, pattern: "async applyDiscount"}
+      - {path: src/lib/stripe.ts, pattern: "async pause"}
+      - {path: src/lib/stripe.ts, pattern: "async switchPlan"}
+      - {path: src/lib/stripe.ts, pattern: "async extendTrial"}
+    tests:
+      - {path: tests/flow.integration.test.ts, pattern: "applies the offer and counts the save once"}
+  - id: embed-sdk
+    title: Embed script and hosted link
+    claim: one script tag opens the cancel flow in a modal; the same signed link works without code
+    status: shipped
+    evidence:
+      - {path: src/app/embed.js/route.ts, pattern: "data-openretain-cancel"}
+      - {path: src/app/flow/start/route.ts, pattern: "export async function GET"}
+    tests:
+      - {path: e2e/flow.spec.ts, pattern: "embed.js is served as JavaScript"}
+  - id: signed-customers
+    title: Signed customer ids
+    claim: the cancel page opens only for a customer id signed with your workspace secret (HMAC-SHA256)
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/signing.ts, pattern: "export function verifyCustomer"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "accepts the right hash only"}
+      - {path: e2e/flow.spec.ts, pattern: "a start link with a wrong signature is refused"}
+  - id: segments
+    title: Segments
+    claim: different flows by plan, billing interval, MRR and customer age; the most specific match wins
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/segment.ts, pattern: "export function pickFlow"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "prefers the most specific segment"}
+  - id: ab-tests
+    title: A/B tests
+    claim: split traffic between flows on the same segment and see when one wins (two-proportion z-test)
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/metrics.ts, pattern: "export function abVerdict"}
+      - {path: src/app/retention-actions.ts, pattern: "variant B"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "splits traffic by weight"}
+      - {path: tests/retention.test.ts, pattern: "calls an A/B winner only with enough data"}
+  - id: translations
+    title: Translations
+    claim: translate every text of a flow; the customer's browser language picks it
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/texts.ts, pattern: "export function pickLocale"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "picks a locale from Accept-Language"}
+      - {path: tests/flow.integration.test.ts, pattern: "localises it"}
+  - id: dunning
+    title: Failed-payment emails
+    claim: up to six recovery emails on the days you choose, each with a link to update the card
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/service.ts, pattern: "export async function runDunning"}
+      - {path: src/app/retention-actions.ts, pattern: "max\\(6\\)"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "sends each dunning step once"}
+  - id: update-card
+    title: Update-card link and instant retry
+    claim: the email link opens Stripe's card form; a new card retries the open invoices at once
+    status: shipped
+    evidence:
+      - {path: src/lib/stripe.ts, pattern: "payment_method_update"}
+      - {path: src/lib/retention/service.ts, pattern: "payment_method.attached"}
+    tests:
+      - {path: tests/flow.integration.test.ts, pattern: "retries open invoices when a new card is attached"}
+  - id: metrics
+    title: Retention metrics
+    claim: saved MRR, save rate, recovered payments and at-risk revenue, by week, reason and offer
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/metrics.ts, pattern: "export function overview"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "counts outcomes, save rate and saved MRR"}
+  - id: feedback-themes
+    title: Feedback themes
+    claim: free-text answers are tagged into themes by keyword and exported as CSV
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/themes.ts, pattern: "export function tagFeedback"}
+      - {path: src/app/api/export/route.ts, pattern: "CSV injection"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "tags free text by keyword"}
+  - id: timelines
+    title: Customer timelines
+    claim: every cancel attempt, offer, failed payment and email per customer on one page
+    status: shipped
+    evidence:
+      - {path: src/lib/data.ts, pattern: "return { customer: c, timeline"}
+    tests:
+      - {path: e2e/demo.spec.ts, pattern: "/customers"}
+  - id: one-click-cancel
+    title: Cancel stays one click away
+    claim: a direct cancel link on every step (on by default), for click-to-cancel rules
+    status: shipped
+    evidence:
+      - {path: src/components/cancel-flow.tsx, pattern: "p.oneClickCancel"}
+      - {path: src/db/schema.ts, pattern: "oneClickCancel"}
+    tests:
+      - {path: e2e/flow.spec.ts, pattern: "cancel is one click away"}
+  - id: notifications
+    title: Slack and signed webhooks
+    claim: saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/service.ts, pattern: "x-openretain-signature"}
+      - {path: src/lib/retention/service.ts, pattern: "hooks.slack.com"}
+    tests:
+      - {path: tests/flow.integration.test.ts, pattern: "signs webhook bodies"}
+  - id: preview
+    title: Previews that touch nothing
+    claim: open any flow as a customer would see it; previews never call Stripe
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/service.ts, pattern: "export async function startPreview"}
+    tests:
+      - {path: tests/flow.integration.test.ts, pattern: "previews never touch Stripe"}
+  - id: webhooks
+    title: Stripe webhooks
+    claim: failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook
+    status: shipped
+    evidence:
+      - {path: src/lib/stripe.ts, pattern: "export function verifyStripeSignature"}
+      - {path: src/lib/retention/service.ts, pattern: "export async function handleStripeEvent"}
+    tests:
+      - {path: tests/retention.test.ts, pattern: "verifies webhook signatures"}
+      - {path: tests/flow.integration.test.ts, pattern: "records a failed subscription payment once"}
+  - id: react-component
+    title: React component
+    claim: a React component for the cancel button
+    status: planned
+never_say:
+  - "AI-powered"
+  - "adaptive offers"
+  - "guaranteed"
+

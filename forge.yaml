@@ -75,11 +75,15 @@ visuals:
   desktop: {viewport: 1440x900, scale: 2}
   mobile: {viewport: 390x844, scale: 2}
   routes:
-    - {path: /, name: overview, delay: 400}
-    - {path: /settings, name: settings, delay: 300, caption: Settings}
-    - {path: /connections, name: connections, delay: 300, caption: Connections}
+    - {path: /, name: overview, delay: 400, caption: "Overview: MRR saved, save rate and recovered payments"}
+    - {path: /flows/1, name: flow-editor, delay: 400, caption: "Flow editor: survey answers, offers, segment and translations"}
+    - {path: /flows, name: flows, delay: 300, caption: "Cancel flows with an A/B test and its verdict"}
+    - {path: /feedback, name: feedback, delay: 300, caption: "Feedback: every cancel reason and free-text answer, tagged into themes"}
+    - {path: /recovery, name: recovery, delay: 300, caption: "Failed payments and the recovery emails"}
+    - {path: /customers/1, name: customer, delay: 300, caption: "One customer's timeline"}
+    - {path: /install, name: install, delay: 300, caption: "Install: one script tag and a signed customer id"}
   mobile_routes: [{path: /, name: mobile, clip_height: 1000}]
-  overflow_paths: [/, /settings, /connections, /team]
+  overflow_paths: [/, /flows, /flows/1, /feedback, /recovery, /customers, /install, /connections, /settings, /team]
   hero: overview
   banner_shot: overview
   social_theme: light
@@ -87,13 +91,19 @@ visuals:
     viewport: 1280x800
     theme: light
     steps:
+      - goto: /flows/1
+      - wait: 1000
+      - click: "button:has-text('Preview')"
+      - wait: 1500
+      - click: "label:has-text('It is too expensive')"
+      - wait: 600
+      - click: "button:has-text('Continue')"
+      - wait: 1500
+      - click: "[data-testid='accept-offer']"
+      - wait: 1500
       - goto: /
-      - wait: 1200
-      - click: "nav[aria-label='Main'] a:text-is('Settings')"
-      - wait: 1200
-      - click: "nav[aria-label='Main'] a:text-is('Overview')"
-      - wait: 1200
-    caption: Clicking through the demo
+      - wait: 1500
+    caption: "A customer clicks Cancel, picks a reason, takes the 30% offer and stays"
   budgets: {social_kb: 1000, png_kb: 900, gif_mb: 5, mp4_mb: 10}
 
 readme:

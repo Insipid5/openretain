@@ -67,6 +67,13 @@ describe("cancel flow", () => {
     expect((await svc.loadSession(id))!.session).toMatchObject({ outcome: "saved", test: true, customerId: null });
   });
 
+  it("signs webhook bodies with HMAC-SHA256 so receivers can verify them", async () => {
+    const { createHmac } = await import("node:crypto");
+    const body = JSON.stringify({ type: "saved" });
+    expect(svc.signBody("s3cret", body)).toBe(createHmac("sha256", "s3cret").update(body).digest("hex"));
+    expect(svc.signBody("other", body)).not.toBe(svc.signBody("s3cret", body));
+  });
+
   it("rejects ids that are not session tokens", async () => {
     expect(await svc.loadSession("../../etc/passwd")).toBeNull();
     expect(await svc.loadSession("x".repeat(32))).toBeNull();

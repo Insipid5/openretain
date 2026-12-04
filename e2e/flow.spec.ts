@@ -60,3 +60,13 @@ test("a preview runs the whole flow: answer, offer, kept", async ({ page }) => {
   await expect(page.getByText("Thank you for staying with us")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("cancel is one click away from the survey and the offer", async ({ page }) => {
+  await page.goto("/flows/1");
+  await page.getByRole("button", { name: /Preview/ }).first().click();
+  await expect(page).toHaveURL(/\/flow\/pv_/);
+  await page.getByRole("button", { name: "Cancel subscription →" }).click();
+  await expect(page.getByTestId("confirm-cancel")).toBeVisible();
+  await page.getByTestId("confirm-cancel").click();
+  await expect(page.getByTestId("confirm-cancel")).toHaveCount(0);
+});
