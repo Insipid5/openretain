@@ -12,16 +12,21 @@ import { tagFeedback } from "@/lib/retention/themes";
  * when the newest session is more than a day old, so a long-running public demo never shows an empty month.
  * Two currencies on purpose (USD and EUR customers): conversion paths run in every demo.
  */
-/** Six months, so every preset up to 90 days has a full previous period to compare with. */
-export const DEMO_DAYS = 180;
-/** Customers in the demo SaaS (about 30% of them sign up during the window). */
-export const DEMO_CUSTOMERS = 2500;
+/** Two years, so every preset up to 12 months has a full previous period to compare with. */
+export const DEMO_DAYS = 730;
+/** Customers in the demo SaaS: about 20% predate the window, the rest sign up during it, more every month. */
+export const DEMO_CUSTOMERS = 10000;
 export const DEMO_PUBLIC_ID = "ws_demo_acme";
 
+/** mulberry32: small, fast and without the serial correlation of a plain LCG (which skewed the A/B and bandit numbers). */
 function prng(seed: number) {
+  let a = seed >>> 0;
   return () => {
-    seed = (seed * 1664525 + 1013904223) % 4294967296;
-    return seed / 4294967296;
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -37,11 +42,47 @@ const PLANS = [
   { name: "Business", priceId: "price_business_y", interval: "year", cents: 24900 },
 ] as const;
 
+/** Written answers: many distinct ones, handed out in turn per category so neighbours never repeat. */
 const FEEDBACK: Record<string, string[]> = {
-  price: ["Too expensive for a team our size", "Budget cuts this quarter, we need to save money", "Cheaper tools do most of this", "The price went up and it is too much for us now"],
-  missing: ["Missing a HubSpot integration we need", "No way to export reports to Google Sheets", "We need SSO for the security review", "Wish it had a proper API for our data team"],
-  switching: ["Switching to a competitor that our new CTO prefers", "We built our own internal tool instead", "Moved to an alternative bundled with our CRM"],
-  other: ["The app was slow and had bugs with large accounts", "Our project ended, we may come back next year", "The company is shutting down", "No reply from support for a week"],
+  price: [
+    "Too expensive for a team our size",
+    "Budget cuts this quarter, we need to save money",
+    "Cheaper tools do most of this",
+    "The price went up and it is too much for us now",
+    "We only use two dashboards, hard to justify the Team plan",
+    "Finance asked us to cut every tool under 5 users",
+    "Paying per seat does not work for our contractors",
+    "Would stay on a cheaper plan without the reports we never open",
+    "Our grant ended, so the budget for tools is gone",
+  ],
+  missing: [
+    "Missing a HubSpot integration we need",
+    "No way to export reports to Google Sheets",
+    "We need SSO for the security review",
+    "Wish it had a proper API for our data team",
+    "No scheduled PDF reports for our board",
+    "We need row-level permissions for clients",
+    "The Salesforce sync only goes one way",
+    "Cohort charts by signup month are missing",
+  ],
+  switching: [
+    "Switching to a competitor that our new CTO prefers",
+    "We built our own internal tool instead",
+    "Moved to an alternative bundled with our CRM",
+    "Our agency uses another tool and we are consolidating",
+    "Going with the analytics in our data warehouse",
+    "The new parent company has an enterprise licence elsewhere",
+  ],
+  other: [
+    "The app was slow and had bugs with large accounts",
+    "Our project ended, we may come back next year",
+    "The company is shutting down",
+    "No reply from support for a week",
+    "Too much setup for the time we have",
+    "We were acquired and are moving systems",
+    "Seasonal business, we only need it in spring",
+    "Onboarding the team took longer than expected",
+  ],
 };
 
 interface DemoFlow {
@@ -188,7 +229,7 @@ export interface DemoPayment {
 /** All demo rows, computed in memory (pure and deterministic for a given day). */
 export function demoData(today: Date) {
   const rnd = prng(42);
-  const banditRnd = seeded(3);
+  const banditRnd = seeded(4);
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)]!;
   const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - DEMO_DAYS * DAY);
   const thisMonth = { m: today.getUTCMonth() + 1, y: today.getUTCFullYear() };
@@ -198,9 +239,11 @@ export function demoData(today: Date) {
     const first = FIRST[i % FIRST.length]!;
     const last = LAST[(i * 7) % LAST.length]!;
     const eur = i % 5 === 2;
-    // Most customers predate the window; about 30% sign up during it (low tenure is an at-risk signal).
-    const joinsLater = rnd() < 0.3;
-    const since = joinsLater ? new Date(start.getTime() + Math.floor(rnd() * (DEMO_DAYS - 3)) * DAY + 9 * 3600_000) : new Date(start.getTime() - Math.floor(rnd() * 700 + 1) * DAY);
+    // About 20% predate the window; the rest sign up during it, more each month (the demo SaaS is growing).
+    const joinsLater = rnd() < 0.8;
+    const since = joinsLater
+      ? new Date(start.getTime() + Math.floor(rnd() ** (1 / 1.7) * (DEMO_DAYS - 3)) * DAY + 9 * 3600_000)
+      : new Date(start.getTime() - Math.floor(rnd() * 700 + 1) * DAY);
     // Cards: about 3% expire this month, 3% next month, the rest over the next four years.
     const c = rnd();
     const ahead = c < 0.03 ? 0 : c < 0.06 ? 1 : 2 + Math.floor(rnd() * 46);
@@ -225,7 +268,8 @@ export function demoData(today: Date) {
     };
   });
 
-  // Cancel sessions: 8 a day six months ago, about 15 a day now (the demo SaaS is growing, and so is churn).
+  // Cancel sessions: one or two a day two years ago, about 13 a day now (more customers, more cancel clicks).
+  const fbTurn: Record<string, number> = {};
   const sessions: DemoSession[] = [];
   const fl = demoFlows();
   // Once someone cancels they are gone: no later cancel flows and no later failed renewals.
@@ -242,7 +286,7 @@ export function demoData(today: Date) {
   };
   for (let d = 0; d < DEMO_DAYS; d++) {
     const t = d / DEMO_DAYS;
-    const n = Math.max(3, Math.round(8 + 7 * t + (rnd() - 0.5) * 5));
+    const n = Math.max(1, Math.round(1 + 11.5 * t ** 2.2 + (rnd() - 0.5) * (2 + 4 * t)));
     for (let k = 0; k < n; k++) {
       const startedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 3) * 3600_000 + Math.floor(rnd() * 60) * 60_000);
       const person = pickPerson(startedAt);
@@ -273,7 +317,7 @@ export function demoData(today: Date) {
       const abandon = rnd() < 0.07;
       const saved = !abandon && Boolean(offer) && rnd() < (TRUE_RATE[offer!.id] ?? 0.25) + lift;
       const fbKey = reasonId === "price" ? "price" : reasonId === "missing" ? "missing" : reasonId === "switching" ? "switching" : reasonId === "other" ? "other" : null;
-      const feedback = fbKey && (reason.followUp || rnd() < 0.3) && rnd() < 0.75 ? pick(FEEDBACK[fbKey]!) : null;
+      const feedback = fbKey && (reason.followUp || rnd() < 0.3) && rnd() < 0.75 ? FEEDBACK[fbKey]![(fbTurn[fbKey] = (fbTurn[fbKey] ?? -1) + 1) % FEEDBACK[fbKey]!.length]! : null;
       if (offer && !abandon) {
         const key = `${flow}:${reasonId}:${offer.id}`;
         const st = arms.get(key) ?? { accepted: 0, declined: 0 };
@@ -287,11 +331,11 @@ export function demoData(today: Date) {
     }
   }
 
-  // Failed payments: about 3 a day; roughly 60% of the closed ones recovered; the last week still open.
+  // Failed payments: under one a day two years ago, about 3 a day now; roughly 60% of the closed ones recovered; the last week still open.
   const payments: DemoPayment[] = [];
   const declines = ["Your card has insufficient funds.", "Your card has expired.", "Your card was declined.", "Your card does not support this type of purchase."];
   for (let d = 0; d < DEMO_DAYS; d++) {
-    const k = Math.floor(rnd() * 9) + 1;
+    const k = Math.floor(rnd() * (1 + 7 * (d / DEMO_DAYS) ** 1.3)) + (rnd() < 0.5 ? 1 : 0);
     for (let j = 0; j < k; j++) {
       const person = Math.floor(rnd() * people.length);
       const failedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 1) * 3600_000);
@@ -415,8 +459,12 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     .values(demoFlows().map((f) => ({ ...f, workspaceId: wsId })))
     .returning({ id: flows.id });
   const { people, sessions, payments } = demoData(today);
-  const evs: (typeof events.$inferInsert)[] = [];
+  // Events are built per person first (customer ids come after the insert), so each customer's "last change"
+  // can be its newest event instead of the time of seeding.
+  type DemoEvent = Omit<typeof events.$inferInsert, "customerId" | "workspaceId"> & { person: number };
+  const evs: DemoEvent[] = [];
   const lc = lifecycle;
+  const brand = (t: string) => t.replace("{brand}", "Acme Analytics");
 
   // Lifecycle emails that were already due by today, with the claim columns the cron job would have set.
   const extra = people.map((p) => {
@@ -441,6 +489,41 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     return row;
   });
 
+  people.forEach((p, i) => {
+    const x = extra[i]!;
+    if (x.cardNoticeAt && x.cardNoticeFor) evs.push({ person: i, type: "card_expiry_email", detail: brand(lc.cardExpiry.subject), at: x.cardNoticeAt });
+    if (x.pauseNoticeFor) evs.push({ person: i, type: "pause_reminder_email", detail: brand(lc.pauseEnding.subject).replace("{date}", longDate(x.pauseNoticeFor)), at: new Date(x.pauseNoticeFor.getTime() - lc.pauseEnding.days * DAY) });
+    // Earlier cards: about one active customer in 25 was warned in the last two months and has since added a new card.
+    if (p.status !== "canceled" && i % 25 === 3 && p.customerSince.getTime() < today.getTime() - 90 * DAY) {
+      evs.push({ person: i, type: "card_expiry_email", detail: brand(lc.cardExpiry.subject), at: new Date(today.getTime() - ((i * 7) % 58 + 1) * DAY - 5 * 3600_000) });
+      evs.push({ person: i, type: "card_updated", detail: "New card added after the expiry reminder", at: new Date(today.getTime() - ((i * 7) % 58) * DAY - 3 * 3600_000) });
+    }
+    if (x.winbackSentAt) evs.push({ person: i, type: "winback_email", detail: brand(lc.winback.subject), at: x.winbackSentAt });
+  });
+
+  const fl = demoFlows();
+  for (const s of sessions) {
+    const p = people[s.person]!;
+    const offer = fl[s.flow]!.offers.find((o) => o.id === s.offerId);
+    const completedAt = s.outcome ? new Date(s.startedAt.getTime() + 90_000) : null;
+    evs.push({ person: s.person, type: "flow_opened", detail: `Flow "${fl[s.flow]!.name}"`, amountCents: p.mrrCents, currency: p.currency, at: s.startedAt });
+    evs.push({ person: s.person, type: "survey_answered", detail: `${DEFAULT_REASONS.find((r) => r.id === s.reasonId)!.label}${s.feedback ? `: "${s.feedback}"` : ""}`, at: new Date(s.startedAt.getTime() + 40_000) });
+    if (s.outcome === "saved") evs.push({ person: s.person, type: "saved", detail: `Accepted: ${offer?.title ?? s.offerKind}`, amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
+    if (s.outcome === "canceled") evs.push({ person: s.person, type: "canceled", detail: "Cancelled at period end", amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
+  }
+  payments.forEach((pm, i) => {
+    const p = people[pm.person]!;
+    const amount = p.interval === "year" ? p.mrrCents * 12 : p.mrrCents;
+    evs.push({ person: pm.person, type: "payment_failed", detail: `Invoice in_demo${5000 + i}: ${pm.reason}`, amountCents: amount, currency: p.currency, at: pm.failedAt });
+    for (let e = 0; e < pm.emailsSent; e++) evs.push({ person: pm.person, type: "dunning_email", detail: `Email ${e + 1}: ${brand(DEFAULT_DUNNING[e]!.subject)}`, at: new Date(pm.failedAt.getTime() + DEFAULT_DUNNING[e]!.day * DAY + 3600_000) });
+    if (pm.status === "recovered") evs.push({ person: pm.person, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
+    if (pm.status === "lost") evs.push({ person: pm.person, type: "subscription_ended", detail: "Ended after failed payments", at: pm.resolvedAt! });
+  });
+  const past = evs.filter((e) => e.at && e.at <= today);
+  // A customer's last change: their newest event, else the day they signed up.
+  const lastChange = people.map((p) => p.customerSince);
+  for (const e of past) if (e.at! > lastChange[e.person]!) lastChange[e.person] = e.at!;
+
   const custRows: { id: number }[] = [];
   await insertAll(
     people.map((p, i) => ({
@@ -460,39 +543,21 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       pauseResumesAt: p.pauseResumesAt,
       discountEndsAt: p.discountEndsAt,
       canceledAt: p.canceledAt,
+      updatedAt: lastChange[i]!,
       ...extra[i],
     })),
-    500,
+    1000,
     async (chunk) => custRows.push(...(await db.insert(customers).values(chunk).returning({ id: customers.id }))),
   );
-  people.forEach((p, i) => {
-    const cid = custRows[i]!.id;
-    const x = extra[i]!;
-    if (x.cardNoticeAt && x.cardNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "card_expiry_email", detail: lc.cardExpiry.subject.replace("{brand}", "Acme Analytics"), at: x.cardNoticeAt });
-    if (x.pauseNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "pause_reminder_email", detail: lc.pauseEnding.subject.replace("{brand}", "Acme Analytics").replace("{date}", longDate(x.pauseNoticeFor)), at: new Date(x.pauseNoticeFor.getTime() - lc.pauseEnding.days * DAY) });
-    // Earlier cards: about one active customer in 25 was warned in the last two months and has since added a new card.
-    if (p.status !== "canceled" && i % 25 === 3 && p.customerSince.getTime() < today.getTime() - 90 * DAY) {
-      evs.push({ workspaceId: wsId, customerId: cid, type: "card_expiry_email", detail: lc.cardExpiry.subject.replace("{brand}", "Acme Analytics"), at: new Date(today.getTime() - ((i * 7) % 58 + 1) * DAY - 5 * 3600_000) });
-      evs.push({ workspaceId: wsId, customerId: cid, type: "card_updated", detail: "New card added after the expiry reminder", at: new Date(today.getTime() - ((i * 7) % 58) * DAY - 3 * 3600_000) });
-    }
-    if (x.winbackSentAt) evs.push({ workspaceId: wsId, customerId: cid, type: "winback_email", detail: lc.winback.subject.replace("{brand}", "Acme Analytics"), at: x.winbackSentAt });
-  });
 
-  const fl = demoFlows();
   const sessionRows = sessions.map((s, i) => {
     const p = people[s.person]!;
-    const cid = custRows[s.person]!.id;
     const offer = fl[s.flow]!.offers.find((o) => o.id === s.offerId);
-    const completedAt = s.outcome ? new Date(s.startedAt.getTime() + 90_000) : null;
-    evs.push({ workspaceId: wsId, customerId: cid, type: "flow_opened", detail: `Flow "${fl[s.flow]!.name}"`, amountCents: p.mrrCents, currency: p.currency, at: s.startedAt });
-    evs.push({ workspaceId: wsId, customerId: cid, type: "survey_answered", detail: `${DEFAULT_REASONS.find((r) => r.id === s.reasonId)!.label}${s.feedback ? `: "${s.feedback}"` : ""}`, at: new Date(s.startedAt.getTime() + 40_000) });
-    if (s.outcome === "saved") evs.push({ workspaceId: wsId, customerId: cid, type: "saved", detail: `Accepted: ${offer?.title ?? s.offerKind}`, amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
-    if (s.outcome === "canceled") evs.push({ workspaceId: wsId, customerId: cid, type: "canceled", detail: "Cancelled at period end", amountCents: p.mrrCents, currency: p.currency, at: completedAt! });
     return {
       id: `demo_${String(i).padStart(27, "0")}`.slice(0, 32),
       workspaceId: wsId,
       flowId: flowRows[s.flow]!.id,
-      customerId: cid,
+      customerId: custRows[s.person]!.id,
       subscriptionId: `sub_demo${1000 + s.person}`,
       locale: s.locale,
       mrrCents: p.mrrCents,
@@ -506,24 +571,18 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       offerShown: Boolean(s.offerId) && s.outcome !== null,
       outcome: s.outcome,
       startedAt: s.startedAt,
-      completedAt,
+      completedAt: s.outcome ? new Date(s.startedAt.getTime() + 90_000) : null,
     };
   });
-  await insertAll(sessionRows, 400, (chunk) => db.insert(cancelSessions).values(chunk));
+  await insertAll(sessionRows, 800, (chunk) => db.insert(cancelSessions).values(chunk));
 
   const payRows = payments.map((pm, i) => {
     const p = people[pm.person]!;
-    const cid = custRows[pm.person]!.id;
-    const amount = p.interval === "year" ? p.mrrCents * 12 : p.mrrCents;
-    evs.push({ workspaceId: wsId, customerId: cid, type: "payment_failed", detail: `Invoice in_demo${5000 + i}: ${pm.reason}`, amountCents: amount, currency: p.currency, at: pm.failedAt });
-    for (let e = 0; e < pm.emailsSent; e++) evs.push({ workspaceId: wsId, customerId: cid, type: "dunning_email", detail: `Email ${e + 1}: ${DEFAULT_DUNNING[e]!.subject.replace("{brand}", "Acme Analytics")}`, at: new Date(pm.failedAt.getTime() + DEFAULT_DUNNING[e]!.day * DAY + 3600_000) });
-    if (pm.status === "recovered") evs.push({ workspaceId: wsId, customerId: cid, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
-    if (pm.status === "lost") evs.push({ workspaceId: wsId, customerId: cid, type: "subscription_ended", detail: "Ended after failed payments", at: pm.resolvedAt! });
     return {
       workspaceId: wsId,
-      customerId: cid,
+      customerId: custRows[pm.person]!.id,
       invoiceId: `in_demo${5000 + i}`,
-      amountCents: amount,
+      amountCents: p.interval === "year" ? p.mrrCents * 12 : p.mrrCents,
       currency: p.currency,
       status: pm.status,
       failureReason: pm.reason,
@@ -533,7 +592,10 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       resolvedAt: pm.resolvedAt,
     };
   });
-  await insertAll(payRows, 400, (chunk) => db.insert(failedPayments).values(chunk));
-  const past = evs.filter((e) => !e.at || e.at <= today);
-  await insertAll(past, 800, (chunk) => db.insert(events).values(chunk));
+  await insertAll(payRows, 800, (chunk) => db.insert(failedPayments).values(chunk));
+  await insertAll(
+    past.map(({ person, ...e }) => ({ ...e, workspaceId: wsId, customerId: custRows[person]!.id })),
+    1500,
+    (chunk) => db.insert(events).values(chunk),
+  );
 }
