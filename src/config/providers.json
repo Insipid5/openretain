@@ -1,0 +1,44 @@
+{
+  "_comment": "Connections UX, data-driven. Every field needs a 'Where do I find this?' helper: 1-4 concrete steps, deep links (https) to the exact settings page, never an empty step. forge_check's `connections` gate enforces it. Secrets are stored encrypted and shown masked; non-secret values are kept so a reconnect never asks for them again.",
+  "providers": [
+    {
+      "id": "acme",
+      "name": "Acme API",
+      "description": "Example provider: replace with the service your app reads from.",
+      "allowHostSuffixes": [],
+      "fields": [
+        {
+          "name": "baseUrl",
+          "label": "API base URL",
+          "kind": "url",
+          "placeholder": "https://api.acme.io",
+          "help": [
+            { "text": "Open Acme and go to Settings › Developers.", "href": "https://example.org/acme/settings/developers", "linkText": "Settings › Developers" },
+            { "text": "Copy the address shown under API endpoint (it starts with https://)." }
+          ]
+        },
+        {
+          "name": "accountId",
+          "label": "Account ID",
+          "kind": "text",
+          "placeholder": "acc_123456",
+          "pattern": "^[A-Za-z0-9_-]{3,64}$",
+          "help": [
+            { "text": "In Acme, open Settings › Account.", "href": "https://example.org/acme/settings/account", "linkText": "Settings › Account" },
+            { "text": "Copy the value next to Account ID (it starts with acc_)." }
+          ]
+        },
+        {
+          "name": "token",
+          "label": "API token",
+          "kind": "secret",
+          "placeholder": "paste the token",
+          "help": [
+            { "text": "In Acme, open Settings › API tokens.", "href": "https://example.org/acme/settings/tokens", "linkText": "Settings › API tokens" },
+            { "text": "Click Create token, give it read-only access, and copy it right away: Acme shows it once." }
+          ]
+        }
+      ]
+    }
+  ]
+}

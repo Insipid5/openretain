@@ -1,0 +1,134 @@
+# forge.yaml: the one project file every oss-forge script reads. Fill the empty strings, then /oss-forge:status.
+root: .
+features_file: features.yaml
+
+name: OpenRetain
+slug: openretain
+tagline: The open-source alternative to Churnkey.
+headline: ""                 # benefit line, e.g. "Know your true profit, every day."
+about: The open-source alternative to Churnkey. Self-host free.
+category: ""                 # e.g. "Shopify profit dashboard" (HN titles lead with this)
+audience: ""
+pitch: ""                    # 2-3 sentences: what it is, who it replaces, self-host
+license: AGPL-3.0-only
+version: 0.1.0
+repo: https://github.com/Insipid5/openretain
+links: {site: "", demo: "", docs: "", discord: "", x: ""}
+
+competitor:
+  name: Churnkey
+  url: ""
+  price: "about $250/month"         # the PAID entry price, with "about" if second-hand
+  price_note: ""             # e.g. "paid plans; a free plan exists"
+  contract: ""
+  checked: ""
+  complaints: []
+
+brand:
+  colors:
+    light: {bg: "#F6F7F7", ink: "#101418", accent: "#2F6FEB"}
+    dark: {bg: "#0E1215", accent: "#6EA0FF"}
+  fonts: {}                  # {display: {family, file: path/to.woff2}, text: {...}}
+  logo: {}                   # {lockup_light, lockup_dark, favicon}
+  tags: []
+
+app:
+  dir: .
+  demo_cmd: npm run demo -- -p {port}
+  port: 3417
+  ready_path: /api/health
+  theme: {}
+  commands:
+    lint: npm run lint
+    typecheck: npm run typecheck
+    test: npm test
+    build: npm run build
+    e2e: npm run test:e2e
+  auth_guard:
+    files: ["src/app/(app)/**/page.tsx", "src/lib/data.ts"]
+    pattern: requireViewer\(
+  providers_file: src/config/providers.json    # connections gate: every field has non-empty helper steps
+  e2e_postgres: npm run test:e2e:pg              # e2e-pg gate (needs E2E_DATABASE_URL; agent_env.py --pg starts one)
+  api_versions: []           # [{name, file, pattern: 'VERSION = "(v[\d.]+)"', expires: YYYY-MM-DD}]
+
+design:
+  directions_file: design/directions.yaml       # phase 4: 3 directions -> boards + motion -> owner picks
+  picked: ""                                    # id of the picked direction (design.py pick writes it)
+
+parity:
+  file: research/parity.yaml                    # phase 2: features from real reviews + incumbent's table
+  max_incumbent_wins: 3                         # compare gate: more rows where they win than this = WARN
+
+ops:
+  services: [github, railway, brevo]            # owner_checklist.py builds ONE ordered checklist from ops/*.yaml
+  railway: {project: "", service: "", domain: ""}
+  polar: {org: "", products: []}
+
+visuals:
+  images_dir: docs/images
+  desktop: {viewport: 1440x900, scale: 2}
+  mobile: {viewport: 390x844, scale: 2}
+  routes:
+    - {path: /, name: overview, delay: 400}
+    - {path: /settings, name: settings, delay: 300, caption: Settings}
+    - {path: /connections, name: connections, delay: 300, caption: Connections}
+  mobile_routes: [{path: /, name: mobile, clip_height: 1000}]
+  overflow_paths: [/, /settings, /connections, /team]
+  hero: overview
+  banner_shot: overview
+  social_theme: light
+  demo:
+    viewport: 1280x800
+    theme: light
+    steps:
+      - goto: /
+      - wait: 1200
+      - click: "nav[aria-label='Main'] a:text-is('Settings')"
+      - wait: 1200
+      - click: "nav[aria-label='Main'] a:text-is('Overview')"
+      - wait: 1200
+    caption: Clicking through the demo
+  budgets: {social_kb: 1000, png_kb: 900, gif_mb: 5, mp4_mb: 10}
+
+readme:
+  why: []
+  quickstart:
+    needs: "[Node.js](https://nodejs.org) 20.9 or newer. No database and no API keys."
+    commands:
+      - git clone https://github.com/Insipid5/openretain.git && cd openretain
+      - npm install
+      - npm run demo
+    after: Open http://127.0.0.1:3000. The demo is read-only.
+  selfhost: |
+    Set `ADMIN_PASSWORD` (12+ characters) and `APP_SECRET` (`openssl rand -base64 32`), then `docker compose up -d`.
+    Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
+    Every variable is described in [docs/environment.md](docs/environment.md).
+  costs: []
+  stack:
+    - "[Next.js](https://nextjs.org): app, server rendering and API routes"
+    - "[Drizzle ORM](https://orm.drizzle.team) with Postgres, or the embedded [PGlite](https://pglite.dev) by default"
+    - "[Vitest](https://vitest.dev) and [Playwright](https://playwright.dev): unit and end-to-end tests"
+  status: []
+  extra_sections: []
+
+site: {hero_cta: Run it yourself, faq: []}
+
+compare:
+  footer: ""
+  rows:
+    - {feature: Price, values: ["Free to self-host", "about $250/month"]}
+    - {feature: Source code you can read and change, values: [yes, no]}
+    - {feature: Data stays in your own database, values: [yes, no]}
+  tail_rows: []
+
+launch:
+  maker: ""
+  built_with_ai: true
+  hn_title: ""
+  niche_subreddits: []
+  topics: [self-hosted, open-source]
+  feedback_asks: []
+  awesome_lists:
+    - {name: awesome-selfhosted, url: "https://github.com/awesome-selfhosted/awesome-selfhosted-data", rule: "first release must be more than 4 months old"}
+    - {name: awesome-open-source-saas-alternatives, url: "https://github.com/Anil-matcha/awesome-open-source-saas-alternatives", rule: "replaces a paid SaaS"}
+    - {name: OpenAlternative, url: "https://openalternative.co/submit", rule: "submit form"}

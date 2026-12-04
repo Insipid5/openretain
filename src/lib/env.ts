@@ -1,0 +1,41 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+export { MIN_PASSWORD_LENGTH, productionConfigErrors } from "./config-check";
+
+const truthy = (v: string | undefined) => v === "1" || v?.toLowerCase() === "true";
+
+export const env = {
+  demo: truthy(process.env.DEMO),
+  databaseUrl: process.env.DATABASE_URL || undefined,
+  dataDir: path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR || "./data"),
+  adminPassword: process.env.ADMIN_PASSWORD || undefined,
+  cronSecret: process.env.CRON_SECRET || undefined,
+  production: process.env.NODE_ENV === "production",
+  /** "multi": the owner can add workspaces (one per store, client or team). Default: one workspace. */
+  multiWorkspace: (process.env.WORKSPACES ?? "").toLowerCase() === "multi",
+  defaultTheme: process.env.DEFAULT_THEME || undefined,
+  /** Public URL of this install, for invitation links in emails (else taken from the request). */
+  publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, "") || undefined,
+};
+
+let cachedSecret: string | undefined;
+
+/**
+ * Secret used for token encryption and session signing.
+ * Uses APP_SECRET when set. In development (only) it generates one and stores it
+ * in the data directory so a fresh `npm run dev` works without any configuration.
+ */
+export function appSecret(): string {
+  if (cachedSecret) return cachedSecret;
+  if (process.env.APP_SECRET) return (cachedSecret = process.env.APP_SECRET);
+  if (env.production && !env.demo) throw new Error("APP_SECRET is not set. Generate one with `openssl rand -base64 32` and restart.");
+  const file = path.join(env.dataDir, ".app-secret");
+  if (existsSync(file)) return (cachedSecret = readFileSync(file, "utf8").trim());
+  mkdirSync(env.dataDir, { recursive: true });
+  const generated = randomBytes(32).toString("base64url");
+  writeFileSync(file, generated, { mode: 0o600 });
+  console.warn(`[env] APP_SECRET is not set; generated one at ${file} for development.`);
+  return (cachedSecret = generated);
+}

@@ -1,0 +1,46 @@
+/*
+ * Theme tokens, written by oss-forge design.py from the direction the owner picked (phase 4).
+ * Components use only these variables; a theme is a token set, light and dark.
+ * [data-theme] and [data-mode] sit on <html>, set on the server from cookies (no flash).
+ */
+:root, [data-theme="brand"] {
+  --bg: #F6F7F7; --surface: #ffffff; --ink: #101418; --text: #1e252b; --muted: #5c6670; --rule: #dde2e6;
+  --accent: #2F6FEB; --on-accent: #ffffff; --danger: #c0392b; --radius: 12px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif; --font-num: var(--font-ui);
+}
+[data-theme="brand"][data-mode="dark"] {
+  --bg: #0E1215; --surface: #161b20; --ink: #f1f4f6; --text: #d6dce1; --muted: #8d99a3; --rule: #263038;
+  --accent: #6EA0FF; --on-accent: #0b0f12; --danger: #ff7a6b;
+}
+[data-theme="paper"] {
+  --bg: #f5f0e6; --surface: #fffdf8; --ink: #1d1a14; --text: #2d2920; --muted: #6f675a; --rule: #e2d9c8;
+  --accent: #9a3b1f; --on-accent: #fffdf8; --danger: #b3261e; --radius: 4px;
+  --font-ui: "Iowan Old Style", Georgia, serif; --font-num: Georgia, serif;
+}
+[data-theme="paper"][data-mode="dark"] {
+  --bg: #1b1813; --surface: #24201a; --ink: #f3ecdf; --text: #e2d9c8; --muted: #a59b88; --rule: #3a342a;
+  --accent: #e08a62; --on-accent: #1b1813; --danger: #ff8a80;
+}
+[data-theme="mono"] {
+  --bg: #ffffff; --surface: #ffffff; --ink: #000000; --text: #111111; --muted: #555555; --rule: #000000;
+  --accent: #ff4f00; --on-accent: #000000; --danger: #d00000; --radius: 0px;
+  --font-ui: ui-sans-serif, system-ui, sans-serif; --font-num: ui-monospace, "SF Mono", Menlo, monospace;
+}
+[data-theme="mono"][data-mode="dark"] {
+  --bg: #000000; --surface: #0a0a0a; --ink: #ffffff; --text: #eeeeee; --muted: #9a9a9a; --rule: #ffffff;
+  --accent: #ff6a1f; --on-accent: #000000; --danger: #ff5252;
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="brand"][data-mode="system"] {
+    --bg: #0E1215; --surface: #161b20; --ink: #f1f4f6; --text: #d6dce1; --muted: #8d99a3; --rule: #263038;
+    --accent: #6EA0FF; --on-accent: #0b0f12; --danger: #ff7a6b;
+  }
+  [data-theme="paper"][data-mode="system"] {
+    --bg: #1b1813; --surface: #24201a; --ink: #f3ecdf; --text: #e2d9c8; --muted: #a59b88; --rule: #3a342a;
+    --accent: #e08a62; --on-accent: #1b1813; --danger: #ff8a80;
+  }
+  [data-theme="mono"][data-mode="system"] {
+    --bg: #000000; --surface: #0a0a0a; --ink: #ffffff; --text: #eeeeee; --muted: #9a9a9a; --rule: #ffffff;
+    --accent: #ff6a1f; --on-accent: #000000; --danger: #ff5252;
+  }
+}

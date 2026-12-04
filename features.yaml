@@ -1,0 +1,62 @@
+# The claims ledger. README, landing page, compare table and launch posts print ONLY what is here,
+# and claims_check.py fails any shipped claim whose evidence is not in the code.
+features:
+  - id: demo
+    title: Demo mode
+    claim: "`npm run demo` starts the app with generated data; no API keys needed"
+    status: shipped
+    evidence:
+      - {path: package.json, pattern: '"demo":'}
+      - {path: src/lib/demo/seed.ts, pattern: "export async function ensureDemoData"}
+    tests:
+      - {path: tests/demo.test.ts, pattern: "deterministic"}
+  - id: encrypted-tokens
+    title: Encrypted API tokens
+    claim: API tokens are encrypted with AES-256-GCM before they are stored
+    status: shipped
+    evidence:
+      - {path: src/lib/crypto.ts, pattern: "aes-256-gcm"}
+      - {path: src/lib/connections.ts, pattern: "encrypt\\("}
+    tests:
+      - {path: tests/crypto.test.ts, pattern: "round-trips"}
+  - id: self-host
+    title: One-container self-hosting
+    claim: Docker Compose with Postgres, or a single Node process with the embedded database
+    status: shipped
+    evidence:
+      - {path: docker-compose.yml, pattern: "postgres"}
+      - {path: src/db/index.ts, pattern: "PGlite"}
+  - id: team
+    title: Team logins with roles
+    claim: owners invite admins and viewers by link or email; every session can be signed out on the server
+    status: shipped
+    evidence:
+      - {path: src/app/team-actions.ts, pattern: "export async function inviteAction"}
+      - {path: src/db/schema.ts, pattern: "ROLES = \\[\"owner\", \"admin\", \"viewer\"\\]"}
+    tests:
+      - {path: e2e/team.spec.ts, pattern: "owner invites a viewer"}
+  - id: two-factor
+    title: Two-factor sign-in
+    claim: authenticator-app codes (TOTP) with single-use recovery codes
+    status: shipped
+    evidence:
+      - {path: src/lib/totp.ts, pattern: "export function verifyTotp"}
+    tests:
+      - {path: tests/accounts.test.ts, pattern: "RFC 6238"}
+  - id: multi-currency
+    title: Several currencies
+    claim: each workspace and connected account keeps its currency; totals convert with cross rates
+    status: shipped
+    evidence:
+      - {path: src/lib/fx.ts, pattern: "export function crossRates"}
+    tests:
+      - {path: tests/fx.test.ts, pattern: "cross rates"}
+  - id: themes
+    title: Themes
+    claim: a theme picker with light, dark and system modes
+    status: shipped
+    evidence:
+      - {path: src/components/theme-picker.tsx, pattern: "radiogroup"}
+    tests:
+      - {path: e2e/theme.spec.ts, pattern: "persists"}
+never_say: []

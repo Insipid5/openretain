@@ -1,0 +1,41 @@
+name: Go public
+
+# Runs once, when the repository is made public (Settings > General > Change visibility), and can be
+# started by hand. It publishes the release for the newest CHANGELOG version and deploys the landing page.
+on:
+  public:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release for the newest CHANGELOG version (skipped if it exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-notes.mjs --publish
+
+  pages:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+        with:
+          # Turns Pages on with "GitHub Actions" as the source if it is still off. If GitHub refuses this for
+          # the workflow token, set Settings > Pages > Source to "GitHub Actions" once and re-run this workflow.
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,89 @@
+import { expect, test } from "@playwright/test";
+import { AUTH_URL, CRON_SECRET } from "../playwright.config";
+import { signIn, signInToOverview } from "./helpers";
+
+/**
+ * A password-protected install with data. Nothing may be readable without a session: not full pages,
+ * not RSC payloads that skip the layout (round-1 review fix 1), not API routes.
+ * Add every new page to PAGES and a string it shows when signed in to SECRETS.
+ */
+test.use({ baseURL: AUTH_URL });
+
+const PAGES = [
+  { path: "/", segments: [] as string[] },
+  { path: "/settings", segments: ["settings"] },
+  { path: "/connections", segments: ["connections"] },
+  { path: "/team", segments: ["team"] },
+  { path: "/account", segments: ["account"] },
+];
+const SECRETS = ["Starter plan 1", "Consulting 1", "subscriptions", "owner@e2e.test"];
+
+function rscHeaders(segments: string[]) {
+  let tree: unknown = ["__PAGE__", {}];
+  for (const s of [...segments].reverse()) tree = [s, { children: tree }];
+  // Next 16 router state: no root-layout flag (a 5th element makes the server answer 500).
+  const state = ["", { children: ["(app)", { children: tree }] }, null, null];
+  return { RSC: "1", "Next-Router-State-Tree": encodeURIComponent(JSON.stringify(state)) };
+}
+
+for (const p of PAGES) {
+  test(`unauthenticated ${p.path} redirects to login and leaks nothing`, async ({ request }) => {
+    const res = await request.get(p.path, { maxRedirects: 0 });
+    expect([303, 307, 308]).toContain(res.status());
+    expect(res.headers()["location"]).toContain("/login");
+    const body = await res.text();
+    for (const s of SECRETS) expect(body).not.toContain(s);
+  });
+
+  test(`unauthenticated RSC request for ${p.path} returns no data`, async ({ request }) => {
+    const res = await request.get(`${p.path}?_rsc=e2e`, { headers: rscHeaders(p.segments), maxRedirects: 0 });
+    // A 500 (a router state header the framework no longer accepts) would pass vacuously: OpenMargin's did.
+    expect(res.status(), p.path).toBeLessThan(500);
+    const body = await res.text();
+    for (const s of SECRETS) expect(body, `${p.path} leaked "${s}"`).not.toContain(s);
+  });
+}
+
+test("API routes need a session or the cron secret", async ({ request }) => {
+  const csv = await request.get("/api/export", { maxRedirects: 0 });
+  expect(csv.status()).toBe(401);
+  expect(await csv.text()).not.toContain("Starter plan");
+  expect((await request.post("/api/cron")).status()).toBe(401);
+  expect((await request.post("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
+  expect((await request.post("/api/cron", { headers: { authorization: `Bearer ${CRON_SECRET}` } })).status()).toBe(200);
+  expect(await (await request.get("/api/health")).json()).toEqual({ ok: true });
+});
+
+test("first sign-in creates the owner; a wrong password is refused; the RSC control returns data", async ({ page }) => {
+  await page.goto("/settings");
+  await expect(page).toHaveURL(/\/login$/);
+  await signIn(page, "owner@e2e.test", "not-the-password");
+  await expect(page.getByText("That email or password is not correct.")).toBeVisible();
+  await signInToOverview(page);
+  // Control: the same crafted request WITH a session returns the page's data (navigating from /settings to /).
+  const res = await page.request.get("/?_rsc=e2e", { headers: rscHeaders(["settings"]) });
+  expect(await res.text()).toContain("Starter plan 1");
+  await page.goto("/team");
+  await expect(page.getByRole("cell", { name: "owner@e2e.test" })).toBeVisible();
+});
+
+test("signing out ends the session on the server, so a copied cookie stops working", async ({ page, browser }) => {
+  await signInToOverview(page);
+  const cookie = (await page.context().cookies()).find((c) => c.name.endsWith("_session"))!;
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  const other = await browser.newContext({ baseURL: AUTH_URL });
+  await other.addCookies([{ name: cookie.name, value: cookie.value, url: AUTH_URL }]);
+  const res = await other.request.get("/", { maxRedirects: 0 });
+  expect(res.headers()["location"]).toContain("/login");
+  await other.close();
+});
+
+test("responses carry security headers", async ({ request }) => {
+  const h = (await request.get("/login")).headers();
+  expect(h["x-frame-options"]).toBe("DENY");
+  expect(h["x-content-type-options"]).toBe("nosniff");
+  expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(h["cross-origin-opener-policy"]).toBe("same-origin");
+  expect(h["strict-transport-security"]).toContain("max-age=");
+});

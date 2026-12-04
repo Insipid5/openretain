@@ -1,0 +1,27 @@
+name: Bug report
+description: Something is wrong or does not start.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Server output
+      description: Paste the relevant lines. Remove tokens and personal data first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v0.1.0 or a commit hash
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How do you run it
+      options: [Docker Compose, npm start, npm run demo / dev, Other]

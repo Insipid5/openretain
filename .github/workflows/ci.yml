@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  check:
+    name: Lint, typecheck, test, build, e2e (embedded PGlite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Dependency audit (fails on high or critical)
+        run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_DEPLOYMENT_ID: ci-${{ github.sha }}
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+        env:
+          NEXT_DEPLOYMENT_ID: ci-${{ github.sha }}
+
+  postgres:
+    name: Tests and e2e on Postgres 16 (what production runs)
+    # PGlite accepts things postgres-js refuses (a JS Date inside a raw sql`` template crashed OpenMargin in
+    # production only). Unit tests with TEST_DATABASE_URL and the WHOLE e2e suite run against real Postgres.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit tests (Postgres-backed ones included)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end tests on Postgres (one database per server)
+        run: npm run test:e2e:pg
+        env:
+          E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432

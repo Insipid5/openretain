@@ -1,0 +1,10 @@
+{
+  "_comment": "Written by oss-forge design.py (phase 4). The first theme is the default; picker=false hides the picker.",
+  "default": "brand",
+  "picker": true,
+  "themes": [
+    { "id": "brand", "name": "OpenRetain", "description": "The house style: brand colours on a quiet neutral ground." },
+    { "id": "paper", "name": "Paper", "description": "Warm off-white paper, ink-black type, a serif for big numbers." },
+    { "id": "mono", "name": "Mono", "description": "High contrast, monospace figures, one signal colour." }
+  ]
+}
