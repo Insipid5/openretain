@@ -199,8 +199,23 @@ html:not([data-printed]) .slip[data-print] .rubber {
   --good: var(--paper-good);
   --bad: var(--paper-bad);
   --warn: #8a5a00;
-  --surface: #fffdf7;
   --surface-2: #f4ede0;
   --border: #ddd2bf;
   --border-strong: var(--paper-rule);
+  --surface: var(--paper);
+  /* actions printed on paper (the sign-in slip): ink buttons and edges, never the dark-mode cream */
+  --primary: var(--paper-ink);
+  --on-primary: #fbf8f1;
+  --control-edge: #8d816f;
+  --ring: #b1261c;
+}
+
+/* The offer is a gift, not an alert: paper with a green ledger edge, not a pink box with a red dash. */
+[data-theme="stamp"] .flow-offer {
+  background: var(--surface);
+  border: 1.5px solid color-mix(in oklab, var(--good) 45%, var(--border));
+  box-shadow: inset 0 0 0 4px color-mix(in oklab, var(--good) 6%, transparent);
+}
+[data-theme="stamp"] .flow-offer .flow-eyebrow {
+  color: var(--good);
 }

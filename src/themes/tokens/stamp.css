@@ -32,6 +32,11 @@
   --primary: light-dark(#1f1a14, #f4ede1);
   --on-primary: light-dark(#fbf8f1, #1a1612);
 
+  /* the cancel flow's main button: typewriter ink, so Continue / Accept offer never look like the red
+     destructive "Cancel subscription" (a workspace brand colour still overrides it) */
+  --flow-primary: var(--primary);
+  --on-flow-primary: var(--on-primary);
+
   --accent: light-dark(#b02c22, #f0675a);
   --on-accent: light-dark(#ffffff, #16130f);
 
@@ -45,7 +50,7 @@
   --nav-border: light-dark(transparent, #2c241d);
 
   /* paper: slips and tickets. Stays light in dark mode */
-  --paper: light-dark(#fffdf7, #f1e9da);
+  --paper: light-dark(#fffdf7, #ddd4c3); /* dark: dimmed so eight cards and the slip do not glare on walnut */
   --paper-ink: #221c15;
   --paper-muted: #6b5f4f;
   --paper-rule: #a8997f;
@@ -54,8 +59,9 @@
   --stamp: light-dark(#c2362b, #d8402f);
 
   /* charts */
-  --chart-saved: light-dark(#1f1a14, #f1e9da);
-  --chart-canceled: light-dark(#c2362b, #f0675a);
+  --chart-saved: light-dark(#1f1a14, #e9e0cf);
+  /* cancelled is muted ink, not the stamp red: red stays for the brand slab, the stamp and real losses */
+  --chart-canceled: light-dark(#c4b498, #6f6151);
   --chart-recovered: light-dark(#1c6b4c, #6fd3a5);
   --chart-grid: light-dark(#e0d6c4, #332b23);
   --chart-axis: light-dark(#7a6e5e, #9c907f);

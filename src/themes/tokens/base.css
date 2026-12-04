@@ -41,6 +41,9 @@
   --danger: var(--bad);
   --radius: var(--radius-panel);
   --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
+  /* The cancel flow's main button; a theme may point it elsewhere (Stamp: ink). */
+  --flow-primary: var(--accent);
+  --on-flow-primary: var(--on-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
