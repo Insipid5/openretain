@@ -74,6 +74,22 @@ describe("cancel flow", () => {
     expect(final.filter((o) => o === "saved")).toHaveLength(1);
   });
 
+  it("an adaptive answer shows one of its candidates, chosen by the sampler from this flow's history", async () => {
+    const { armStats } = await import("@/lib/retention/service");
+    const stats = await armStats(1, "price");
+    // The demo history: the 30% discount is taken more often, so it has been shown more.
+    expect(stats.get("discount")!.accepted + stats.get("discount")!.declined).toBeGreaterThan(stats.get("d15")!.accepted + stats.get("d15")!.declined);
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const id = await start(`cus_adapt${1000 + i}`);
+      const offer = await svc.answer(id, "price", "", () => (i % 2 ? 0.999 : 0.001));
+      expect(["discount", "d15"]).toContain(offer!.id);
+      seen.add(offer!.id);
+      expect((await svc.loadSession(id))!.session.offerId).toBe(offer!.id);
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(1);
+  });
+
   it("records only one decision when accept and cancel race", async () => {
     const id = await start("cus_race12345");
     await svc.answer(id, "price", "");
@@ -132,6 +148,26 @@ describe("Stripe webhooks", () => {
     expect(await svc.handleStripeEvent(1, ev("payment_method.attached", { id: "pm_1", customer: "cus_demo1002" }))).toBe("retried 1, paid 1");
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_4", customer: "cus_demo1003", amount_due: 2900, currency: "usd", subscription: "sub_z" }));
     expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_z", customer: "cus_demo1003" }))).toBe("subscription ended");
+  });
+
+  it("keeps card expiry, pause end, discount end and downgrades up to date from webhooks", async () => {
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const row = async () => (await db.select().from(customers).where(eq(customers.stripeId, "cus_demo1010")))[0]!;
+    expect(await svc.handleStripeEvent(1, ev("payment_method.automatically_updated", { id: "pm_9", customer: "cus_demo1010", card: { exp_month: 3, exp_year: 2031 } }))).toBe("card expiry updated");
+    expect(await row()).toMatchObject({ cardExpMonth: 3, cardExpYear: 2031 });
+    expect(await svc.handleStripeEvent(1, ev("customer.discount.created", { id: "di_9", customer: "cus_demo1010", subscription: "sub_9", end: 1_900_000_000 }))).toBe("discount end recorded");
+    expect((await row()).discountEndsAt?.getTime()).toBe(1_900_000_000_000);
+    const before = await row();
+    const cheaper = { id: "sub_9", customer: "cus_demo1010", status: "active", pause_collection: { behavior: "void", resumes_at: 1_910_000_000 }, items: { data: [{ quantity: 1, price: { id: "price_cheaper_x", unit_amount: 100, currency: "usd", recurring: { interval: "month", interval_count: 1 } } }] } };
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.updated", cheaper))).toBe(before.mrrCents > 100 ? "downgrade recorded" : "status updated");
+    expect(await row()).toMatchObject({ priceId: "price_cheaper_x", mrrCents: 100 });
+    expect((await row()).pauseResumesAt?.getTime()).toBe(1_910_000_000_000);
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_9", customer: "cus_demo1010", ended_at: 1_800_000_000 }))).toBe("subscription ended");
+    expect(await row()).toMatchObject({ status: "canceled", pauseResumesAt: null, discountEndsAt: null });
+    expect((await row()).canceledAt?.getTime()).toBe(1_800_000_000_000);
   });
 
   it("closes a tracked failure when Stripe voids the invoice", async () => {

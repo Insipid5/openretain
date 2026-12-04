@@ -5,6 +5,8 @@ import {
   CircleUser,
   CreditCard,
   LayoutDashboard,
+  Lightbulb,
+  MailCheck,
   MessageSquareQuote,
   PackageOpen,
   Settings2,
@@ -27,11 +29,15 @@ interface Item {
 
 const RETAIN: Item[] = [
   { href: "/", label: "Overview", icon: LayoutDashboard, carry: true },
+  { href: "/why", label: "Why churn changed", icon: Lightbulb, carry: true },
   { href: "/flows", label: "Cancel flows", icon: ShieldHalf },
   { href: "/feedback", label: "Feedback", icon: MessageSquareQuote, carry: true },
   { href: "/customers", label: "Customers", icon: Users },
 ];
-const RECOVER: Item[] = [{ href: "/recovery", label: "Failed payments", icon: CreditCard, carry: true }];
+const RECOVER: Item[] = [
+  { href: "/recovery", label: "Failed payments", icon: CreditCard, carry: true },
+  { href: "/emails", label: "Lifecycle emails", icon: MailCheck },
+];
 const SETUP: Item[] = [
   { href: "/install", label: "Install", icon: PackageOpen },
   { href: "/connections", label: "Connections", icon: Cable },

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { flows, OFFER_KINDS, retentionSettings } from "@/db/schema";
+import { ADAPTIVE, flows, OFFER_KINDS, retentionSettings } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireAdmin, requireOwner, requireViewer } from "@/lib/auth";
 import { RateLimiter } from "@/lib/rate-limit";
@@ -66,7 +66,18 @@ const flowSchema = z
       savedMessage: text(300),
       canceledMessage: text(300),
     }),
-    reasons: z.array(z.object({ id, label: text(120).min(1, "every answer needs a label"), offerId: z.string().max(32).optional(), followUp: z.boolean().optional() })).min(1, "add at least one answer").max(12),
+    reasons: z
+      .array(
+        z.object({
+          id,
+          label: text(120).min(1, "every answer needs a label"),
+          offerId: z.string().max(32).optional(),
+          candidates: z.array(z.string().max(32)).max(4).optional(),
+          followUp: z.boolean().optional(),
+        }),
+      )
+      .min(1, "add at least one answer")
+      .max(12),
     offers: z.array(offerSchema).max(8),
     defaultOfferId: z.string().max(32).nullable(),
     translations: z.record(z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/, "locale like de or pt-BR"), z.record(z.string().max(80), text(400))),
@@ -75,7 +86,14 @@ const flowSchema = z
     const ids = new Set(f.offers.map((o) => o.id));
     if (ids.size !== f.offers.length) ctx.addIssue({ code: "custom", path: ["offers"], message: "two offers share an id" });
     if (new Set(f.reasons.map((r) => r.id)).size !== f.reasons.length) ctx.addIssue({ code: "custom", path: ["reasons"], message: "two answers share an id" });
-    for (const r of f.reasons) if (r.offerId && r.offerId !== "none" && !ids.has(r.offerId)) ctx.addIssue({ code: "custom", path: ["reasons", r.id], message: `points to a missing offer "${r.offerId}"` });
+    for (const r of f.reasons) {
+      if (r.offerId === ADAPTIVE) {
+        const c = r.candidates ?? [];
+        if (c.length < 2 || c.length > 4) ctx.addIssue({ code: "custom", path: ["reasons", r.id], message: "an adaptive answer needs 2 to 4 candidate offers" });
+        if (new Set(c).size !== c.length) ctx.addIssue({ code: "custom", path: ["reasons", r.id], message: "lists the same candidate twice" });
+        for (const o of c) if (!ids.has(o)) ctx.addIssue({ code: "custom", path: ["reasons", r.id], message: `has a missing candidate offer "${o}"` });
+      } else if (r.offerId && r.offerId !== "none" && !ids.has(r.offerId)) ctx.addIssue({ code: "custom", path: ["reasons", r.id], message: `points to a missing offer "${r.offerId}"` });
+    }
     if (f.defaultOfferId && !ids.has(f.defaultOfferId)) ctx.addIssue({ code: "custom", path: ["defaultOfferId"], message: "points to a missing offer" });
     const s = f.segment;
     if (s.minMrr != null && s.maxMrr != null && s.minMrr > s.maxMrr) ctx.addIssue({ code: "custom", path: ["segment", "minMrr"], message: "is above the maximum" });
@@ -218,6 +236,47 @@ export async function rotateKeysAction(): Promise<ActionState> {
     revalidatePath("/install");
     return { ok: true, message: "Rotated. Update the workspace id and secret in your app, and the webhook URL in Stripe." };
   } catch (err) {
+    return fail(err);
+  }
+}
+
+const lifecycleEmail = z.object({
+  enabled: z.boolean(),
+  days: z.number().int().min(1).max(90),
+  subject: text(150).min(1, "every email needs a subject"),
+  body: text(4000).min(1, "every email needs a body"),
+});
+
+const lifecycleSchema = z
+  .object({
+    cardExpiry: lifecycleEmail.refine((e) => e.body.includes("{link}"), "the card-expiry email needs {link}, the update-card link"),
+    pauseEnding: lifecycleEmail.extend({ days: z.number().int().min(1).max(30) }),
+    winback: lifecycleEmail.extend({
+      days: z.number().int().min(1).max(365),
+      url: z.union([z.literal(""), z.string().trim().url().startsWith("https://", "use an https:// link")]).optional(),
+      percentOff: z.number().int().min(0).max(100),
+      durationMonths: z.number().int().min(1).max(36),
+    }),
+  })
+  .superRefine((l, ctx) => {
+    if (l.winback.enabled && !l.winback.body.includes("{link}")) ctx.addIssue({ code: "custom", path: ["winback", "body"], message: "needs {link}, the comeback link" });
+  });
+
+/** Card-expiry, pause-ending and win-back emails (the Emails page). */
+export async function saveLifecycleAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const d = lifecycleSchema.parse(JSON.parse(String(form.get("payload") ?? "{}")));
+    await getSettings(v.workspaceId);
+    const db = await getDb();
+    const lifecycle = { ...d, winback: { ...d.winback, url: d.winback.url || undefined } };
+    await db.update(retentionSettings).set({ lifecycle, updatedAt: new Date() }).where(eq(retentionSettings.workspaceId, v.workspaceId));
+    const on = [d.cardExpiry.enabled && "card expiry", d.pauseEnding.enabled && "pause ending", d.winback.enabled && "win-back"].filter(Boolean);
+    await audit(v, "lifecycle.saved", on.join(", ") || "all off");
+    revalidatePath("/emails");
+    return { ok: true, message: on.length ? `Saved. ${on.join(", ")} emails go out on the next scheduled run.` : "Saved. Lifecycle emails are off." };
+  } catch (err) {
+    if (err instanceof SyntaxError) return { error: "The form could not be read. Reload the page and try again." };
     return fail(err);
   }
 }

@@ -68,7 +68,8 @@ function LivePreview({ f }: { f: FlowInput }) {
   const reason = f.reasons.find((r) => r.id === reasonId) ?? null;
   const offerFor = (r: Reason | null): Offer | null => {
     if (r?.offerId === "none") return null;
-    const id = r?.offerId || f.defaultOfferId;
+    // Adaptive: the preview shows the first candidate; real customers get the one the sampler picks.
+    const id = r?.offerId === "adaptive" ? r.candidates?.[0] : r?.offerId || f.defaultOfferId;
     return f.offers.find((o) => o.id === id) ?? null;
   };
   const offer = offerFor(reason) ?? (reason ? null : f.offers[0] ?? null);
@@ -317,17 +318,50 @@ export function FlowEditor({ flowId, initial, readOnly }: { flowId: number; init
                   </label>
                   <label className="field">
                     Then show
-                    <select value={r.offerId ?? ""} onChange={(e) => setReason(i, { offerId: e.target.value || undefined })}>
+                    <select
+                      value={r.offerId ?? ""}
+                      onChange={(e) =>
+                        setReason(i, {
+                          offerId: e.target.value || undefined,
+                          candidates: e.target.value === "adaptive" ? (r.candidates?.length ? r.candidates : f.offers.slice(0, 2).map((o) => o.id)) : undefined,
+                        })
+                      }
+                    >
                       <option value="">The default offer</option>
                       {f.offers.map((o) => (
                         <option key={o.id} value={o.id}>
                           {o.title || o.id}
                         </option>
                       ))}
+                      <option value="adaptive">Adaptive: the best of 2–4 offers</option>
                       <option value="none">No offer</option>
                     </select>
                   </label>
                 </div>
+                {r.offerId === "adaptive" ? (
+                  <fieldset className="grid gap-2 rounded-[var(--radius-control)] border border-dashed border-border-strong bg-surface px-3 py-2.5" data-testid="adaptive-candidates">
+                    <legend className="px-1 text-[12.5px] font-medium text-fg">Candidates</legend>
+                    <p className="text-[12.5px] text-muted">
+                      Pick 2 to 4. Each customer sees one, chosen by Thompson sampling on how often each was taken for this answer; the better offer is shown more, the others keep a small share.
+                    </p>
+                    <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+                      {f.offers.map((o) => {
+                        const on = (r.candidates ?? []).includes(o.id);
+                        return (
+                          <label key={o.id} className="check">
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={!on && (r.candidates ?? []).length >= 4}
+                              onChange={(e) => setReason(i, { candidates: e.target.checked ? [...(r.candidates ?? []), o.id] : (r.candidates ?? []).filter((x) => x !== o.id) })}
+                            />
+                            {o.title || o.id}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="check">
                     <input type="checkbox" checked={Boolean(r.followUp)} onChange={(e) => setReason(i, { followUp: e.target.checked })} />

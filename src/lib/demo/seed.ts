@@ -2,7 +2,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, instance, retentionSettings, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
 import { chooseAdaptive, seeded } from "@/lib/retention/bandit";
-import { cardExpiresAt, cardKey } from "@/lib/retention/lifecycle";
+import { cardExpiresAt, cardKey, longDate } from "@/lib/retention/lifecycle";
 import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
 
@@ -469,7 +469,12 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     const cid = custRows[i]!.id;
     const x = extra[i]!;
     if (x.cardNoticeAt && x.cardNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "card_expiry_email", detail: lc.cardExpiry.subject.replace("{brand}", "Acme Analytics"), at: x.cardNoticeAt });
-    if (x.pauseNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "pause_reminder_email", detail: lc.pauseEnding.subject.replace("{brand}", "Acme Analytics").replace("{date}", x.pauseNoticeFor.toISOString().slice(0, 10)), at: new Date(x.pauseNoticeFor.getTime() - lc.pauseEnding.days * DAY) });
+    if (x.pauseNoticeFor) evs.push({ workspaceId: wsId, customerId: cid, type: "pause_reminder_email", detail: lc.pauseEnding.subject.replace("{brand}", "Acme Analytics").replace("{date}", longDate(x.pauseNoticeFor)), at: new Date(x.pauseNoticeFor.getTime() - lc.pauseEnding.days * DAY) });
+    // Earlier cards: about one active customer in 25 was warned in the last two months and has since added a new card.
+    if (p.status !== "canceled" && i % 25 === 3 && p.customerSince.getTime() < today.getTime() - 90 * DAY) {
+      evs.push({ workspaceId: wsId, customerId: cid, type: "card_expiry_email", detail: lc.cardExpiry.subject.replace("{brand}", "Acme Analytics"), at: new Date(today.getTime() - ((i * 7) % 58 + 1) * DAY - 5 * 3600_000) });
+      evs.push({ workspaceId: wsId, customerId: cid, type: "card_updated", detail: "New card added after the expiry reminder", at: new Date(today.getTime() - ((i * 7) % 58) * DAY - 3 * 3600_000) });
+    }
     if (x.winbackSentAt) evs.push({ workspaceId: wsId, customerId: cid, type: "winback_email", detail: lc.winback.subject.replace("{brand}", "Acme Analytics"), at: x.winbackSentAt });
   });
 

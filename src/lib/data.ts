@@ -1,17 +1,22 @@
 import "server-only";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, notLike, or, sql } from "drizzle-orm";
 import { cache } from "react";
 import { requireViewer } from "@/lib/auth";
 import { getDb } from "@/db";
-import { auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, users, workspaces } from "@/db/schema";
+import { ADAPTIVE, auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, users, workspaces } from "@/db/schema";
 import { presetRange, type Range } from "@/lib/range";
 import { PROVIDERS } from "@/config/providers";
 import { connectionView } from "@/lib/connections";
-import { missingRates, type FxTable } from "@/lib/fx";
+import { convert, missingRates, type FxTable } from "@/lib/fx";
 import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { getSettings, secretFor } from "@/lib/retention/service";
+import { probabilityBest, seeded } from "@/lib/retention/bandit";
+import { riskScore, type Risk, type RiskInput } from "@/lib/retention/risk";
+import { explainChange } from "@/lib/retention/why";
+import { lifecycleOf } from "@/lib/retention/texts";
+import { formatMoney } from "@/lib/retention/mrr";
 import { env } from "@/lib/env";
 import { getMailer } from "@/lib/mail";
 
@@ -206,6 +211,180 @@ export const getFlow = cache(async (id: number) => {
   const db = await getDb();
   const [f] = await db.select().from(flows).where(and(eq(flows.id, id), eq(flows.workspaceId, v.workspaceId)));
   return f ?? null;
+});
+
+export interface ArmView {
+  offerId: string;
+  label: string;
+  shown: number;
+  accepted: number;
+  declined: number;
+  rate: number | null;
+  /** Probability that this offer has the highest acceptance rate, from the same Beta beliefs the sampler uses. */
+  pBest: number;
+}
+
+/** Per adaptive answer of a flow: how each candidate did (all past decided sessions of this flow). */
+export const adaptiveStats = cache(async (flowId: number) => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const [flow] = await db.select().from(flows).where(and(eq(flows.id, flowId), eq(flows.workspaceId, v.workspaceId)));
+  if (!flow) return [];
+  const adaptive = flow.reasons.filter((r) => r.offerId === ADAPTIVE);
+  if (!adaptive.length) return [];
+  const rows = await db
+    .select({ reasonId: cancelSessions.reasonId, offerId: cancelSessions.offerId, outcome: cancelSessions.outcome, n: sql<number>`count(*)::int` })
+    .from(cancelSessions)
+    .where(and(eq(cancelSessions.workspaceId, v.workspaceId), eq(cancelSessions.flowId, flowId), eq(cancelSessions.offerShown, true), notLike(cancelSessions.id, "pv_%")))
+    .groupBy(cancelSessions.reasonId, cancelSessions.offerId, cancelSessions.outcome);
+  return adaptive.map((r) => {
+    const arms = (r.candidates ?? []).map((id) => {
+      const mine = rows.filter((x) => x.reasonId === r.id && x.offerId === id);
+      const count = (o: string | null) => mine.filter((x) => x.outcome === o).reduce((n, x) => n + x.n, 0);
+      const accepted = count("saved");
+      const declined = count("canceled");
+      return { offerId: id, label: flow.offers.find((o) => o.id === id)?.title ?? id, shown: mine.reduce((n, x) => n + x.n, 0), accepted, declined, rate: accepted + declined ? accepted / (accepted + declined) : null };
+    });
+    const p = probabilityBest(arms.map((a) => ({ id: a.offerId, accepted: a.accepted, declined: a.declined })), seeded(flowId * 31 + r.id.length));
+    return { reasonId: r.id, label: r.label, arms: arms.map((a): ArmView => ({ ...a, pBest: p.get(a.offerId) ?? 0 })) };
+  });
+});
+
+/** Why churn changed: this range against the previous one, ranked drivers in sentences. */
+export const whyData = cache(async (rangeArg: RangeArg) => {
+  const v = await requireViewer();
+  const range = asRange(rangeArg);
+  const db = await getDb();
+  const withPlan = (from: Date, to: Date) =>
+    db
+      .select({ s: cancelSessions, plan: customers.plan, interval: customers.interval })
+      .from(cancelSessions)
+      .leftJoin(customers, eq(customers.id, cancelSessions.customerId))
+      .where(and(eq(cancelSessions.workspaceId, v.workspaceId), gte(cancelSessions.startedAt, from), lt(cancelSessions.startedAt, to), notLike(cancelSessions.id, "pv_%")));
+  const [cur, prev, pays, prevPays, fx, flowList] = await Promise.all([
+    withPlan(range.from, range.to),
+    withPlan(range.prevFrom, range.prevTo),
+    paymentRows(v.workspaceId, range.from, range.to),
+    paymentRows(v.workspaceId, range.prevFrom, range.prevTo),
+    fxNow(),
+    db.select({ id: flows.id, name: flows.name, reasons: flows.reasons, offers: flows.offers }).from(flows).where(eq(flows.workspaceId, v.workspaceId)),
+  ]);
+  const reasonLabels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
+  const offerLabels = new Map<string, string>(flowList.flatMap((f) => f.offers.map((o) => [`${f.id}:${o.id}`, `“${o.title}” in ${f.name}`] as const)));
+  const toWhy = (rows: typeof cur) => rows.map((r) => ({ ...r.s, plan: r.plan, interval: r.interval }));
+  const result = explainChange(
+    { sessions: toWhy(cur), payments: pays.map((p) => p.fp) },
+    { sessions: toWhy(prev), payments: prevPays.map((p) => p.fp) },
+    fx,
+    {
+      reason: (id) => reasonLabels.get(id) ?? id,
+      offer: (flowId, id) => offerLabels.get(`${flowId}:${id}`) ?? `“${id}”`,
+      money: (c) => formatMoney(c, fx.reporting, { compact: Math.abs(c) >= 10_000 }),
+    },
+  );
+  return { ...result, fx, range };
+});
+
+/** Lifecycle facts of customers that the score needs, for one customer or the whole workspace. */
+async function riskInputs(workspaceId: number, customerId?: number) {
+  const db = await getDb();
+  const since90 = since(90);
+  const scope = (col: typeof customers.id | typeof cancelSessions.customerId | typeof failedPayments.customerId | typeof events.customerId) => (customerId ? eq(col, customerId) : undefined);
+  const [list, open, attempts, downgrades] = await Promise.all([
+    db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), ne(customers.status, "canceled"), scope(customers.id))),
+    db
+      .select({ id: failedPayments.customerId, n: sql<number>`count(*)::int` })
+      .from(failedPayments)
+      .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.status, "open"), scope(failedPayments.customerId)))
+      .groupBy(failedPayments.customerId),
+    db
+      .select({ id: cancelSessions.customerId, at: cancelSessions.startedAt, outcome: cancelSessions.outcome, offerKind: cancelSessions.offerKind, completedAt: cancelSessions.completedAt })
+      .from(cancelSessions)
+      .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, since90), notLike(cancelSessions.id, "pv_%"), scope(cancelSessions.customerId)))
+      .orderBy(asc(cancelSessions.startedAt)),
+    db
+      .select({ id: events.customerId, at: events.at })
+      .from(events)
+      .where(and(eq(events.workspaceId, workspaceId), eq(events.type, "downgraded"), gte(events.at, since90), scope(events.customerId))),
+  ]);
+  const openBy = new Map(open.map((o) => [o.id, o.n]));
+  const lastBy = new Map<number, RiskInput["lastAttempt"]>();
+  const downBy = new Map<number, Date>();
+  for (const a of attempts) {
+    if (a.id == null) continue;
+    lastBy.set(a.id, { at: a.at, outcome: a.outcome, offerKind: a.offerKind });
+    // A save by a plan switch is a downgrade too.
+    if (a.outcome === "saved" && a.offerKind === "switch_plan") downBy.set(a.id, a.completedAt ?? a.at);
+  }
+  for (const d of downgrades) if (d.id != null && (!downBy.get(d.id) || downBy.get(d.id)! < d.at)) downBy.set(d.id, d.at);
+  return list.map((c) => ({
+    customer: c,
+    input: {
+      status: c.status,
+      customerSince: c.customerSince,
+      openFailedPayments: openBy.get(c.id) ?? 0,
+      cardExpMonth: c.cardExpMonth,
+      cardExpYear: c.cardExpYear,
+      pauseResumesAt: c.pauseResumesAt,
+      discountEndsAt: c.discountEndsAt,
+      lastAttempt: lastBy.get(c.id) ?? null,
+      downgradedAt: downBy.get(c.id) ?? null,
+    } satisfies RiskInput,
+  }));
+}
+
+/** The 50 customers most likely to churn next, with the reasons, and counts per level. */
+export const atRiskCustomers = cache(async () => {
+  const v = await requireViewer();
+  const now = new Date();
+  const scored = (await riskInputs(v.workspaceId)).map((x) => ({ customer: x.customer, risk: riskScore(x.input, now) })).filter((x) => x.risk.score > 0);
+  scored.sort((a, b) => b.risk.score - a.risk.score || b.customer.mrrCents - a.customer.mrrCents || a.customer.id - b.customer.id);
+  const fx = await fxNow();
+  const mrr = (rows: typeof scored) => rows.reduce((s, x) => s + (convertCents(x.customer.mrrCents, x.customer.currency, fx) ?? 0), 0);
+  const high = scored.filter((x) => x.risk.level === "high");
+  const medium = scored.filter((x) => x.risk.level === "medium");
+  return { top: scored.slice(0, 50), high: high.length, medium: medium.length, low: scored.length - high.length - medium.length, highMrrCents: mrr(high), mediumMrrCents: mrr(medium), currency: fx.reporting };
+});
+
+function convertCents(cents: number, currency: string, fx: Fx): number | null {
+  const v = convert(cents / 100, currency, fx.reporting, fx.table);
+  return v === null ? null : Math.round(v * 100);
+}
+
+export const customerRisk = cache(async (id: number): Promise<Risk | null> => {
+  const v = await requireViewer();
+  const [x] = await riskInputs(v.workspaceId, id);
+  return x ? riskScore(x.input, new Date()) : null;
+});
+
+/** The Emails page: lifecycle settings and what was sent recently. */
+export const lifecycleData = cache(async () => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const settings = await getSettings(v.workspaceId);
+  const types = ["card_expiry_email", "pause_reminder_email", "winback_email"];
+  const [recent, counts] = await Promise.all([
+    db
+      .select({ e: events, name: customers.name, email: customers.email })
+      .from(events)
+      .leftJoin(customers, eq(customers.id, events.customerId))
+      .where(and(eq(events.workspaceId, v.workspaceId), inArray(events.type, types), lte(events.at, new Date())))
+      .orderBy(desc(events.at))
+      .limit(40),
+    db
+      .select({ type: events.type, n: sql<number>`count(*)::int` })
+      .from(events)
+      .where(and(eq(events.workspaceId, v.workspaceId), inArray(events.type, types), gte(events.at, since(30)), lte(events.at, new Date())))
+      .groupBy(events.type),
+  ]);
+  const setup = env.demo
+    ? []
+    : [
+        !env.publicUrl && "PUBLIC_URL (for the update-card and comeback links)",
+        !getMailer() && "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM",
+        !env.cronSecret && "CRON_SECRET, and a job that calls POST /api/cron every hour",
+      ].filter((x): x is string => Boolean(x));
+  return { lifecycle: lifecycleOf(settings.lifecycle), brand: settings.brandName, recent, counts: Object.fromEntries(counts.map((c) => [c.type, c.n])) as Record<string, number>, setup };
 });
 
 export const listCustomers = cache(async (q: string, status: string) => {

@@ -1,0 +1,123 @@
+"use client";
+
+import { CalendarClock, CreditCard, Undo2, type LucideIcon } from "lucide-react";
+import { useActionState, useState } from "react";
+import type { ActionState } from "@/app/actions";
+import { saveLifecycleAction } from "@/app/retention-actions";
+import type { LifecycleEmail, LifecycleSettings } from "@/db/schema";
+import { FormMessage } from "@/components/forms";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+type Kind = keyof LifecycleSettings;
+
+const CARDS: { id: Kind; title: string; icon: LucideIcon; when: string; dayLabel: string; maxDays: number; sentType: string; help: string }[] = [
+  {
+    id: "cardExpiry",
+    title: "Card about to expire",
+    icon: CreditCard,
+    when: "before the card expires",
+    dayLabel: "Days before",
+    maxDays: 90,
+    sentType: "card_expiry_email",
+    help: "Sent once per card, before the first charge fails. {link} opens Stripe's update-card page; {date} is the card's last valid day.",
+  },
+  {
+    id: "pauseEnding",
+    title: "Pause ending",
+    icon: CalendarClock,
+    when: "before a pause ends",
+    dayLabel: "Days before",
+    maxDays: 30,
+    sentType: "pause_reminder_email",
+    help: "Sent once per pause, so billing that restarts is no surprise. {date} is the day billing resumes; {link} updates the card.",
+  },
+  {
+    id: "winback",
+    title: "Win-back",
+    icon: Undo2,
+    when: "after the subscription ended",
+    dayLabel: "Days after",
+    maxDays: 365,
+    sentType: "winback_email",
+    help: "Sent once per cancellation, and never to customers who left long before you turned it on. {link} is your own URL, or a link to a Stripe Checkout for the old plan with the comeback discount.",
+  },
+];
+
+/** Card-expiry, pause-ending and win-back emails: one card each with on/off, timing and the template. */
+export function LifecycleEditor({ initial, readOnly, sent }: { initial: LifecycleSettings; readOnly: boolean; sent: Record<string, number> }) {
+  const [lc, setLc] = useState<LifecycleSettings>(initial);
+  const [state, action, pending] = useActionState<ActionState, FormData>(saveLifecycleAction, {});
+  const set = <K extends Kind>(k: K, patch: Partial<LifecycleSettings[K]>) => setLc((x) => ({ ...x, [k]: { ...x[k], ...patch } }));
+  const payload = JSON.stringify({ ...lc, winback: { ...lc.winback, url: lc.winback.url ?? "", percentOff: lc.winback.percentOff ?? 0, durationMonths: lc.winback.durationMonths ?? 1 } });
+  return (
+    <form className="grid gap-5" action={action} data-form="lifecycle">
+      <input type="hidden" name="payload" value={payload} />
+      <fieldset disabled={readOnly} className="grid min-w-0 gap-5 lg:grid-cols-3">
+        <legend className="sr-only">Lifecycle emails</legend>
+        {CARDS.map((m) => {
+          const e: LifecycleEmail = lc[m.id];
+          const Icon = m.icon;
+          return (
+            <section key={m.id} className="panel grid min-w-0 content-start gap-3.5 px-5 pt-4 pb-5" data-testid={`lifecycle-${m.id}`}>
+              <div className="flex items-start gap-3">
+                <span className={cn("grid size-10 shrink-0 place-items-center rounded-full", e.enabled ? "bg-primary text-on-primary" : "bg-surface-2 text-muted ring-1 ring-border")}>
+                  <Icon className="size-[18px]" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[16px] font-semibold text-fg">{m.title}</h2>
+                  <p className="text-[12.5px] text-muted">
+                    {e.enabled ? `${e.days} ${e.days === 1 ? "day" : "days"} ${m.when}` : "Off"} · {sent[m.sentType] ?? 0} sent in the last 30 days
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <label className="check">
+                  <input type="checkbox" checked={e.enabled} onChange={(ev) => set(m.id, { enabled: ev.target.checked })} />
+                  Send this email
+                </label>
+                <label className="field w-[120px]">
+                  {m.dayLabel}
+                  <input type="number" min={1} max={m.maxDays} value={e.days} onChange={(ev) => set(m.id, { days: Number(ev.target.value) })} />
+                </label>
+              </div>
+              <label className="field">
+                Subject
+                <input value={e.subject} onChange={(ev) => set(m.id, { subject: ev.target.value })} maxLength={150} />
+              </label>
+              <label className="field">
+                Body
+                <textarea rows={7} value={e.body} onChange={(ev) => set(m.id, { body: ev.target.value })} maxLength={4000} />
+              </label>
+              {m.id === "winback" ? (
+                <div className="grid gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/60 p-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="field">
+                      Comeback discount (%)
+                      <input type="number" min={0} max={100} value={lc.winback.percentOff ?? 0} onChange={(ev) => set("winback", { percentOff: Number(ev.target.value) })} />
+                    </label>
+                    <label className="field">
+                      For months
+                      <input type="number" min={1} max={36} value={lc.winback.durationMonths ?? 1} onChange={(ev) => set("winback", { durationMonths: Number(ev.target.value) })} />
+                    </label>
+                  </div>
+                  <label className="field">
+                    Or your own link (optional)
+                    <input value={lc.winback.url ?? ""} placeholder="https://example.com/pricing?coupon=BACK30" onChange={(ev) => set("winback", { url: ev.target.value })} />
+                  </label>
+                </div>
+              ) : null}
+              <p className="text-[12px] leading-relaxed text-muted">{m.help}</p>
+            </section>
+          );
+        })}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={pending || readOnly}>
+          {readOnly ? "Read-only" : pending ? "Saving…" : "Save emails"}
+        </Button>
+        <FormMessage state={state} />
+      </div>
+    </form>
+  );
+}

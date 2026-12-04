@@ -1,12 +1,14 @@
-import { Search } from "lucide-react";
+import { Search, Siren } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
-import { Panel } from "@/components/ui/panel";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { KpiGrid } from "@/components/kpi";
+import { RiskMeter } from "@/components/risk";
 import { requireViewer } from "@/lib/auth";
-import { listCustomers } from "@/lib/data";
+import { atRiskCustomers, listCustomers } from "@/lib/data";
 import { fmtDate, money, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +22,16 @@ const STATUSES = [
   { id: "canceled", label: "Cancelled" },
 ];
 
+const chip = (on: boolean) =>
+  cn(
+    "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors",
+    on ? "border-primary bg-primary text-on-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:text-fg",
+  );
+
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireViewer();
   const sp = await searchParams;
+  if (sp.view === "at-risk") return <AtRisk />;
   const q = String(sp.q ?? "").slice(0, 80);
   const status = String(sp.status ?? "");
   const rows = await listCustomers(q, status);
@@ -47,14 +56,15 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
               key={s.id}
               href={`/customers${qs(s.id)}`}
               aria-current={status === s.id ? "true" : undefined}
-              className={cn(
-                "inline-flex h-8 items-center rounded-full border px-3 text-[13px] font-medium transition-colors",
-                status === s.id ? "border-primary bg-primary text-on-primary" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:text-fg",
-              )}
+              className={chip(status === s.id)}
             >
               {s.label}
             </Link>
           ))}
+          <Link href="/customers?view=at-risk" className={chip(false)}>
+            <Siren className="size-3.5" aria-hidden />
+            At risk
+          </Link>
         </nav>
         <form role="search" className="flex w-full gap-2 sm:w-auto">
           {status ? <input type="hidden" name="status" value={status} /> : null}
@@ -111,6 +121,85 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
           }))}
         />
         {rows.length === 200 ? <p className="border-t border-border px-5 py-3 text-[12.5px] text-muted">Showing the 200 most recent. Search to narrow down.</p> : null}
+      </Panel>
+    </>
+  );
+}
+
+async function AtRisk() {
+  const { top, high, medium, low, highMrrCents, mediumMrrCents, currency } = await atRiskCustomers();
+  return (
+    <>
+      <PageHeader
+        title="Customers"
+        description="The customers most likely to churn next, scored 0–100 from failed payments, expiring cards, discounts and pauses that end soon, recent cancel attempts, downgrades and tenure."
+      />
+      <nav aria-label="Status" className="mb-4 flex flex-wrap gap-1.5">
+        {STATUSES.map((s) => (
+          <Link key={s.id} href={`/customers${s.id ? `?status=${s.id}` : ""}`} className={chip(false)}>
+            {s.label}
+          </Link>
+        ))}
+        <Link href="/customers?view=at-risk" aria-current="true" className={chip(true)}>
+          <Siren className="size-3.5" aria-hidden />
+          At risk
+        </Link>
+      </nav>
+      <KpiGrid
+        className="mb-5"
+        items={[
+          { label: "High risk", value: String(high), sub: "score 50 or more", hint: "Several signals at once, usually a failing payment plus an expiring card or a recent cancel attempt." },
+          { label: "MRR at high risk", short: "High-risk MRR", value: money(highMrrCents, currency), sub: `${currency} per month` },
+          { label: "Medium risk", value: String(medium), sub: "score 25 to 49" },
+          { label: "Watch", value: String(low), sub: `${money(mediumMrrCents, currency)} MRR at medium risk`, hint: "Customers with one small signal, like a new sign-up or a discount that ends next month." },
+        ]}
+      />
+      <Panel className="pt-3">
+        <PanelHeader
+          title="Top 50 at risk"
+          description="Highest score first. Points: payment failing 35 · card expired 25 or expiring 20 · kept by a discount that ends soon 25 · pause ending 20 · cancel attempt in 60 days 15 · downgrade 15 · new customer 10."
+        />
+        <DataTable
+          caption="Customers at risk"
+          testId="at-risk"
+          initialSort={{ key: "score", dir: "desc" }}
+          empty="Nobody is at risk right now."
+          columns={[
+            { key: "customer", label: "Customer" },
+            { key: "score", label: "Risk", numeric: true },
+            { key: "why", label: "Why", hideOnMobile: true, sortable: false },
+            { key: "plan", label: "Plan", hideOnMobile: true },
+            { key: "mrr", label: "MRR", numeric: true },
+          ]}
+          rows={top.map(({ customer: c, risk }) => ({
+            id: c.id,
+            cells: {
+              customer: {
+                node: (
+                  <span className="block min-w-0">
+                    <Link href={`/customers/${c.id}`} className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                      {c.name || c.email || c.stripeId}
+                    </Link>
+                    <span className="block max-w-[260px] truncate text-[12px] text-muted sm:hidden">{risk.reasons[0]?.label}</span>
+                  </span>
+                ),
+                sort: (c.name || c.email || c.stripeId).toLowerCase(),
+              },
+              score: { node: <RiskMeter score={risk.score} level={risk.level} />, sort: risk.score },
+              why: (
+                <span className="flex max-w-[420px] flex-wrap gap-1">
+                  {risk.reasons.map((r) => (
+                    <Badge key={r.label} tone={r.points >= 25 ? "bad" : r.points >= 15 ? "warn" : "neutral"}>
+                      {r.label}
+                    </Badge>
+                  ))}
+                </span>
+              ),
+              plan: { node: <span className="text-fg-2">{c.plan ?? "–"}</span>, sort: c.plan ?? "" },
+              mrr: { node: money(c.mrrCents, c.currency), sort: c.mrrCents },
+            },
+          }))}
+        />
       </Panel>
     </>
   );

@@ -1,4 +1,4 @@
-import { Copy, Eye, Trash2 } from "lucide-react";
+import { Copy, Eye, Shuffle, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { FlowEditor } from "@/components/flow-editor";
 import { createFlowAction, deleteFlowAction, previewFlowAction } from "@/app/retention-actions";
@@ -6,7 +6,11 @@ import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
-import { getFlow } from "@/lib/data";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { adaptiveStats, getFlow, type ArmView } from "@/lib/data";
+import { integer } from "@/lib/format";
+import { pct } from "@/lib/retention/metrics";
+import { cn } from "@/lib/utils";
 import { describeSegment } from "@/lib/retention/segment";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +21,7 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
   const id = Number((await params).id);
   const flow = Number.isInteger(id) ? await getFlow(id) : null;
   if (!flow) notFound();
+  const adaptive = await adaptiveStats(flow.id);
   const locales = ["en", ...Object.keys(flow.translations)];
   return (
     <>
@@ -55,6 +60,23 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
           </>
         }
       />
+      {adaptive.length ? (
+        <Panel className="mb-6" data-testid="adaptive-stats">
+          <PanelHeader
+            title={
+              <span className="inline-flex items-center gap-2">
+                <Shuffle className="size-4 text-muted" aria-hidden /> Adaptive offers
+              </span>
+            }
+            description="For these answers the server picks one candidate per customer by Thompson sampling: a Beta(1 + accepted, 1 + declined) draw per offer from this flow's past sessions, highest draw shown. Better offers get shown more; the others keep a small share so the numbers stay honest."
+          />
+          <div className={cn("grid gap-px border-t border-border bg-border", adaptive.length > 1 && "lg:grid-cols-2")}>
+            {adaptive.map((r) => (
+              <AdaptiveReason key={r.reasonId} label={r.label} arms={r.arms} />
+            ))}
+          </div>
+        </Panel>
+      ) : null}
       <FlowEditor
         flowId={flow.id}
         readOnly={!v.canEdit}
@@ -79,5 +101,57 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
         </form>
       ) : null}
     </>
+  );
+}
+
+function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
+  const lead = [...arms].sort((a, b) => b.pBest - a.pBest)[0];
+  const total = arms.reduce((n, a) => n + a.shown, 0);
+  return (
+    <section className="min-w-0 bg-surface px-5 py-4 lg:last:odd:col-span-full">
+      <h3 className="text-[14px] font-semibold text-fg">“{label}”</h3>
+      <p className="mt-0.5 text-[12.5px] text-muted">
+        {total ? `${integer(total)} times shown. ` : "Not shown yet: every candidate starts even. "}
+        {lead && total ? `${lead.label} leads with a ${pct(lead.pBest)} chance of being the best.` : null}
+      </p>
+      <table className="mt-3 w-full max-w-[760px] text-[13px]">
+        <caption className="sr-only">Candidates for “{label}”</caption>
+        <thead>
+          <tr className="text-left text-muted label">
+            <th scope="col" className="py-1.5 pr-2 font-normal">
+              Offer
+            </th>
+            <th scope="col" className="py-1.5 pr-2 text-right font-normal">
+              Shown
+            </th>
+            <th scope="col" className="py-1.5 pr-2 text-right font-normal">
+              Taken
+            </th>
+            <th scope="col" className="hidden py-1.5 pr-2 text-right font-normal sm:table-cell">
+              Rate
+            </th>
+            <th scope="col" className="py-1.5 text-right font-normal">
+              P(best)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {arms.map((a) => (
+            <tr key={a.offerId} className="border-t border-border">
+              <td className="max-w-[180px] py-2 pr-2">
+                <span className="block truncate font-medium text-fg">{a.label}</span>
+                <span className="block h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+                  <span className={cn("block h-full rounded-full", a === lead && total ? "bg-[var(--chart-recovered)]" : "bg-border-strong")} style={{ width: `${Math.max(3, a.pBest * 100)}%` }} />
+                </span>
+              </td>
+              <td className="py-2 pr-2 text-right num">{integer(a.shown)}</td>
+              <td className="py-2 pr-2 text-right num">{integer(a.accepted)}</td>
+              <td className="hidden py-2 pr-2 text-right num sm:table-cell">{pct(a.rate)}</td>
+              <td className="py-2 text-right font-semibold num">{pct(a.pBest)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

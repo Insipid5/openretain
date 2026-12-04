@@ -1,7 +1,10 @@
 import {
+  ArrowDownRight,
+  CalendarClock,
   CircleCheck,
   CircleX,
   CreditCard,
+  CreditCard as CardIcon,
   DoorOpen,
   Link2,
   Mail,
@@ -10,6 +13,7 @@ import {
   PlugZap,
   RefreshCcw,
   ShieldHalf,
+  Undo2,
   type LucideIcon,
 } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -18,7 +22,8 @@ import { PageHeader } from "@/components/shell/page-header";
 import { StatusBadge } from "@/components/ui/badge";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { getCustomer } from "@/lib/data";
+import { RiskCard } from "@/components/risk";
+import { customerRisk, getCustomer } from "@/lib/data";
 import { fmtDate, fmtDateTime, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +42,14 @@ const EVENT: Record<string, { label: string; icon: LucideIcon; tone: "good" | "b
   payment_recovered: { label: "Payment recovered", icon: RefreshCcw, tone: "good" },
   payment_lost: { label: "Payment written off", icon: OctagonX, tone: "bad" },
   subscription_ended: { label: "Subscription ended", icon: DoorOpen, tone: "bad" },
+  downgraded: { label: "Moved to a cheaper plan", icon: ArrowDownRight, tone: "warn" },
+  card_expiry_email: { label: "Card-expiry email sent", icon: CardIcon, tone: "neutral" },
+  pause_reminder_email: { label: "Pause-ending reminder sent", icon: CalendarClock, tone: "neutral" },
+  winback_email: { label: "Win-back email sent", icon: Undo2, tone: "neutral" },
+  winback_opened: { label: "Opened the comeback link", icon: Link2, tone: "good" },
 };
+
+const monthYear = (m: number | null, y: number | null) => (m && y ? `${String(m).padStart(2, "0")}/${y}` : "–");
 
 const TONE = {
   good: "bg-good-soft text-good",
@@ -49,7 +61,7 @@ const TONE = {
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   await requireViewer();
   const id = Number((await params).id);
-  const data = Number.isInteger(id) ? await getCustomer(id) : null;
+  const [data, risk] = Number.isInteger(id) ? await Promise.all([getCustomer(id), customerRisk(id)]) : [null, null];
   if (!data) notFound();
   const { customer: c, timeline, sessions, payments } = data;
   const saved = sessions.filter((s) => s.outcome === "saved").length;
@@ -68,11 +80,25 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           </div>
           <StatusBadge status={c.status} />
         </div>
-        <dl className="grid grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-4">
+        {risk ? (
+          <div className="border-t border-border">
+            <RiskCard risk={risk} />
+          </div>
+        ) : null}
+        <dl className="grid grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-3">
           {[
             ["Plan", `${c.plan ?? "–"} · ${c.interval === "year" ? "annual" : "monthly"}`],
-            ["Currency", c.currency],
             ["Customer since", fmtDate(c.customerSince)],
+            ["Card expires", monthYear(c.cardExpMonth, c.cardExpYear)],
+            ...(c.status === "canceled"
+              ? [
+                  ["Ended", fmtDate(c.canceledAt)],
+                  ["Currency", c.currency],
+                ]
+              : [
+                  ["Pause ends", c.pauseResumesAt ? fmtDate(c.pauseResumesAt) : "Not paused"],
+                  ["Discount ends", c.discountEndsAt ? fmtDate(c.discountEndsAt) : "No discount"],
+                ]),
             ["Last change", fmtDate(c.updatedAt)],
           ].map(([k, val]) => (
             <div key={k} className="bg-surface px-5 py-3">
