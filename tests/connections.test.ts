@@ -31,4 +31,11 @@ describe("connections UX", () => {
     expect(() => validateConnectionInput(acme, { baseUrl: "http://127.0.0.1:8080", accountId: "acc_123", token: "t" }, [])).toThrow();
     expect(() => validateConnectionInput(acme, { baseUrl: "api.acme.io", accountId: "a b", token: "t" }, [])).toThrow(/does not look right/);
   });
+  it("checks the shape of Stripe and Slack secrets before saving them", () => {
+    const stripe = PROVIDERS.find((p) => p.id === "stripe")!;
+    const slack = PROVIDERS.find((p) => p.id === "slack")!;
+    expect(() => validateConnectionInput(stripe, { secretKey: "pk_live_publishableKey123", webhookSecret: "whsec_abcdefghijkl" }, [])).toThrow(/does not look right/);
+    expect(validateConnectionInput(stripe, { secretKey: "rk_live_abcdefghijkl123", webhookSecret: "whsec_abcdefghijkl" }, []).secrets.secretKey).toBe("rk_live_abcdefghijkl123");
+    expect(() => validateConnectionInput(slack, { webhookUrl: "https://evil.example.com/services/T/B/x" }, [])).toThrow(/does not look right/);
+  });
 });

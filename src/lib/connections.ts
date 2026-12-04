@@ -56,6 +56,7 @@ export function validateConnectionInput(provider: Provider, form: Record<string,
   for (const f of provider.fields) {
     const raw = (form[f.name] ?? "").trim();
     if (f.kind === "secret") {
+      if (raw && f.pattern && !new RegExp(f.pattern).test(raw)) throw new ConnectionInputError(`${f.label} does not look right. "Where do I find this?" shows where to copy it from.`);
       if (raw) secrets[f.name] = raw;
       else if (!saved.includes(f.name)) throw new ConnectionInputError(`Paste the ${f.label}.`);
       continue;

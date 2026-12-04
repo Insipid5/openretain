@@ -13,10 +13,16 @@ const PAGES = [
   { path: "/", segments: [] as string[] },
   { path: "/settings", segments: ["settings"] },
   { path: "/connections", segments: ["connections"] },
+  { path: "/flows", segments: ["flows"] },
+  { path: "/flows/1", segments: ["flows", "1"] },
+  { path: "/customers", segments: ["customers"] },
+  { path: "/feedback", segments: ["feedback"] },
+  { path: "/recovery", segments: ["recovery"] },
+  { path: "/install", segments: ["install"] },
   { path: "/team", segments: ["team"] },
   { path: "/account", segments: ["account"] },
 ];
-const SECRETS = ["Starter plan 1", "Consulting 1", "subscriptions", "owner@e2e.test"];
+const SECRETS = ["Default flow", "Discount first", "maya@northwind", "Too expensive for a team our size", "owner@e2e.test"];
 
 function rscHeaders(segments: string[]) {
   let tree: unknown = ["__PAGE__", {}];
@@ -47,7 +53,7 @@ for (const p of PAGES) {
 test("API routes need a session or the cron secret", async ({ request }) => {
   const csv = await request.get("/api/export", { maxRedirects: 0 });
   expect(csv.status()).toBe(401);
-  expect(await csv.text()).not.toContain("Starter plan");
+  expect(await csv.text()).not.toContain("Too expensive");
   expect((await request.post("/api/cron")).status()).toBe(401);
   expect((await request.post("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
   expect((await request.post("/api/cron", { headers: { authorization: `Bearer ${CRON_SECRET}` } })).status()).toBe(200);
@@ -62,7 +68,7 @@ test("first sign-in creates the owner; a wrong password is refused; the RSC cont
   await signInToOverview(page);
   // Control: the same crafted request WITH a session returns the page's data (navigating from /settings to /).
   const res = await page.request.get("/?_rsc=e2e", { headers: rscHeaders(["settings"]) });
-  expect(await res.text()).toContain("Starter plan 1");
+  expect(await res.text()).toMatch(/\/customers\/\d+/);
   await page.goto("/team");
   await expect(page.getByRole("cell", { name: "owner@e2e.test" })).toBeVisible();
 });

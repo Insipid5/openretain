@@ -24,25 +24,21 @@ async function staleNextAction(page: Page) {
 test("a form sent from an old tab reloads once, fills the values back in and asks to paste the secret again", async ({ page }) => {
   await signInToOverview(page);
   await page.goto("/connections");
-  const form = page.locator('[data-form="connect-acme"]');
-  await form.getByLabel("API base URL").fill("api.acme.io");
-  await form.getByLabel("Account ID").fill("acc_skew_42");
-  const change = form.getByRole("button", { name: "Change" });
-  if (await change.count()) await change.click();
-  await form.getByLabel("API token").fill("tok-skew-NEVER-STORED");
+  const form = page.locator('[data-form="connect-webhook"]');
+  await form.getByLabel("Endpoint URL").fill("https://hooks.example.com/openretain");
+  await form.getByLabel("Signing secret").fill("tok-skew-NEVER-STORED-0123");
 
   const stale = await staleNextAction(page);
   const reloaded = page.waitForEvent("load", { timeout: 15_000 });
-  await form.getByRole("button", { name: /onnect Acme API/ }).click();
+  await form.getByRole("button", { name: /onnect Webhook/ }).click();
   await expect(page.getByText(/The app was updated/).first()).toBeVisible();
   await expect(page.getByText("Something went wrong")).toHaveCount(0);
   await reloaded;
   expect(stale.count).toBe(1);
 
-  const again = page.locator('[data-form="connect-acme"]');
+  const again = page.locator('[data-form="connect-webhook"]');
   await expect(again).toHaveAttribute("data-draft-restored", "");
-  await expect(again.getByLabel("Account ID")).toHaveValue("acc_skew_42");
-  await expect(page.locator('[data-update-reload="paste-again"]')).toContainText("API token");
+  await expect(page.locator('[data-update-reload="paste-again"]')).toContainText("Signing secret");
   expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("tok-skew-NEVER-STORED");
   await page.waitForTimeout(1500);
   await expect(page.getByRole("heading", { level: 1, name: "Connections" })).toBeVisible();

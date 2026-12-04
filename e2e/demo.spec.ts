@@ -3,6 +3,12 @@ import { expect, test } from "@playwright/test";
 /** The public demo: every page renders with data, no console errors, no sideways scroll at 390px, writes refused. */
 const PAGES = [
   { path: "/", heading: "Overview" },
+  { path: "/flows", heading: "Cancel flows" },
+  { path: "/flows/1", heading: "Default flow" },
+  { path: "/feedback", heading: "Feedback" },
+  { path: "/recovery", heading: "Failed payments" },
+  { path: "/customers", heading: "Customers" },
+  { path: "/install", heading: "Install" },
   { path: "/connections", heading: "Connections" },
   { path: "/settings", heading: "Settings" },
   { path: "/team", heading: "Team" },
@@ -26,11 +32,17 @@ for (const p of PAGES) {
   });
 }
 
-test("the demo is read-only and converts every currency into the reporting one", async ({ page }) => {
+test("the demo is read-only and reports in one currency", async ({ page }) => {
   await page.goto("/connections");
   await expect(page.getByRole("button", { name: "Read-only" }).first()).toBeDisabled();
   await page.goto("/");
-  await expect(page.getByText("Total (USD)")).toBeVisible();
+  await expect(page.getByText(/last 30 days, in USD/)).toBeVisible();
   await expect(page.getByText(/Add a rate for/)).toHaveCount(0);
-  await expect(page.getByRole("cell", { name: /€/ }).first()).toBeVisible();
+  await expect(page.getByTestId("saved-mrr")).toHaveText(/\$\d/);
+});
+
+test("the install page never shows a real embed secret in the demo", async ({ page }) => {
+  await page.goto("/install");
+  await expect(page.getByText("ws_demo_acme").first()).toBeVisible();
+  expect(await page.content()).not.toMatch(/sk_ret_[0-9a-f]{20,}/);
 });

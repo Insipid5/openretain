@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { env } from "@/lib/env";
 import { RateLimiter } from "@/lib/rate-limit";
 import { FlowError, startSession } from "@/lib/retention/service";
 
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
       hash: q.get("h"),
       locale: q.get("locale") || req.headers.get("accept-language"),
     });
-    return NextResponse.redirect(new URL(`/flow/${id}`, req.nextUrl.origin), 303);
+    return NextResponse.redirect(new URL(`/flow/${id}`, env.publicUrl ?? req.nextUrl.origin), 303);
   } catch (err) {
     if (err instanceof FlowError) return page(err.status, "We couldn't open the cancel page", err.message);
     console.error(`[flow/start] ${err instanceof Error ? err.message : err}`);
