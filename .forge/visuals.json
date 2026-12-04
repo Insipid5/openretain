@@ -80,12 +80,12 @@
     ],
     "gif": {
       "gif": "docs/images/demo.gif",
-      "gif_mb": 2.24,
+      "gif_mb": 2.26,
       "mp4": "docs/images/demo.mp4",
       "mp4_mb": 0.35,
-      "seconds": 12.9,
+      "seconds": 13.2,
       "attempts": [
-        "12fps/960px/256c=2.24MB"
+        "12fps/960px/256c=2.26MB"
       ],
       "ok": true
     },
@@ -245,7 +245,7 @@
       },
       {
         "file": "mobile-dark.png",
-        "before_kb": 138,
+        "before_kb": 136,
         "after_kb": 53,
         "action": "palette",
         "size": [
@@ -256,8 +256,8 @@
       },
       {
         "file": "mobile-light.png",
-        "before_kb": 137,
-        "after_kb": 54,
+        "before_kb": 136,
+        "after_kb": 53,
         "action": "palette",
         "size": [
           780,
@@ -267,8 +267,8 @@
       },
       {
         "file": "overview-dark.png",
-        "before_kb": 268,
-        "after_kb": 106,
+        "before_kb": 265,
+        "after_kb": 105,
         "action": "palette",
         "size": [
           2880,
@@ -278,8 +278,8 @@
       },
       {
         "file": "overview-light.png",
-        "before_kb": 267,
-        "after_kb": 107,
+        "before_kb": 265,
+        "after_kb": 106,
         "action": "palette",
         "size": [
           2880,
@@ -289,8 +289,8 @@
       },
       {
         "file": "recovery-dark.png",
-        "before_kb": 402,
-        "after_kb": 153,
+        "before_kb": 404,
+        "after_kb": 155,
         "action": "palette",
         "size": [
           2880,
@@ -300,8 +300,8 @@
       },
       {
         "file": "recovery-light.png",
-        "before_kb": 402,
-        "after_kb": 155,
+        "before_kb": 403,
+        "after_kb": 156,
         "action": "palette",
         "size": [
           2880,
@@ -349,13 +349,13 @@
     [
       "demo.gif",
       "960x600",
-      2185,
+      2205,
       "ok"
     ],
     [
       "demo.mp4",
       "-",
-      345,
+      342,
       "ok"
     ],
     [
@@ -415,31 +415,31 @@
     [
       "mobile-light.png",
       "780x2000",
-      54,
+      53,
       "ok"
     ],
     [
       "overview-dark.png",
       "2880x1800",
-      106,
+      105,
       "ok"
     ],
     [
       "overview-light.png",
       "2880x1800",
-      107,
+      106,
       "ok"
     ],
     [
       "recovery-dark.png",
       "2880x1800",
-      153,
+      155,
       "ok"
     ],
     [
       "recovery-light.png",
       "2880x1800",
-      155,
+      156,
       "ok"
     ],
     [
@@ -509,6 +509,6 @@
       "ok"
     ]
   ],
-  "seconds": 74,
+  "seconds": 78,
   "ok": true
 }
