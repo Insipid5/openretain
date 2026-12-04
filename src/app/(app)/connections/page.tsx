@@ -1,4 +1,8 @@
+import { CreditCard, Hash, Webhook, type LucideIcon } from "lucide-react";
 import { ConnectionForm } from "@/components/forms";
+import { PageHeader } from "@/components/shell/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { PROVIDERS } from "@/config/providers";
 import { requireViewer } from "@/lib/auth";
 import { listConnectionViews } from "@/lib/data";
@@ -6,26 +10,40 @@ import { listConnectionViews } from "@/lib/data";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Connections" };
 
+const ICON: Record<string, LucideIcon> = { stripe: CreditCard, slack: Hash, webhook: Webhook };
+
 export default async function ConnectionsPage() {
   const v = await requireViewer();
   const views = await listConnectionViews();
   return (
     <>
-      <h1>Connections</h1>
-      <p className="muted">Secrets are encrypted with AES-256-GCM and never shown again. Everything else you typed is kept, so a reconnect only asks for what changed.</p>
-      {PROVIDERS.map((p) => {
-        const view = views.find((x) => x.provider === p.id)!;
-        return (
-          <section className="panel" key={p.id} data-provider={p.id}>
-            <h2>
-              {p.name}
-              <span className="badge">{view.status === "none" ? "Not connected" : "Saved"}</span>
-            </h2>
-            <p className="muted small">{p.description}</p>
-            <ConnectionForm provider={p} values={view.values} savedSecrets={view.savedSecrets} readOnly={!v.canEdit} />
-          </section>
-        );
-      })}
+      <PageHeader title="Connections" description="Secrets are encrypted with AES-256-GCM and never shown again. Everything else you typed is kept, so a reconnect only asks for what changed." />
+      <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
+        {PROVIDERS.map((p) => {
+          const view = views.find((x) => x.provider === p.id)!;
+          const Icon = ICON[p.id] ?? Webhook;
+          const saved = view.status !== "none";
+          return (
+            <Panel key={p.id} data-provider={p.id} className="min-w-0 self-start px-5 pt-5 pb-5">
+              <div className="mb-4 flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-control)] bg-surface-2 text-fg ring-1 ring-border">
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="flex flex-wrap items-center gap-2 text-[16px] font-semibold text-fg">
+                    {p.name}
+                    <Badge tone={saved ? "good" : "neutral"} dot>
+                      {saved ? "Saved" : "Not connected"}
+                    </Badge>
+                  </h2>
+                  <p className="mt-0.5 text-[13px] text-muted">{p.description}</p>
+                </div>
+              </div>
+              <ConnectionForm provider={p} values={view.values} savedSecrets={view.savedSecrets} readOnly={!v.canEdit} />
+            </Panel>
+          );
+        })}
+      </div>
     </>
   );
 }

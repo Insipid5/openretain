@@ -1,25 +1,50 @@
-import Link from "next/link";
+import {
+  CircleCheck,
+  CircleX,
+  CreditCard,
+  DoorOpen,
+  Link2,
+  Mail,
+  MessageSquareText,
+  OctagonX,
+  PlugZap,
+  RefreshCcw,
+  ShieldHalf,
+  type LucideIcon,
+} from "lucide-react";
 import { notFound } from "next/navigation";
+import { KpiGrid } from "@/components/kpi";
+import { PageHeader } from "@/components/shell/page-header";
+import { StatusBadge } from "@/components/ui/badge";
+import { Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 import { getCustomer } from "@/lib/data";
-import { fmtDate, fmtDateTime, money } from "@/components/ui";
+import { fmtDate, fmtDateTime, money } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Customer" };
 
-const LABEL: Record<string, string> = {
-  flow_opened: "Opened the cancel flow",
-  survey_answered: "Answered the survey",
-  saved: "Saved",
-  canceled: "Cancelled",
-  payment_failed: "Payment failed",
-  dunning_email: "Recovery email sent",
-  update_card_opened: "Opened the update-card link",
-  card_updated: "Updated the card",
-  payment_recovered: "Payment recovered",
-  payment_lost: "Payment written off",
-  subscription_ended: "Subscription ended",
+const EVENT: Record<string, { label: string; icon: LucideIcon; tone: "good" | "bad" | "warn" | "neutral" }> = {
+  flow_opened: { label: "Opened the cancel flow", icon: ShieldHalf, tone: "neutral" },
+  survey_answered: { label: "Answered the survey", icon: MessageSquareText, tone: "neutral" },
+  saved: { label: "Saved", icon: CircleCheck, tone: "good" },
+  canceled: { label: "Cancelled", icon: CircleX, tone: "bad" },
+  payment_failed: { label: "Payment failed", icon: CreditCard, tone: "warn" },
+  dunning_email: { label: "Recovery email sent", icon: Mail, tone: "neutral" },
+  update_card_opened: { label: "Opened the update-card link", icon: Link2, tone: "neutral" },
+  card_updated: { label: "Updated the card", icon: PlugZap, tone: "good" },
+  payment_recovered: { label: "Payment recovered", icon: RefreshCcw, tone: "good" },
+  payment_lost: { label: "Payment written off", icon: OctagonX, tone: "bad" },
+  subscription_ended: { label: "Subscription ended", icon: DoorOpen, tone: "bad" },
 };
+
+const TONE = {
+  good: "bg-good-soft text-good",
+  bad: "bg-bad-soft text-bad",
+  warn: "bg-warn-soft text-warn",
+  neutral: "bg-surface-2 text-fg-2 ring-1 ring-border",
+} as const;
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   await requireViewer();
@@ -28,59 +53,77 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   if (!data) notFound();
   const { customer: c, timeline, sessions, payments } = data;
   const saved = sessions.filter((s) => s.outcome === "saved").length;
+  const name = c.name || c.email || c.stripeId;
   return (
     <>
-      <p className="small" style={{ margin: "0 0 8px" }}>
-        <Link href="/customers">← Customers</Link>
-      </p>
-      <div className="page-head">
-        <div>
-          <h1>{c.name || c.email || c.stripeId}</h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {c.email} · <span className="mono">{c.stripeId}</span>
-          </p>
-        </div>
-        <span className={`pill ${c.status}`}>{c.status.replace("_", " ")}</span>
-      </div>
-      <div className="grid">
-        <div className="panel kpi">
-          <div className="muted">MRR</div>
-          <div className="v">{money(c.mrrCents, c.currency)}</div>
-          <div className="sub">
-            {c.plan ?? "–"} · {c.interval === "year" ? "annual" : "monthly"}
+      <PageHeader back={{ href: "/customers", label: "Customers" }} title={name} />
+      <Panel className="mb-5 overflow-hidden">
+        <div className="flex flex-wrap items-center gap-4 px-5 py-4">
+          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-[18px] font-semibold text-on-primary display" aria-hidden>
+            {name.slice(0, 1).toUpperCase()}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-semibold text-fg">{c.email ?? name}</p>
+            <p className="truncate text-[12.5px] text-muted num">{c.stripeId}</p>
           </div>
+          <StatusBadge status={c.status} />
         </div>
-        <div className="panel kpi">
-          <div className="muted">Customer since</div>
-          <div className="v">{fmtDate(c.customerSince)}</div>
-        </div>
-        <div className="panel kpi">
-          <div className="muted">Cancel flows</div>
-          <div className="v">{sessions.length}</div>
-          <div className="sub">{saved} saved</div>
-        </div>
-        <div className="panel kpi">
-          <div className="muted">Failed payments</div>
-          <div className="v">{payments.length}</div>
-          <div className="sub">{payments.filter((p) => p.status === "recovered").length} recovered</div>
-        </div>
-      </div>
-      <section className="panel">
-        <h2>Timeline</h2>
-        <ol className="timeline">
-          {timeline.map((e) => (
-            <li key={e.id}>
-              <span className="when">{fmtDateTime(e.at)}</span>
-              <span>
-                <strong>{LABEL[e.type] ?? e.type}</strong>
-                {e.detail ? <span className="muted"> · {e.detail}</span> : null}
-              </span>
-              <span className="num">{e.amountCents != null && e.currency ? money(e.amountCents, e.currency) : ""}</span>
-            </li>
+        <dl className="grid grid-cols-2 gap-px border-t border-border bg-border sm:grid-cols-4">
+          {[
+            ["Plan", `${c.plan ?? "–"} · ${c.interval === "year" ? "annual" : "monthly"}`],
+            ["Currency", c.currency],
+            ["Customer since", fmtDate(c.customerSince)],
+            ["Last change", fmtDate(c.updatedAt)],
+          ].map(([k, val]) => (
+            <div key={k} className="bg-surface px-5 py-3">
+              <dt className="text-muted label">{k}</dt>
+              <dd className="mt-0.5 truncate text-[13.5px] text-fg">{val}</dd>
+            </div>
           ))}
-          {!timeline.length ? <li className="muted">Nothing recorded yet.</li> : null}
-        </ol>
-      </section>
+        </dl>
+      </Panel>
+      <KpiGrid
+        className="mb-5"
+        items={[
+          { label: "MRR", value: money(c.mrrCents, c.currency), sub: c.plan ?? undefined },
+          { label: "Cancel flows", value: String(sessions.length), sub: `${saved} saved` },
+          { label: "Failed payments", value: String(payments.length), sub: `${payments.filter((p) => p.status === "recovered").length} recovered` },
+          { label: "Emails sent", value: String(payments.reduce((n, p) => n + p.emailsSent, 0)), sub: "recovery emails" },
+        ]}
+      />
+      <Panel>
+        <PanelHeader title="Timeline" description="Every cancel flow, payment and email, newest first." />
+        {timeline.length ? (
+          <ol className="relative px-5 pb-5">
+            {timeline.map((e, i) => {
+              const ev = EVENT[e.type] ?? { label: e.type, icon: ShieldHalf, tone: "neutral" as const };
+              const Icon = ev.icon;
+              return (
+                <li key={e.id} className="relative grid grid-cols-[36px_minmax(0,1fr)] gap-3 pb-4 last:pb-0">
+                  {i < timeline.length - 1 ? <span aria-hidden className="absolute top-9 bottom-0 left-[17.5px] border-l border-dashed border-border-strong" /> : null}
+                  <span className={cn("relative grid size-9 place-items-center rounded-full", TONE[ev.tone])}>
+                    <Icon className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0 pt-1.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                      <p className="font-medium text-fg">{ev.label}</p>
+                      <p className="flex items-baseline gap-3 text-[12.5px] text-muted">
+                        {e.amountCents != null && e.currency ? <span className="font-medium text-fg num">{money(e.amountCents, e.currency)}</span> : null}
+                        <time dateTime={e.at.toISOString()} className="num">
+                          {fmtDateTime(e.at)}
+                        </time>
+                      </p>
+                    </div>
+                    {e.detail ? <p className="mt-0.5 text-[13px] break-words text-fg-2">{e.detail}</p> : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="px-5 pb-6 text-[13px] text-muted">Nothing recorded yet.</p>
+        )}
+      </Panel>
     </>
   );
 }

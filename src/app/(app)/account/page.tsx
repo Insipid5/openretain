@@ -1,4 +1,6 @@
 import { PasswordForm, TotpSetup } from "@/components/forms";
+import { PageHeader } from "@/components/shell/page-header";
+import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -9,25 +11,28 @@ export default async function AccountPage() {
   if (!v.user) {
     return (
       <>
-        <h1>Account</h1>
-        <p className="muted">Accounts are off on this server (demo or local development without ADMIN_PASSWORD).</p>
+        <PageHeader title="Account" />
+        <Notice tone="neutral">Accounts are off on this server (demo or local development without ADMIN_PASSWORD).</Notice>
       </>
     );
   }
   return (
     <>
-      <h1>Account</h1>
-      <p className="muted">
-        {v.user.email} · {v.role} of {v.workspaceName}
-      </p>
-      <section className="panel">
-        <h2>Two-factor sign-in</h2>
-        <TotpSetup enabled={v.user.totpEnabled} />
-      </section>
-      <section className="panel">
-        <h2>Password</h2>
-        <PasswordForm />
-      </section>
+      <PageHeader title="Account" description={`${v.user.email} · ${v.role} of ${v.workspaceName}`} />
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel>
+          <PanelHeader title="Two-factor sign-in" description="A code from an authenticator app at every sign-in." />
+          <PanelBody>
+            <TotpSetup enabled={v.user.totpEnabled} />
+          </PanelBody>
+        </Panel>
+        <Panel>
+          <PanelHeader title="Password" />
+          <PanelBody>
+            <PasswordForm />
+          </PanelBody>
+        </Panel>
+      </div>
     </>
   );
 }

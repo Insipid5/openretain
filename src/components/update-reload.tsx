@@ -49,9 +49,10 @@ export function UpdateReload({ error, reset }: { error: Error & { digest?: strin
   useEffect(() => (reloading ? reloadForUpdate() : undefined), [reloading]);
 
   return (
-    <div role="alert" data-update-reload={skew ? "skew" : "error"} style={{ maxWidth: 520, margin: "15vh auto", padding: 24, fontFamily: "system-ui, sans-serif", lineHeight: 1.5 }}>
-      <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>{skew ? "The app was updated" : "Something went wrong"}</h1>
-      <p style={{ margin: "0 0 16px" }}>
+    <div role="alert" data-update-reload={skew ? "skew" : "error"} className="panel mx-auto my-[14vh] max-w-[520px] px-7 py-7">
+      <p className="text-muted label">{skew ? "Update" : "Error"}</p>
+      <h1 className="mt-1 mb-2 text-[30px] leading-tight text-ink display">{skew ? "The app was updated" : "Something went wrong"}</h1>
+      <p className="mb-5 text-[14px] text-fg-2">
         {skew
           ? reloading
             ? "The app was updated — reloading. What you typed is filled in again; passwords and tokens have to be pasted again."
@@ -65,7 +66,7 @@ export function UpdateReload({ error, reset }: { error: Error & { digest?: strin
           saveDraftForReload();
           window.location.reload();
         }}
-        style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid currentColor", background: "transparent", cursor: "pointer" }}
+        className="inline-flex h-9 items-center rounded-[var(--radius-control,8px)] bg-primary px-4 text-[13.5px] font-medium text-on-primary hover:bg-primary/88"
       >
         {skew ? "Reload now" : "Try again"}
       </button>

@@ -62,6 +62,6 @@ test("WORKSPACES=multi: the owner adds a workspace and switches to it; data stay
   const switcher = page.getByTestId("workspace-switcher");
   await switcher.getByLabel("Workspace").selectOption({ label: name });
   await switcher.getByRole("button", { name: "Switch" }).click();
-  await expect(page.locator(".foot")).toContainText(name);
+  await expect(page.getByTestId("workspace-card")).toContainText(name);
   await expect(page.getByRole("cell", { name: "Starter plan 1" })).toHaveCount(0);
 });

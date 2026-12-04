@@ -4,6 +4,7 @@ import { brand } from "@/config/brand";
 import { getDb } from "@/db";
 import { invites, workspaces } from "@/db/schema";
 import { hashToken } from "@/lib/auth";
+import { themeSlots } from "@/themes/slots";
 
 export const metadata = { title: "Invitation" };
 export const dynamic = "force-dynamic";
@@ -17,19 +18,21 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     .from(invites)
     .innerJoin(workspaces, eq(workspaces.id, invites.workspaceId))
     .where(and(eq(invites.tokenHash, hashToken(token.slice(0, 100))), isNull(invites.usedAt), isNull(invites.revokedAt), gt(invites.expiresAt, new Date())));
+  const { LoginFrame } = await themeSlots();
   return (
-    <main style={{ maxWidth: 420, margin: "10vh auto" }}>
-      <h1>Join {brand.name}</h1>
-      {row ? (
-        <>
-          <p className="muted">
-            You are invited to {row.workspace} as {row.role}.
-          </p>
-          <AcceptInviteForm token={token} email={row.email} />
-        </>
-      ) : (
-        <p className="muted">This invitation link has expired or was already used. Ask the owner for a new one.</p>
-      )}
+    <main>
+      <LoginFrame title={`Join ${brand.name}`}>
+        {row ? (
+          <>
+            <p className="mb-4 text-fg-2">
+              You are invited to {row.workspace} as {row.role}.
+            </p>
+            <AcceptInviteForm token={token} email={row.email} />
+          </>
+        ) : (
+          <p className="text-fg-2">This invitation link has expired or was already used. Ask the owner for a new one.</p>
+        )}
+      </LoginFrame>
     </main>
   );
 }

@@ -1,21 +1,32 @@
-import { publicOrigin } from "@/lib/public-url";
+import { CircleCheck, CircleDashed } from "lucide-react";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { PageHeader } from "@/components/shell/page-header";
 import { BrandingForm, RotateKeys } from "@/components/settings-forms";
+import { CodeBox } from "@/components/ui/code-box";
+import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
+import { Steps } from "@/components/ui/steps";
 import { requireViewer } from "@/lib/auth";
 import { installData } from "@/lib/data";
+import { publicOrigin } from "@/lib/public-url";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Install" };
 
-async function origin() {
-  return publicOrigin(await headers());
+function Check({ ok, label }: { ok: boolean; label: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-medium", ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad")}>
+      {ok ? <CircleCheck className="size-3.5" aria-hidden /> : <CircleDashed className="size-3.5" aria-hidden />}
+      {label}: {ok ? "connected" : "missing"}
+    </span>
+  );
 }
 
 export default async function InstallPage() {
   const v = await requireViewer();
   const { settings, secret, stripeConnected, webhookConnected } = await installData();
-  const base = await origin();
+  const base = publicOrigin(await headers());
   const ws = settings.publicId;
   const snippet = `<script src="${base}/embed.js" data-workspace="${ws}" defer></script>
 
@@ -40,65 +51,106 @@ window.addEventListener("openretain", (e) => {
 });`;
   return (
     <>
-      <h1>Install</h1>
-      <p className="muted">Three steps: connect Stripe, add the script to your cancel button, sign the customer id on your server.</p>
-
-      <section className="panel">
-        <h2>1. Connect Stripe</h2>
-        <p style={{ margin: 0 }}>
-          API key: <span className={`pill ${stripeConnected ? "active" : "canceled"}`}>{stripeConnected ? "connected" : "missing"}</span> · Webhook secret:{" "}
-          <span className={`pill ${webhookConnected ? "active" : "canceled"}`}>{webhookConnected ? "connected" : "missing"}</span> · <Link href="/connections">Connections</Link>
-        </p>
-        <p className="small">
-          Stripe webhook endpoint (events <code>invoice.payment_failed</code>, <code>invoice.paid</code>, <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>, <code>payment_method.attached</code>):
-        </p>
-        <pre className="code" data-testid="webhook-url">{`${base}/api/stripe/webhook/${ws}`}</pre>
-      </section>
-
-      <section className="panel">
-        <h2>2. Add the script to your cancel button</h2>
-        <pre className="code">{snippet}</pre>
-        <pre className="code">{js}</pre>
-        <p className="small muted">
-          No code at all? Send customers a hosted link: <code>{`${base}/flow/start?w=${ws}&c=cus_...&h=<hash>`}</code>
-        </p>
-      </section>
-
-      <section className="panel">
-        <h2>3. Sign the customer id on your server</h2>
-        <p className="small">
-          Workspace id: <code data-testid="workspace-id">{ws}</code>
-        </p>
-        {secret ? (
-          <p className="small">
-            Embed secret (keep it on your server, as <code>OPENRETAIN_SECRET</code>): <code data-testid="embed-secret">{secret}</code>
-          </p>
-        ) : (
-          <p className="small muted">The embed secret is shown to owners and admins.</p>
-        )}
-        <pre className="code">{node}</pre>
-        <pre className="code">{python}</pre>
-        {v.isOwner ? <RotateKeys /> : null}
-      </section>
-
-      <section className="panel">
-        <h2>Branding and rules</h2>
-        <BrandingForm
-          readOnly={!v.canEdit}
-          brandName={settings.brandName}
-          accent={settings.accent ?? ""}
-          supportEmail={settings.supportEmail ?? ""}
-          oneClickCancel={settings.oneClickCancel}
-          poweredBy={settings.poweredBy}
-        />
-      </section>
-
-      <section className="panel">
-        <h2>Scheduled job</h2>
-        <p className="small" style={{ margin: 0 }}>
-          Recovery emails go out when something calls <code>{`${base}/api/cron`}</code> with <code>Authorization: Bearer $CRON_SECRET</code>. Once an hour is enough (Railway cron, GitHub Actions, or <code>crontab</code>).
-        </p>
-      </section>
+      <PageHeader title="Install" description="Three steps: connect Stripe, add the script to your cancel button, sign the customer id on your server." />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <Panel className="min-w-0 px-5 py-6 sm:px-6">
+          <Steps
+            label="Install steps"
+            items={[
+              {
+                title: "Connect Stripe",
+                body: (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Check ok={stripeConnected} label="API key" />
+                      <Check ok={webhookConnected} label="Webhook secret" />
+                      <Link href="/connections" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                        Open Connections
+                      </Link>
+                    </div>
+                    <p className="text-[13.5px] text-fg-2">
+                      Add this webhook endpoint in Stripe with the events <code>invoice.payment_failed</code>, <code>invoice.paid</code>, <code>customer.subscription.updated</code>,{" "}
+                      <code>customer.subscription.deleted</code> and <code>payment_method.attached</code>:
+                    </p>
+                    <CodeBox code={`${base}/api/stripe/webhook/${ws}`} label="Stripe webhook endpoint" lang="Webhook endpoint" testId="webhook-url" />
+                  </>
+                ),
+              },
+              {
+                title: "Add the script to your cancel button",
+                body: (
+                  <>
+                    <CodeBox code={snippet} label="Embed snippet" lang="HTML" />
+                    <CodeBox code={js} label="JavaScript API" lang="JavaScript" />
+                    <p className="text-[13px] text-muted">
+                      No code at all? Send customers a hosted link: <code>{`${base}/flow/start?w=${ws}&c=cus_...&h=<hash>`}</code>
+                    </p>
+                  </>
+                ),
+              },
+              {
+                title: "Sign the customer id on your server",
+                body: (
+                  <>
+                    <dl className="grid gap-2 rounded-[var(--radius-control)] border border-border bg-surface-2/60 p-3.5 text-[13px]">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <dt className="w-32 shrink-0 text-muted label">Workspace id</dt>
+                        <dd>
+                          <code data-testid="workspace-id">{ws}</code>
+                        </dd>
+                      </div>
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <dt className="w-32 shrink-0 text-muted label">Embed secret</dt>
+                        <dd className="min-w-0">
+                          {secret ? (
+                            <>
+                              <code data-testid="embed-secret" className="break-all">
+                                {secret}
+                              </code>
+                              <span className="mt-1 block text-[12px] text-muted">
+                                Keep it on your server, as <code>OPENRETAIN_SECRET</code>.
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-muted">Shown to owners and admins.</span>
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <CodeBox code={node} label="Node.js signing" lang="Node.js" />
+                    <CodeBox code={python} label="Python signing" lang="Python" />
+                    {v.isOwner ? <RotateKeys /> : null}
+                  </>
+                ),
+              },
+            ]}
+          />
+        </Panel>
+        <div className="grid min-w-0 content-start gap-5">
+          <Panel>
+            <PanelHeader title="Branding and rules" description="What customers see on the cancel card." />
+            <PanelBody>
+              <BrandingForm
+                readOnly={!v.canEdit}
+                brandName={settings.brandName}
+                accent={settings.accent ?? ""}
+                supportEmail={settings.supportEmail ?? ""}
+                oneClickCancel={settings.oneClickCancel}
+                poweredBy={settings.poweredBy}
+              />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader title="Scheduled job" />
+            <PanelBody className="grid gap-3 text-[13.5px] text-fg-2">
+              <p>
+                Recovery emails go out when something calls this URL with <code>Authorization: Bearer $CRON_SECRET</code>. Once an hour is enough (Railway cron, GitHub Actions, or <code>crontab</code>).
+              </p>
+              <CodeBox code={`curl -X POST -H "Authorization: Bearer $CRON_SECRET" ${base}/api/cron`} label="Cron command" lang="Shell" />
+            </PanelBody>
+          </Panel>
+        </div>
+      </div>
     </>
   );
 }

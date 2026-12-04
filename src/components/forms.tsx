@@ -12,14 +12,19 @@ import { acceptInviteAction, loginAction, verifySecondFactorAction } from "@/app
 import { changePasswordAction, changeRoleAction, confirmTotpAction, disableTotpAction, inviteAction, removeMemberAction, startTotpAction } from "@/app/team-actions";
 import type { Provider, ProviderField } from "@/config/providers";
 import { pendingDraft } from "@/lib/form-draft";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function FormMessage({ state }: { state: ActionState }) {
   if (!state.error && !state.message) return null;
   return (
-    <div role={state.error ? "alert" : "status"} className={state.error ? "error" : "ok"}>
-      <p style={{ margin: 0 }}>{state.error ?? state.message}</p>
+    <div
+      role={state.error ? "alert" : "status"}
+      className={cn("rounded-[var(--radius-control)] px-3 py-2 text-[13px] leading-snug", state.error ? "bg-bad-soft text-bad" : "bg-good-soft text-good")}
+    >
+      <p>{state.error ?? state.message}</p>
       {state.secretOnce?.length ? (
-        <pre data-secret-once style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", color: "var(--text)" }}>
+        <pre data-secret-once className="mt-2 rounded-[var(--radius-control)] bg-surface px-3 py-2 font-mono text-[12px] break-all whitespace-pre-wrap text-fg">
           {state.secretOnce.join("\n")}
         </pre>
       ) : null}
@@ -29,9 +34,9 @@ export function FormMessage({ state }: { state: ActionState }) {
 
 function Submit({ pending, label, readOnly }: { pending: boolean; label: string; readOnly?: boolean }) {
   return (
-    <button type="submit" disabled={pending || readOnly}>
+    <Button type="submit" disabled={pending || readOnly} className="justify-self-start">
       {readOnly ? "Read-only" : pending ? "Saving…" : label}
-    </button>
+    </Button>
   );
 }
 
@@ -39,16 +44,16 @@ export function LoginForm({ bootstrap }: { bootstrap: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(loginAction, {});
   return (
     <form className="stack" action={action} data-form="login">
-      {bootstrap ? <p className="muted small">First sign-in: use your email and the ADMIN_PASSWORD set on the server. This creates the owner account.</p> : null}
+      {bootstrap ? <p className="hint">First sign-in: use your email and the ADMIN_PASSWORD set on the server. This creates the owner account.</p> : null}
       <label>
         Email <input name="email" type="email" autoComplete="username" required />
       </label>
       <label>
         Password <input name="password" type="password" autoComplete="current-password" required />
       </label>
-      <button type="submit" disabled={pending}>
+      <Button type="submit" size="lg" disabled={pending}>
         Sign in
-      </button>
+      </Button>
       <FormMessage state={state} />
     </form>
   );
@@ -61,10 +66,10 @@ export function VerifyForm() {
       <label>
         Authenticator code <input name="code" inputMode="numeric" autoComplete="one-time-code" required />
       </label>
-      <p className="muted small">Lost your phone? Type one of your recovery codes instead.</p>
-      <button type="submit" disabled={pending}>
+      <p className="hint">Lost your phone? Type one of your recovery codes instead.</p>
+      <Button type="submit" size="lg" disabled={pending}>
         Continue
-      </button>
+      </Button>
       <FormMessage state={state} />
     </form>
   );
@@ -84,9 +89,9 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
       <label>
         Password (12+ characters, or your existing one) <input name="password" type="password" autoComplete="new-password" required />
       </label>
-      <button type="submit" disabled={pending}>
+      <Button type="submit" size="lg" disabled={pending}>
         Join
-      </button>
+      </Button>
       <FormMessage state={state} />
     </form>
   );
@@ -129,16 +134,16 @@ function SecretInput({ field, saved, readOnly }: { field: ProviderField; saved: 
   }, [saved, field.name]);
   const id = `f-${field.name}`;
   return (
-    <div style={{ display: "grid", gap: 4 }}>
+    <div className="field">
       <label htmlFor={id}>{field.label}</label>
       {changing ? (
         <input id={id} name={field.name} type="password" placeholder={field.placeholder} autoComplete="off" required={!saved} disabled={readOnly} />
       ) : (
-        <div className="saved">
+        <div className="flex min-h-9 items-center justify-between gap-2 rounded-[var(--radius-control)] border border-dashed border-border-strong bg-surface-2 px-3 py-1.5 font-mono text-[12.5px] text-muted">
           <span data-saved-secret={field.name}>•••• saved</span>
-          <button type="button" className="link" onClick={() => setChanging(true)} disabled={readOnly}>
+          <Button type="button" variant="link" size="sm" onClick={() => setChanging(true)} disabled={readOnly}>
             Change
-          </button>
+          </Button>
         </div>
       )}
       <FieldHelp field={field} />
@@ -158,7 +163,7 @@ export function ConnectionForm({ provider, values, savedSecrets, readOnly }: { p
           f.kind === "secret" ? (
             <SecretInput key={f.name} field={f} saved={savedSecrets.includes(f.name)} readOnly={readOnly} />
           ) : (
-            <div key={f.name} style={{ display: "grid", gap: 4 }}>
+            <div key={f.name} className="field">
               <label htmlFor={`f-${f.name}`}>{f.label}</label>
               <input id={`f-${f.name}`} name={f.name} defaultValue={values[f.name] ?? ""} placeholder={f.placeholder} required disabled={readOnly} />
               <FieldHelp field={f} />
@@ -166,15 +171,15 @@ export function ConnectionForm({ provider, values, savedSecrets, readOnly }: { p
           ),
         )}
         <Submit pending={pending} label={connected ? `Reconnect ${provider.name}` : `Connect ${provider.name}`} readOnly={readOnly} />
-        {connected ? <p className="muted small">Reconnect keeps what is saved: change only what is new.</p> : null}
+        {connected ? <p className="hint">Reconnect keeps what is saved: change only what is new.</p> : null}
         <FormMessage state={state} />
       </form>
       {connected && !readOnly ? (
-        <form action={rmAction} style={{ marginTop: 12 }}>
+        <form action={rmAction} className="mt-4 grid justify-items-start gap-2">
           <input type="hidden" name="provider" value={provider.id} />
-          <button type="submit" className="quiet" disabled={rmPending}>
+          <Button type="submit" variant="danger" size="sm" disabled={rmPending}>
             Remove {provider.name}
-          </button>
+          </Button>
           <FormMessage state={rmState} />
         </form>
       ) : null}
@@ -245,24 +250,24 @@ export function MemberControls({ userId, role, self }: { userId: number; role: s
   const [state, action, pending] = useActionState<ActionState, FormData>(changeRoleAction, {});
   const [rm, rmAction, rmPending] = useActionState<ActionState, FormData>(removeMemberAction, {});
   return (
-    <div className="row">
-      <form action={action} className="row">
+    <div className="flex flex-wrap items-center gap-2">
+      <form action={action} className="flex items-center gap-2">
         <input type="hidden" name="userId" value={userId} />
-        <select name="role" defaultValue={role} aria-label="Role">
+        <select name="role" defaultValue={role} aria-label="Role" className="w-auto">
           <option value="owner">Owner</option>
           <option value="admin">Admin</option>
           <option value="viewer">Viewer</option>
         </select>
-        <button type="submit" className="quiet" disabled={pending}>
+        <Button type="submit" variant="quiet" size="sm" disabled={pending}>
           Change
-        </button>
+        </Button>
       </form>
       {!self ? (
         <form action={rmAction}>
           <input type="hidden" name="userId" value={userId} />
-          <button type="submit" className="quiet" disabled={rmPending}>
+          <Button type="submit" variant="danger" size="sm" disabled={rmPending}>
             Remove
-          </button>
+          </Button>
         </form>
       ) : null}
       <FormMessage state={state.error || state.message ? state : rm} />
@@ -294,23 +299,23 @@ export function TotpSetup({ enabled }: { enabled: boolean }) {
   if (enabled && !state.ok) {
     return (
       <form className="stack" action={offAction} data-form="totp-off">
-        <p>Two-factor sign-in is on.</p>
+        <p className="text-[13.5px] text-good">Two-factor sign-in is on.</p>
         <label>
           Password, to turn it off <input name="password" type="password" autoComplete="current-password" required />
         </label>
-        <button type="submit" className="quiet" disabled={offPending}>
+        <Button type="submit" variant="danger" disabled={offPending} className="justify-self-start">
           Turn off two-factor sign-in
-        </button>
+        </Button>
         <FormMessage state={off} />
       </form>
     );
   }
   return (
-    <div className="stack" style={{ display: "grid", gap: 12, maxWidth: 460 }}>
+    <div className="stack">
       {!start.ok && !state.ok ? (
-        <button type="button" disabled={busy} onClick={() => run(async () => setStart(await startTotpAction()))}>
+        <Button type="button" disabled={busy} onClick={() => run(async () => setStart(await startTotpAction()))} className="justify-self-start">
           Set up two-factor sign-in
-        </button>
+        </Button>
       ) : null}
       {start.ok && !state.ok ? (
         <>
@@ -319,9 +324,9 @@ export function TotpSetup({ enabled }: { enabled: boolean }) {
             <label>
               6-digit code from the app <input name="code" inputMode="numeric" autoComplete="one-time-code" required />
             </label>
-            <button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending} className="justify-self-start">
               Turn on
-            </button>
+            </Button>
           </form>
         </>
       ) : null}

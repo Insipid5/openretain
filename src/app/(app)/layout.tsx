@@ -1,7 +1,5 @@
-import Link from "next/link";
-import { switchWorkspaceAction } from "@/app/actions";
-import { logoutAction } from "@/app/auth-actions";
-import { brand } from "@/config/brand";
+import { Logo, Sidebar } from "@/components/shell/sidebar";
+import { MobileNav } from "@/components/shell/mobile-nav";
 import { requireViewer } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -9,49 +7,18 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const v = await requireViewer();
   return (
-    <div className="shell">
-      <nav className="side" aria-label="Main">
-        <Link className="brand" href="/">
-          {brand.name}
-          {v.kind === "demo" && <span className="badge">Demo</span>}
-        </Link>
-        {v.workspaces.length > 1 ? (
-          <form action={switchWorkspaceAction} className="row" data-testid="workspace-switcher">
-            <select name="workspace" defaultValue={v.workspaceId} aria-label="Workspace">
-              {v.workspaces.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-            <button type="submit" className="quiet">
-              Switch
-            </button>
-          </form>
-        ) : null}
-        <Link className="nav" href="/">Overview</Link>
-        <Link className="nav" href="/flows">Cancel flows</Link>
-        <Link className="nav" href="/feedback">Feedback</Link>
-        <Link className="nav" href="/recovery">Failed payments</Link>
-        <Link className="nav" href="/customers">Customers</Link>
-        <Link className="nav" href="/install">Install</Link>
-        <Link className="nav" href="/connections">Connections</Link>
-        <Link className="nav" href="/settings">Settings</Link>
-        {v.isOwner || v.kind === "demo" ? <Link className="nav" href="/team">Team</Link> : null}
-        {v.user ? <Link className="nav" href="/account">Account</Link> : null}
-        <div className="foot">
-          <span>{v.workspaceName}</span>
-          {v.user ? (
-            <form action={logoutAction}>
-              <button type="submit" className="link">
-                Sign out
-              </button>
-            </form>
-          ) : null}
-          <a href={brand.repo}>Source code</a>
+    <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+      <div data-shell="side" className="hidden border-r border-[var(--nav-border)] bg-[var(--nav-bg)] lg:block">
+        <div className="sticky top-0 h-dvh">
+          <Sidebar viewer={v} />
         </div>
-      </nav>
-      <main>{children}</main>
+      </div>
+      <MobileNav logo={<Logo />}>
+        <Sidebar viewer={v} />
+      </MobileNav>
+      <main id="main" className="min-w-0 px-4 pt-6 pb-16 sm:px-6 lg:px-10 lg:pt-9">
+        <div className="mx-auto max-w-[1320px]">{children}</div>
+      </main>
     </div>
   );
 }
