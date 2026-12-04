@@ -22,9 +22,9 @@ links: {site: "", demo: "", docs: "", discord: "", x: ""}
 competitor:
   name: Churnkey
   url: https://churnkey.co
-  price: "$250/month"         # the PAID entry price, with "about" if second-hand
-  price_note: "Starter plan billed yearly ($300 monthly); no free plan"             # e.g. "paid plans; a free plan exists"
-  contract: price by churn volume, re-reviewed yearly
+  price: "about $250/month"         # the PAID entry price, with "about" if second-hand
+  price_note: "Starter, billed yearly; no free plan"             # e.g. "paid plans; a free plan exists"
+  contract: a price that grows with your churn volume
   checked: 4 Dec 2026
   complaints:
     - a ~$3k/year floor that only pays off above ~$30k MRR
@@ -112,7 +112,7 @@ readme:
     - "**No floor price.** Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month."
     - "**Your customer data stays with you.** Cancel reasons, feedback and payment history live in your own Postgres, not in a vendor's."
     - "**No plan gates.** A/B tests, segments, Slack and webhooks are in the box, not behind a higher tier."
-    - "**Cancel stays one click away.** A direct cancel link on every step is on by default, for click-to-cancel rules."
+    - "**Cancel is never hidden.** A direct cancel link on every step of the flow, on by default."
     - "**Readable and changeable.** AGPL-3.0, a Next.js app with tests you can run in a minute."
   quickstart:
     needs: "[Node.js](https://nodejs.org) 20.9 or newer. No database and no API keys."
@@ -122,7 +122,7 @@ readme:
       - npm run demo
     after: Open http://127.0.0.1:3000. The demo is read-only.
   selfhost: |
-    Set `ADMIN_PASSWORD` (12+ characters) and `APP_SECRET` (`openssl rand -base64 32`), then `docker compose up -d`.
+    Set `ADMIN_PASSWORD` (12+ characters), `APP_SECRET` (`openssl rand -base64 32`) and `PUBLIC_URL` (the https:// address your customers will reach it at), then `docker compose up -d`.
     Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
     Every variable is described in [docs/environment.md](docs/environment.md).
   costs:
@@ -156,7 +156,7 @@ readme:
         const hash = createHmac("sha256", process.env.OPENRETAIN_SECRET).update(customer.stripeId).digest("hex");
         ```
 
-        3. Set `CRON_SECRET` and call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour to send recovery emails.
+        3. For recovery emails, set `PUBLIC_URL`, `CRON_SECRET`, one of `BREVO_API_KEY` or `RESEND_API_KEY`, and `MAIL_FROM`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour. The Failed payments page says what is missing.
 
         No code at all? Every customer can also get a signed link to the hosted cancel page. Webhook payloads and signatures are in [docs/webhooks.md](docs/webhooks.md).
 
@@ -172,7 +172,7 @@ site:
     - q: Can a customer open someone else's cancel page?
       a: No. The page opens only for a Stripe customer id signed with your workspace secret, and the signature is checked on every start.
     - q: Do I still need Stripe's own retry emails?
-      a: Keep Stripe's Smart Retries on. OpenRetain adds its own recovery emails with a one-click update-card link, and retries the open invoice the moment a new card is attached.
+      a: Keep Stripe's Smart Retries on. OpenRetain adds its own recovery emails with a link straight to Stripe's update-card page, and retries the open invoice the moment a new card is attached.
 
 compare:
   footer: "Churnkey prices and plan contents from churnkey.co, checked 4 Dec 2026."

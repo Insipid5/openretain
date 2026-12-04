@@ -17,6 +17,7 @@ const LABEL: Record<string, string> = {
   update_card_opened: "Opened the update-card link",
   card_updated: "Updated the card",
   payment_recovered: "Payment recovered",
+  payment_lost: "Payment written off",
   subscription_ended: "Subscription ended",
 };
 

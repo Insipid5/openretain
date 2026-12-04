@@ -112,8 +112,8 @@ features:
     tests:
       - {path: e2e/demo.spec.ts, pattern: "/customers"}
   - id: one-click-cancel
-    title: Cancel stays one click away
-    claim: a direct cancel link on every step (on by default), for click-to-cancel rules
+    title: Cancel is never hidden
+    claim: a direct cancel link on every step of the flow (on by default)
     status: shipped
     evidence:
       - {path: src/components/cancel-flow.tsx, pattern: "p.oneClickCancel"}

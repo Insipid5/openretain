@@ -241,6 +241,8 @@ export const cancelSessions = pgTable(
     subscriptionId: text("subscription_id"),
     locale: text("locale").notNull().default("en"),
     mrrCents: integer("mrr_cents").notNull().default(0),
+    /** MRR still billed right after the accepted offer (discounted price, new plan); null until saved. */
+    keptMrrCents: integer("kept_mrr_cents"),
     currency: text("currency").notNull().default("USD"),
     reasonId: text("reason_id"),
     feedback: text("feedback"),

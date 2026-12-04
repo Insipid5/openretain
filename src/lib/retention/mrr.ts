@@ -8,9 +8,9 @@ export interface StripeItemLike {
   };
 }
 
-export interface StripeDiscountLike {
-  coupon?: { percent_off?: number | null; amount_off?: number | null } | null;
-}
+type CouponLike = { percent_off?: number | null; amount_off?: number | null };
+/** An expanded Discount: `coupon` (basil) or `source.coupon` (later versions); an unexpanded id is ignored. */
+export type StripeDiscountLike = string | { coupon?: CouponLike | string | null; source?: { coupon?: CouponLike | string | null } | null };
 
 const PER_MONTH: Record<string, number> = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 };
 
@@ -21,11 +21,15 @@ export function itemMrrCents(item: StripeItemLike): number {
   return Math.round((perInterval * PER_MONTH[r.interval]!) / Math.max(1, r.interval_count));
 }
 
-export function subscriptionMrrCents(items: StripeItemLike[], discount?: StripeDiscountLike | null): number {
+export function subscriptionMrrCents(items: StripeItemLike[], discounts: StripeDiscountLike[] | null = []): number {
   let total = items.reduce((s, i) => s + itemMrrCents(i), 0);
-  const c = discount?.coupon;
-  if (c?.percent_off) total = Math.round(total * (1 - c.percent_off / 100));
-  else if (c?.amount_off) total = Math.max(0, total - c.amount_off);
+  for (const d of discounts ?? []) {
+    if (typeof d === "string") continue;
+    const c = d.coupon ?? d.source?.coupon;
+    if (!c || typeof c === "string") continue;
+    if (c.percent_off) total = Math.round(total * (1 - c.percent_off / 100));
+    else if (c.amount_off) total = Math.max(0, total - c.amount_off);
+  }
   return total;
 }
 

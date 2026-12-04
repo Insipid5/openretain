@@ -32,7 +32,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       ) : null}
       <div className="grid">
         <div className="panel kpi hero">
-          <div className="muted">MRR saved</div>
+          <div className="muted" title="Monthly revenue still billed right after the accepted offer: a discount counts at its discounted price.">MRR saved</div>
           <div className="v" data-testid="saved-mrr">
             {money(t.savedMrrCents, cur)}
           </div>

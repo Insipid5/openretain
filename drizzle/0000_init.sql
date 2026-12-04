@@ -16,6 +16,7 @@ CREATE TABLE "cancel_sessions" (
 	"subscription_id" text,
 	"locale" text DEFAULT 'en' NOT NULL,
 	"mrr_cents" integer DEFAULT 0 NOT NULL,
+	"kept_mrr_cents" integer,
 	"currency" text DEFAULT 'USD' NOT NULL,
 	"reason_id" text,
 	"feedback" text,

@@ -1,5 +1,6 @@
 "use server";
 
+import { publicOrigin } from "@/lib/public-url";
 import { randomBytes } from "node:crypto";
 import { and, count, eq } from "drizzle-orm";
 import { headers } from "next/headers";
@@ -11,7 +12,7 @@ import { audit } from "@/lib/audit";
 import { endAllSessions, hashToken, requireOwner, requireViewer } from "@/lib/auth";
 import { brand } from "@/config/brand";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { appSecret, env } from "@/lib/env";
+import { appSecret } from "@/lib/env";
 import { getMailer } from "@/lib/mail";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/password";
 import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, otpauthUrl, verifyTotp } from "@/lib/totp";
@@ -20,10 +21,7 @@ const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const err = (e: unknown): ActionState => ({ error: e instanceof Error ? e.message : "Something went wrong." });
 
 async function baseUrl(): Promise<string> {
-  if (env.publicUrl) return env.publicUrl;
-  const h = await headers();
-  const proto = (h.get("x-forwarded-proto") ?? "http").split(",")[0]!.trim();
-  return `${proto}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  return publicOrigin(await headers());
 }
 
 /** Owner invites an admin or viewer to the current workspace. Emailed when a mail key is set, else shown once. */

@@ -137,8 +137,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
   
   <section class="block" aria-labelledby="why-h">
     <div class="wrap">
-      <div class="head"><p class="eyebrow">Why OpenRetain</p><h2 id="why-h">Churnkey starts at $250/month (Starter plan billed yearly ($300 monthly); no free plan). OpenRetain is free to self-host.</h2></div>
-      <div class="why"><div class="card"><p><strong>No floor price.</strong> Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.</p></div><div class="card"><p><strong>Your customer data stays with you.</strong> Cancel reasons, feedback and payment history live in your own Postgres, not in a vendor's.</p></div><div class="card"><p><strong>No plan gates.</strong> A/B tests, segments, Slack and webhooks are in the box, not behind a higher tier.</p></div><div class="card"><p><strong>Cancel stays one click away.</strong> A direct cancel link on every step is on by default, for click-to-cancel rules.</p></div><div class="card"><p><strong>Readable and changeable.</strong> AGPL-3.0, a Next.js app with tests you can run in a minute.</p></div></div>
+      <div class="head"><p class="eyebrow">Why OpenRetain</p><h2 id="why-h">Churnkey starts at about $250/month (Starter, billed yearly; no free plan). OpenRetain is free to self-host.</h2></div>
+      <div class="why"><div class="card"><p><strong>No floor price.</strong> Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.</p></div><div class="card"><p><strong>Your customer data stays with you.</strong> Cancel reasons, feedback and payment history live in your own Postgres, not in a vendor's.</p></div><div class="card"><p><strong>No plan gates.</strong> A/B tests, segments, Slack and webhooks are in the box, not behind a higher tier.</p></div><div class="card"><p><strong>Cancel is never hidden.</strong> A direct cancel link on every step of the flow, on by default.</p></div><div class="card"><p><strong>Readable and changeable.</strong> AGPL-3.0, a Next.js app with tests you can run in a minute.</p></div></div>
     </div>
   </section>
   
@@ -158,7 +158,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
       <article class="card feature"><h3>Retention metrics</h3><p>Saved MRR, save rate, recovered payments and at-risk revenue, by week, reason and offer.</p></article>
       <article class="card feature"><h3>Feedback themes</h3><p>Free-text answers are tagged into themes by keyword and exported as CSV.</p></article>
       <article class="card feature"><h3>Customer timelines</h3><p>Every cancel attempt, offer, failed payment and email per customer on one page.</p></article>
-      <article class="card feature"><h3>Cancel stays one click away</h3><p>A direct cancel link on every step (on by default), for click-to-cancel rules.</p></article>
+      <article class="card feature"><h3>Cancel is never hidden</h3><p>A direct cancel link on every step of the flow (on by default).</p></article>
       <article class="card feature"><h3>Slack and signed webhooks</h3><p>Saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256.</p></article>
       <article class="card feature"><h3>Previews that touch nothing</h3><p>Open any flow as a customer would see it; previews never call Stripe.</p></article>
       <article class="card feature"><h3>Stripe webhooks</h3><p>Failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook.</p></article>
@@ -209,7 +209,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
       <details><summary>Does it work with Paddle, Chargebee or Recurly?</summary><p>Not yet. OpenRetain talks to Stripe only.</p></details>
       <details><summary>What happens when a customer accepts an offer?</summary><p>OpenRetain applies it in Stripe right away: a coupon on the subscription, a paused collection, a new price, or a longer trial. If they cancel, the subscription is set to cancel at the end of the period, so they keep what they paid for.</p></details>
       <details><summary>Can a customer open someone else&#39;s cancel page?</summary><p>No. The page opens only for a Stripe customer id signed with your workspace secret, and the signature is checked on every start.</p></details>
-      <details><summary>Do I still need Stripe&#39;s own retry emails?</summary><p>Keep Stripe's Smart Retries on. OpenRetain adds its own recovery emails with a one-click update-card link, and retries the open invoice the moment a new card is attached.</p></details>
+      <details><summary>Do I still need Stripe&#39;s own retry emails?</summary><p>Keep Stripe's Smart Retries on. OpenRetain adds its own recovery emails with a link straight to Stripe's update-card page, and retries the open invoice the moment a new card is attached.</p></details>
       
     </div>
   </section>

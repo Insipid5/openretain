@@ -11,6 +11,8 @@ import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { getSettings, secretFor } from "@/lib/retention/service";
+import { env } from "@/lib/env";
+import { getMailer } from "@/lib/mail";
 
 /*
  * EVERY exported loader starts with `await requireViewer()` and filters by the viewer's workspace.
@@ -204,7 +206,15 @@ export const feedbackData = cache(async (days: number, theme: string, q: string)
 export const recoveryData = cache(async (days: number) => {
   const v = await requireViewer();
   const [rows, fx, settings] = await Promise.all([paymentRows(v.workspaceId, days), fxNow(), getSettings(v.workspaceId)]);
-  return { rows, fx, totals: M.overview([], rows.map((r) => r.fp), fx), settings };
+  // What still stops recovery emails from going out (the cron job skips silently otherwise).
+  const setup = env.demo
+    ? []
+    : [
+        !env.publicUrl && "PUBLIC_URL (the https:// address customers reach this install at)",
+        !getMailer() && "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM",
+        !env.cronSecret && "CRON_SECRET, and a job that calls POST /api/cron every hour",
+      ].filter((x): x is string => Boolean(x));
+  return { rows, fx, totals: M.overview([], rows.map((r) => r.fp), fx), settings, setup };
 });
 
 export const installData = cache(async () => {

@@ -10,7 +10,15 @@ services:
       DATABASE_URL: postgres://app:app@db:5432/app
       APP_SECRET: ${APP_SECRET:?Set APP_SECRET, e.g. openssl rand -base64 32}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      # The https:// address customers and Stripe reach this install at (update-card links, Install page snippets).
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL, e.g. https://retain.your-app.com}
+      # Recovery emails: CRON_SECRET (call POST /api/cron hourly) and one mail key with MAIL_FROM.
       CRON_SECRET: ${CRON_SECRET:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      # Number of reverse proxies in front (1 behind Caddy, nginx or Railway), so rate limits see the real client.
+      TRUST_PROXY: ${TRUST_PROXY:-0}
       # Set to true once the app is served over HTTPS.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:

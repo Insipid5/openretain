@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { env } from "@/lib/env";
+import { clientKey } from "@/lib/login-throttle";
+import { seeOther } from "@/lib/public-url";
 import { RateLimiter } from "@/lib/rate-limit";
 import { FlowError, startSession } from "@/lib/retention/service";
 
@@ -21,7 +22,7 @@ function page(status: number, title: string, body: string) {
  * Verifies the signature, reads the customer from Stripe, picks the flow and redirects to the flow page.
  */
 export async function GET(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const ip = clientKey(req.headers);
   if (!limiter.take(ip).ok) return page(429, "Too many requests", "Wait a minute and try again.");
   const q = req.nextUrl.searchParams;
   try {
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
       hash: q.get("h"),
       locale: q.get("locale") || req.headers.get("accept-language"),
     });
-    return NextResponse.redirect(new URL(`/flow/${id}`, env.publicUrl ?? req.nextUrl.origin), 303);
+    return seeOther(`/flow/${id}`);
   } catch (err) {
     if (err instanceof FlowError) return page(err.status, "We couldn't open the cancel page", err.message);
     console.error(`[flow/start] ${err instanceof Error ? err.message : err}`);

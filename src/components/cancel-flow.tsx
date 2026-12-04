@@ -25,7 +25,7 @@ function tellParent(event: "saved" | "canceled" | "close") {
 }
 
 export function CancelFlow(p: Props) {
-  const [step, setStep] = useState<Step>(p.finished ?? "survey");
+  const [step, setStep] = useState<Step>(p.finished ?? (p.reasons.length ? "survey" : "confirm"));
   const [reason, setReason] = useState<string>("");
   const [feedback, setFeedback] = useState("");
   const [offer, setOffer] = useState<Offer | null>(null);

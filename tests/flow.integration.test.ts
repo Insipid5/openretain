@@ -51,6 +51,24 @@ describe("cancel flow", () => {
     await expect(svc.confirmCancel(id)).rejects.toThrow(/already finished/);
   });
 
+  it("counts a discount at its discounted price, and offers it only once a year per customer", async () => {
+    const first = (await svc.loadSession((await svc.startSession({ publicId: "ws_demo_acme", customer: "cus_once12345", hash: sign("cus_once12345"), locale: "en" }, () => 0.1))))!;
+    expect((await svc.answer(first.session.id, "price", ""))?.kind).toBe("discount");
+    await svc.acceptOffer(first.session.id);
+    const saved = (await svc.loadSession(first.session.id))!.session;
+    expect(saved.keptMrrCents).toBeLessThan(saved.mrrCents);
+    const again = await svc.startSession({ publicId: "ws_demo_acme", customer: "cus_once12345", hash: sign("cus_once12345"), locale: "en" }, () => 0.1);
+    expect(await svc.answer(again, "price", "")).toBeNull();
+  });
+
+  it("records only one decision when accept and cancel race", async () => {
+    const id = await start("cus_race12345");
+    await svc.answer(id, "price", "");
+    const results = await Promise.allSettled([svc.acceptOffer(id), svc.confirmCancel(id), svc.acceptOffer(id)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(["saved", "canceled"]).toContain((await svc.loadSession(id))!.session.outcome);
+  });
+
   it("goes straight to the confirmation when the answer has no offer, and cancels", async () => {
     const id = await start("cus_test67890");
     expect(await svc.answer(id, "other", "")).toBeNull();
@@ -101,5 +119,11 @@ describe("Stripe webhooks", () => {
     expect(await svc.handleStripeEvent(1, ev("payment_method.attached", { id: "pm_1", customer: "cus_demo1002" }))).toBe("retried 1, paid 1");
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_4", customer: "cus_demo1003", amount_due: 2900, currency: "usd", subscription: "sub_z" }));
     expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_z", customer: "cus_demo1003" }))).toBe("subscription ended");
+  });
+
+  it("closes a tracked failure when Stripe voids the invoice", async () => {
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_5", customer: "cus_demo1004", amount_due: 2900, currency: "usd", subscription: "sub_v" }));
+    expect(await svc.handleStripeEvent(1, ev("invoice.voided", { id: "in_it_5", customer: "cus_demo1004" }))).toBe("marked lost");
+    expect(await svc.handleStripeEvent(1, ev("invoice.marked_uncollectible", { id: "in_it_5" }))).toBe("not a tracked failure");
   });
 });

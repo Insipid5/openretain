@@ -33,7 +33,8 @@ export function securityHeaders(dev: boolean, frameable = false): { key: string;
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-    { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+    // The cancel page and embed.js are loaded by your customers' app, on another origin.
+    { key: "Cross-Origin-Resource-Policy", value: frameable ? "cross-origin" : "same-origin" },
     { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
   ];
   // Browsers ignore HSTS on plain http, so an install on http://nas.lan:3000 is unaffected.

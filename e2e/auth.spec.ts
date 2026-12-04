@@ -16,6 +16,7 @@ const PAGES = [
   { path: "/flows", segments: ["flows"] },
   { path: "/flows/1", segments: ["flows", "1"] },
   { path: "/customers", segments: ["customers"] },
+  { path: "/customers/1", segments: ["customers", "1"] },
   { path: "/feedback", segments: ["feedback"] },
   { path: "/recovery", segments: ["recovery"] },
   { path: "/install", segments: ["install"] },

@@ -1,19 +1,15 @@
+import { publicOrigin } from "@/lib/public-url";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { BrandingForm, RotateKeys } from "@/components/settings-forms";
 import { requireViewer } from "@/lib/auth";
 import { installData } from "@/lib/data";
-import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Install" };
 
 async function origin() {
-  if (env.publicUrl) return env.publicUrl;
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
-  return `${proto}://${host}`;
+  return publicOrigin(await headers());
 }
 
 export default async function InstallPage() {

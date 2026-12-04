@@ -1,5 +1,5 @@
 {
-  "id": "2493b681-c5ea-435e-b1c2-35d602a47c34",
+  "id": "eeba52cb-52ca-4b6b-b0cb-c2a43fb32828",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -123,6 +123,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "kept_mrr_cents": {
+          "name": "kept_mrr_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "currency": {
           "name": "currency",

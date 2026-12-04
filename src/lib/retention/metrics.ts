@@ -10,6 +10,8 @@ export interface SessionRow {
   startedAt: Date;
   outcome: "saved" | "canceled" | "abandoned" | null;
   mrrCents: number;
+  /** MRR still billed after the accepted offer (a discount lowers it); null for older rows and non-saves. */
+  keptMrrCents?: number | null;
   currency: string;
   reasonId: string | null;
   offerId: string | null;
@@ -88,7 +90,7 @@ export function overview(sessions: SessionRow[], payments: PaymentRow[], fx: Fx,
     if (out === "open") continue;
     o[out]++;
     if (out === "abandoned") continue;
-    const m = money(s.mrrCents, s.currency, fx);
+    const m = money(out === "saved" ? (s.keptMrrCents ?? s.mrrCents) : s.mrrCents, s.currency, fx);
     if (m === null) miss.add(s.currency);
     else if (out === "saved") o.savedMrrCents += m;
     else o.lostMrrCents += m;
@@ -192,7 +194,7 @@ export function offers(sessions: SessionRow[], fx: Fx, now = new Date()): OfferS
     st.shown++;
     if (outcomeOf(s, now) === "saved") {
       st.accepted++;
-      st.savedMrrCents += money(s.mrrCents, s.currency, fx) ?? 0;
+      st.savedMrrCents += money(s.keptMrrCents ?? s.mrrCents, s.currency, fx) ?? 0;
     }
     m.set(s.offerKind, st);
   }

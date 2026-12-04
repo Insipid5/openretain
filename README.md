@@ -37,14 +37,14 @@ npm run demo
 
 OpenRetain is a free, open-source retention tool for SaaS on Stripe. It shows a cancel flow with an exit survey and save offers (discount, pause, plan switch) when a customer clicks Cancel, and emails customers whose card failed with a link to update it. Self-host it, keep your customer data, and stop paying by churn volume.
 
-Churnkey costs $250/month (Starter plan billed yearly ($300 monthly); no free plan) on a price by churn volume, re-reviewed yearly. OpenRetain is free to self-host, with no contract.
+Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a a price that grows with your churn volume. OpenRetain is free to self-host, with no contract.
 
 ## Why OpenRetain?
 
 - **No floor price.** Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.
 - **Your customer data stays with you.** Cancel reasons, feedback and payment history live in your own Postgres, not in a vendor's.
 - **No plan gates.** A/B tests, segments, Slack and webhooks are in the box, not behind a higher tier.
-- **Cancel stays one click away.** A direct cancel link on every step is on by default, for click-to-cancel rules.
+- **Cancel is never hidden.** A direct cancel link on every step of the flow, on by default.
 - **Readable and changeable.** AGPL-3.0, a Next.js app with tests you can run in a minute.
 
 ## Features
@@ -61,7 +61,7 @@ Churnkey costs $250/month (Starter plan billed yearly ($300 monthly); no free pl
 - **Retention metrics**: saved MRR, save rate, recovered payments and at-risk revenue, by week, reason and offer.
 - **Feedback themes**: free-text answers are tagged into themes by keyword and exported as CSV.
 - **Customer timelines**: every cancel attempt, offer, failed payment and email per customer on one page.
-- **Cancel stays one click away**: a direct cancel link on every step (on by default), for click-to-cancel rules.
+- **Cancel is never hidden**: a direct cancel link on every step of the flow (on by default).
 - **Slack and signed webhooks**: saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256.
 - **Previews that touch nothing**: open any flow as a customer would see it; previews never call Stripe.
 - **Stripe webhooks**: failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook.
@@ -118,7 +118,7 @@ Open http://127.0.0.1:3000. The demo is read-only.
 
 ### Self-hosting
 
-Set `ADMIN_PASSWORD` (12+ characters) and `APP_SECRET` (`openssl rand -base64 32`), then `docker compose up -d`.
+Set `ADMIN_PASSWORD` (12+ characters), `APP_SECRET` (`openssl rand -base64 32`) and `PUBLIC_URL` (the https:// address your customers will reach it at), then `docker compose up -d`.
 Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
 Every variable is described in [docs/environment.md](docs/environment.md).
 
@@ -138,7 +138,7 @@ import { createHmac } from "node:crypto";
 const hash = createHmac("sha256", process.env.OPENRETAIN_SECRET).update(customer.stripeId).digest("hex");
 ```
 
-3. Set `CRON_SECRET` and call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour to send recovery emails.
+3. For recovery emails, set `PUBLIC_URL`, `CRON_SECRET`, one of `BREVO_API_KEY` or `RESEND_API_KEY`, and `MAIL_FROM`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour. The Failed payments page says what is missing.
 
 No code at all? Every customer can also get a signed link to the hosted cancel page. Webhook payloads and signatures are in [docs/webhooks.md](docs/webhooks.md).
 

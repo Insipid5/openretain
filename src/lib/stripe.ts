@@ -77,6 +77,8 @@ export interface StripeApi {
   updateCardUrl(customerId: string, returnUrl: string): Promise<string>;
   /** Retries an open invoice now (after the card was updated). */
   payInvoice(invoiceId: string): Promise<boolean>;
+  /** The invoice's status now: draft, open, paid, uncollectible or void. */
+  invoiceStatus(invoiceId: string): Promise<string>;
 }
 
 interface RawSub {
@@ -85,21 +87,22 @@ interface RawSub {
   start_date: number;
   trial_end: number | null;
   cancel_at_period_end: boolean;
-  discount?: StripeDiscountLike | null;
-  discounts?: unknown[];
+  /** API 2025-03-31.basil removed the singular `discount`; `discounts` holds ids, or Discount objects when expanded. */
+  discounts?: StripeDiscountLike[];
   items: { data: (StripeItemLike & { id: string; price: StripeItemLike["price"] & { id: string; nickname?: string | null; product?: string | { name?: string } } })[] };
 }
 
-export function toSubscriptionInfo(s: RawSub): SubscriptionInfo {
+export function toSubscriptionInfo(s: RawSub, productNames: Record<string, string> = {}): SubscriptionInfo {
   const item = s.items.data[0];
   const product = item?.price.product;
+  const productName = typeof product === "object" ? product?.name : product ? productNames[product] : undefined;
   return {
     id: s.id,
     status: s.status,
     priceId: item?.price.id ?? null,
-    plan: (typeof product === "object" ? product?.name : null) ?? item?.price.nickname ?? item?.price.id ?? null,
+    plan: productName ?? item?.price.nickname ?? item?.price.id ?? null,
     interval: item?.price.recurring?.interval ?? null,
-    mrrCents: subscriptionMrrCents(s.items.data, s.discount),
+    mrrCents: subscriptionMrrCents(s.items.data, s.discounts),
     currency: (item?.price.currency ?? "usd").toUpperCase(),
     itemId: item?.id ?? null,
     startedAt: new Date(s.start_date * 1000),
@@ -140,13 +143,21 @@ export class RestStripe implements StripeApi {
   async customer(id: string): Promise<CustomerInfo> {
     const c = await this.call<{ id: string; email: string | null; name: string | null; created: number; deleted?: boolean }>("GET", `/customers/${encodeURIComponent(id)}`);
     if (c.deleted) throw new StripeError("This customer was deleted in Stripe.", 404);
-    const subs = await this.call<{ data: RawSub[] }>("GET", "/subscriptions", { customer: id, status: "all", limit: 20, expand: ["data.items.data.price.product"] });
+    // Expand stays shallow (Stripe allows four levels); product names are read separately, discounts expanded for MRR.
+    const subs = await this.call<{ data: RawSub[] }>("GET", "/subscriptions", { customer: id, status: "all", limit: 20, expand: ["data.discounts"] });
+    const live = subs.data.filter((s) => ["active", "trialing", "past_due"].includes(s.status));
+    const productIds = [...new Set(live.map((s) => s.items.data[0]?.price.product).filter((p): p is string => typeof p === "string"))].slice(0, 5);
+    const names: Record<string, string> = {};
+    for (const pid of productIds) {
+      const p = await this.call<{ name?: string }>("GET", `/products/${encodeURIComponent(pid)}`).catch(() => null);
+      if (p?.name) names[pid] = p.name;
+    }
     return {
       id: c.id,
       email: c.email,
       name: c.name,
       createdAt: new Date(c.created * 1000),
-      subscriptions: subs.data.filter((s) => ["active", "trialing", "past_due"].includes(s.status)).map(toSubscriptionInfo),
+      subscriptions: live.map((s) => toSubscriptionInfo(s, names)),
     };
   }
 
@@ -158,7 +169,10 @@ export class RestStripe implements StripeApi {
       name: `OpenRetain save offer ${percentOff}% x ${months}mo`,
       max_redemptions: 1,
     });
-    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { discounts: [{ coupon: coupon.id }] });
+    // `discounts` replaces the whole list, so keep the discounts the subscription already has.
+    const sub = await this.call<{ discounts?: (string | { id: string })[] }>("GET", `/subscriptions/${encodeURIComponent(subId)}`);
+    const keep = (sub.discounts ?? []).map((d) => ({ discount: typeof d === "string" ? d : d.id }));
+    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { discounts: [...keep, { coupon: coupon.id }] });
   }
 
   async pause(subId: string, months: number) {
@@ -191,6 +205,10 @@ export class RestStripe implements StripeApi {
       flow_data: { type: "payment_method_update", after_completion: { type: "redirect", redirect: { return_url: returnUrl } } },
     });
     return s.url;
+  }
+
+  async invoiceStatus(invoiceId: string) {
+    return (await this.call<{ status: string }>("GET", `/invoices/${encodeURIComponent(invoiceId)}`)).status;
   }
 
   async payInvoice(invoiceId: string) {
@@ -238,6 +256,9 @@ export class DemoStripe implements StripeApi {
   }
   async updateCardUrl(_c: string, returnUrl: string) {
     return returnUrl;
+  }
+  async invoiceStatus() {
+    return "open";
   }
   async payInvoice() {
     return true;

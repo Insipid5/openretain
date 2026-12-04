@@ -12,6 +12,8 @@ test("embed.js is served as JavaScript and opens the modal API", async ({ reques
   const js = await res.text();
   expect(js).toContain("OpenRetain");
   expect(js).toContain("/flow/start");
+  // Loaded by the customer's app on another origin: a same-origin resource policy would block it.
+  expect(res.headers()["cross-origin-resource-policy"]).toBe("cross-origin");
 });
 
 test("only the cancel page may be framed", async ({ request }) => {

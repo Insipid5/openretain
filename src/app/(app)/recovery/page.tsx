@@ -11,18 +11,23 @@ export const metadata = { title: "Failed payments" };
 export default async function RecoveryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = parseRange((await searchParams).range);
-  const { rows, fx, totals: t, settings } = await recoveryData(range);
+  const { rows, fx, totals: t, settings, setup } = await recoveryData(range);
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Failed payments</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Stripe retries the card (Smart Retries); OpenRetain emails the customer a one-click update-card link and retries the invoice the moment a new card is added.
+            Stripe retries the card (Smart Retries); OpenRetain emails the customer a link to Stripe&apos;s update-card page and retries the invoice the moment a new card is added. Recovered counts every failed invoice that was paid later, by any means.
           </p>
         </div>
         <RangeTabs path="/recovery" range={range} />
       </div>
+      {setup.length && settings.dunningEnabled ? (
+        <p className="error" role="status" data-testid="dunning-setup">
+          Recovery emails are not going out yet. Set {setup.join("; ")}. See docs/environment.md.
+        </p>
+      ) : null}
       <div className="grid">
         <div className="panel kpi hero">
           <div className="muted">Recovered</div>

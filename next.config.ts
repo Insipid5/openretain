@@ -23,7 +23,8 @@ const config: NextConfig = {
   async headers() {
     return [
       // Everything except the customer-facing cancel flow: never framed.
-      { source: "/((?!flow/|u/done).*)", headers: securityHeaders(dev) },
+      { source: "/((?!flow/|u/done|embed\\.js).*)", headers: securityHeaders(dev) },
+      { source: "/embed.js", headers: securityHeaders(dev, true) },
       { source: "/flow/:path*", headers: securityHeaders(dev, true) },
       { source: "/u/done", headers: securityHeaders(dev, true) },
     ];

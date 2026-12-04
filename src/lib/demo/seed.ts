@@ -167,6 +167,7 @@ export function demoData(today: Date) {
   const fl = demoFlows();
   // Once someone cancels they are gone: no later cancel flows and no later failed renewals.
   const canceledAt = new Map<number, Date>();
+  const tookKind = new Map<number, Set<string>>();
   for (let d = 0; d < DEMO_DAYS; d++) {
     const n = Math.floor(rnd() * (2 + (d / DEMO_DAYS) * 3) + 1.1);
     for (let k = 0; k < n; k++) {
@@ -178,7 +179,9 @@ export function demoData(today: Date) {
       const reasonId = r < 0.34 ? "price" : r < 0.56 ? "not-using" : r < 0.72 ? "missing" : r < 0.83 ? "switching" : r < 0.92 ? "temporary" : "other";
       const reason = f.reasons.find((x) => x.id === reasonId)!;
       const offerId = reason.offerId === "none" ? null : reason.offerId || f.defaultOfferId;
-      const offer = f.offers.find((o) => o.id === offerId) ?? null;
+      // Same rule as the live flow: a discount, pause or trial extension at most once a year per customer.
+      const offered = f.offers.find((o) => o.id === offerId) ?? null;
+      const offer = offered && ["discount", "pause", "extend_trial"].includes(offered.kind) && tookKind.get(person)?.has(offered.kind) ? null : offered;
       const base = offer?.kind === "discount" ? 0.36 : offer?.kind === "pause" ? 0.33 : offer?.kind === "switch_plan" ? 0.28 : offer?.kind === "contact" ? 0.14 : 0;
       const lift = flow === 1 ? 0.1 : 0;
       const abandon = rnd() < 0.07;
@@ -187,6 +190,7 @@ export function demoData(today: Date) {
       const feedback = fbKey && (reason.followUp || rnd() < 0.3) && rnd() < 0.75 ? pick(FEEDBACK[fbKey]!) : null;
       const startedAt = new Date(start.getTime() + d * DAY + Math.floor(rnd() * 20 + 3) * 3600_000);
       if (canceledAt.has(person)) continue;
+      if (saved && offer) tookKind.set(person, new Set([...(tookKind.get(person) ?? []), offer.kind]));
       if (!abandon && !saved) canceledAt.set(person, startedAt);
       sessions.push({ person, flow, startedAt, reasonId, feedback, offerId: offer?.id ?? null, offerKind: offer?.kind ?? null, outcome: abandon ? null : saved ? "saved" : "canceled", locale: p.currency === "EUR" && flow === 0 && rnd() < 0.5 ? "de" : "en" });
     }
@@ -245,6 +249,10 @@ async function wipe(db: Db, workspaceId: number) {
   await db.delete(flows).where(eq(flows.workspaceId, workspaceId));
 }
 
+function keptAfter(offer: Offer | undefined, mrr: number): number {
+  return offer?.kind === "discount" && offer.percentOff ? Math.round(mrr * (1 - offer.percentOff / 100)) : mrr;
+}
+
 export async function ensureDemoData(db: Db, today = new Date()) {
   let [ws] = await db.select({ id: workspaces.id }).from(workspaces).orderBy(asc(workspaces.id)).limit(1);
   if (!ws) [ws] = await db.insert(workspaces).values({ name: "Acme Analytics", currency: "USD" }).returning({ id: workspaces.id });
@@ -292,6 +300,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       subscriptionId: `sub_demo${1000 + s.person}`,
       locale: s.locale,
       mrrCents: p.mrrCents,
+      keptMrrCents: s.outcome === "saved" ? keptAfter(demoFlows()[s.flow]!.offers.find((o) => o.id === s.offerId), p.mrrCents) : null,
       currency: p.currency,
       reasonId: s.reasonId,
       feedback: s.feedback,

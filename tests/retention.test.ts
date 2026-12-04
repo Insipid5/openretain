@@ -50,7 +50,8 @@ describe("MRR from Stripe subscriptions", () => {
     expect(subscriptionMrrCents([item(120000, "year")])).toBe(10000);
     expect(subscriptionMrrCents([item(3000, "month", 3)])).toBe(9000);
     expect(subscriptionMrrCents([item(30000, "month", 1, 3)])).toBe(10000);
-    expect(subscriptionMrrCents([item(10000, "month")], { coupon: { percent_off: 25 } })).toBe(7500);
+    expect(subscriptionMrrCents([item(10000, "month")], [{ coupon: { percent_off: 25 } }])).toBe(7500);
+    expect(subscriptionMrrCents([item(10000, "month")], [{ source: { coupon: { percent_off: 10 } } }, { coupon: { amount_off: 1000 } }, "di_unexpanded"])).toBe(8000);
   });
   it("reads a Stripe subscription object", () => {
     const s = toSubscriptionInfo({

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, createHmac } from "node:crypto";
-import { and, asc, eq, like, lte } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, like, lte, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer } from "@/db/schema";
 import { appSecret, env } from "@/lib/env";
@@ -171,7 +171,7 @@ export async function loadSession(sessionId: string) {
 async function openSession(sessionId: string) {
   const loaded = await loadSession(sessionId);
   if (!loaded) throw new FlowError("This cancel link is not valid.", 404);
-  if (loaded.session.outcome && loaded.session.outcome !== "abandoned") throw new FlowError("This cancel flow is already finished.", 409);
+  if ((loaded.session.outcome && loaded.session.outcome !== "abandoned") || loaded.session.completedAt) throw new FlowError("This cancel flow is already finished.", 409);
   if (loaded.expired) throw new FlowError("This cancel link has expired. Open it again from your account page.", 410);
   return loaded;
 }
@@ -183,7 +183,8 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
   if (!reason) throw new FlowError("Pick one of the answers.");
   const text = feedback.trim().slice(0, 2000) || null;
   const offerId = reason.offerId === "none" ? null : (reason.offerId || (await defaultOfferId(session.flowId)));
-  const offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
+  let offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
+  if (offer && !isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind))) offer = null;
   const db = await getDb();
   await db
     .update(cancelSessions)
@@ -191,6 +192,21 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
     .where(eq(cancelSessions.id, sessionId));
   if (!isPreview(sessionId)) await addEvent(session.workspaceId, session.customerId, "survey_answered", `${reason.label}${text ? `: "${text.slice(0, 140)}"` : ""}`);
   return offer;
+}
+
+/** Discounts, pauses and trial extensions: at most one of each kind per customer a year, or a customer could stay on them forever. */
+export const ONCE_A_YEAR_KINDS = ["discount", "pause", "extend_trial"];
+const OFFER_COOLDOWN_MS = 365 * DAY;
+
+async function tookOfferRecently(customerId: number | null, kind: string): Promise<boolean> {
+  if (!customerId || !ONCE_A_YEAR_KINDS.includes(kind)) return false;
+  const db = await getDb();
+  const [hit] = await db
+    .select({ id: cancelSessions.id })
+    .from(cancelSessions)
+    .where(and(eq(cancelSessions.customerId, customerId), eq(cancelSessions.outcome, "saved"), eq(cancelSessions.offerKind, kind), gte(cancelSessions.startedAt, new Date(Date.now() - OFFER_COOLDOWN_MS))))
+    .limit(1);
+  return Boolean(hit);
 }
 
 async function defaultOfferId(flowId: number | null): Promise<string | null> {
@@ -205,13 +221,16 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
   const { session, content } = await openSession(sessionId);
   const offer = content.offers.find((o) => o.id === session.offerId);
   if (!offer) throw new FlowError("There is no offer to accept on this step.");
-  if (!isPreview(sessionId)) {
+  await claim(sessionId);
+  let kept = session.mrrCents;
+  if (!isPreview(sessionId)) try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
     const sub = session.subscriptionId!;
     switch (offer.kind) {
       case "discount":
         await stripe.applyDiscount(sub, clamp(offer.percentOff ?? 20, 1, 100), clamp(offer.durationMonths ?? 1, 1, 36));
+        kept = Math.round(session.mrrCents * (1 - clamp(offer.percentOff ?? 20, 1, 100) / 100));
         break;
       case "pause":
         await stripe.pause(sub, clamp(offer.pauseMonths ?? 1, 1, 12));
@@ -222,6 +241,8 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
         const item = info.subscriptions.find((s) => s.id === sub)?.itemId;
         if (!item) throw new FlowError("The subscription was not found in Stripe.", 404);
         await stripe.switchPlan(sub, item, offer.priceId);
+        const after = await stripe.customer((await stripeCustomerOf(session.customerId))!).catch(() => null);
+        kept = after?.subscriptions.find((s) => s.id === sub)?.mrrCents ?? kept;
         break;
       }
       case "extend_trial":
@@ -230,11 +251,14 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
       case "contact":
         break;
     }
+  } catch (err) {
+    await unclaim(sessionId);
+    throw err;
   }
-  await finish(sessionId, "saved");
+  await finish(sessionId, "saved", kept);
   if (!isPreview(sessionId)) {
-    await addEvent(session.workspaceId, session.customerId, "saved", `Accepted: ${offerSummary(offer)}`, session.mrrCents, session.currency);
-    await notify(session.workspaceId, "customer.saved", {
+    await addEvent(session.workspaceId, session.customerId, "saved", `Accepted: ${offerSummary(offer)}`, kept, session.currency);
+    void notify(session.workspaceId, "customer.saved", {
       text: `Saved a customer (${formatMoney(session.mrrCents, session.currency)}/mo): ${offerSummary(offer)}`,
       session: sessionId,
       offer: offer.kind,
@@ -248,15 +272,19 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
 /** The customer confirmed the cancellation: cancel at period end in Stripe. */
 export async function confirmCancel(sessionId: string): Promise<void> {
   const { session } = await openSession(sessionId);
-  if (!isPreview(sessionId)) {
+  await claim(sessionId);
+  if (!isPreview(sessionId)) try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
     await stripe.cancelAtPeriodEnd(session.subscriptionId!);
+  } catch (err) {
+    await unclaim(sessionId);
+    throw err;
   }
   await finish(sessionId, "canceled");
   if (!isPreview(sessionId)) {
     await addEvent(session.workspaceId, session.customerId, "canceled", "Cancelled at period end", session.mrrCents, session.currency);
-    await notify(session.workspaceId, "customer.canceled", {
+    void notify(session.workspaceId, "customer.canceled", {
       text: `A customer cancelled (${formatMoney(session.mrrCents, session.currency)}/mo)${session.feedback ? `: "${session.feedback.slice(0, 200)}"` : ""}`,
       session: sessionId,
       reason: session.reasonId,
@@ -266,9 +294,28 @@ export async function confirmCancel(sessionId: string): Promise<void> {
   }
 }
 
-async function finish(sessionId: string, outcome: "saved" | "canceled") {
+/**
+ * Takes the session for one decision. Two requests at once (a double click, or accept in one tab and cancel in
+ * another) race here: only the first gets the row, so Stripe is called once and only one outcome is recorded.
+ */
+async function claim(sessionId: string) {
   const db = await getDb();
-  await db.update(cancelSessions).set({ outcome, completedAt: new Date() }).where(eq(cancelSessions.id, sessionId));
+  const got = await db
+    .update(cancelSessions)
+    .set({ completedAt: new Date() })
+    .where(and(eq(cancelSessions.id, sessionId), isNull(cancelSessions.completedAt), or(isNull(cancelSessions.outcome), eq(cancelSessions.outcome, "abandoned"))))
+    .returning({ id: cancelSessions.id });
+  if (!got.length) throw new FlowError("This cancel flow is already finished.", 409);
+}
+
+async function unclaim(sessionId: string) {
+  const db = await getDb();
+  await db.update(cancelSessions).set({ completedAt: null }).where(and(eq(cancelSessions.id, sessionId), isNull(cancelSessions.outcome)));
+}
+
+async function finish(sessionId: string, outcome: "saved" | "canceled", keptMrrCents?: number) {
+  const db = await getDb();
+  await db.update(cancelSessions).set({ outcome, completedAt: new Date(), keptMrrCents: keptMrrCents ?? null }).where(eq(cancelSessions.id, sessionId));
 }
 
 async function stripeCustomerOf(customerId: number | null): Promise<string | null> {
@@ -397,6 +444,12 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       for (const fp of open) if (await stripe.payInvoice(fp.invoiceId).catch(() => false)) paid++;
       return `retried ${open.length}, paid ${paid}`;
     }
+    case "invoice.voided":
+    case "invoice.marked_uncollectible": {
+      const invoiceId = str(o.id);
+      if (!invoiceId) return "ignored";
+      return (await settleFailedPayment(workspaceId, invoiceId, "lost")) ? "marked lost" : "not a tracked failure";
+    }
     default:
       return "ignored";
   }
@@ -414,6 +467,22 @@ export async function workspaceForWebhook(publicId: string) {
 export interface DunningResult {
   sent: number;
   skipped: string[];
+}
+
+/** The update-card token of a failed payment: derived, so every email for it carries the same working link. */
+function cardToken(failedPaymentId: number): string {
+  return createHmac("sha256", appSecret()).update(`card:${failedPaymentId}`).digest("base64url").slice(0, 32);
+}
+
+async function settleFailedPayment(workspaceId: number, invoiceId: string, status: "recovered" | "lost", at = new Date()) {
+  const db = await getDb();
+  const [fp] = await db
+    .update(failedPayments)
+    .set({ status, resolvedAt: at })
+    .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.invoiceId, invoiceId), eq(failedPayments.status, "open")))
+    .returning();
+  if (fp) await addEvent(workspaceId, fp.customerId, status === "recovered" ? "payment_recovered" : "payment_lost", `Invoice ${invoiceId}`, fp.amountCents, fp.currency);
+  return fp ?? null;
 }
 
 /** Sends the dunning emails that are due. Called by /api/cron (hourly is plenty). */
@@ -442,14 +511,31 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl): P
     const step = dueStep(settings.dunningSteps, days, fp.emailsSent);
     if (step === null) continue;
     const tpl = [...settings.dunningSteps].sort((a, b) => a.day - b.day)[step]!;
-    const token = newToken();
+    // Stripe does not promise event order: ask for the invoice before emailing, and close rows that are settled.
+    const stripe = await stripeFor(fp.workspaceId);
+    const status = stripe ? await stripe.invoiceStatus(fp.invoiceId).catch(() => "open") : "open";
+    if (status !== "open") {
+      await settleFailedPayment(fp.workspaceId, fp.invoiceId, status === "paid" ? "recovered" : "lost", now);
+      result.skipped.push(`${fp.invoiceId}: already ${status} in Stripe`);
+      continue;
+    }
+    // Claim this step first: two overlapping cron runs must not send the same email twice.
+    const claimed = await db
+      .update(failedPayments)
+      .set({ emailsSent: fp.emailsSent + 1, lastEmailAt: now })
+      .where(and(eq(failedPayments.id, fp.id), eq(failedPayments.emailsSent, fp.emailsSent), eq(failedPayments.status, "open")))
+      .returning({ id: failedPayments.id });
+    if (!claimed.length) continue;
+    // One stable link per failed payment, so the link in an earlier email keeps working.
+    const token = cardToken(fp.id);
     const vars = { name: name || "there", amount: formatMoney(fp.amountCents, fp.currency), link: `${publicUrl}/u/${token}`, brand: settings.brandName || "us" };
     try {
       await mailer.send({ to: email, subject: fillTemplate(tpl.subject, vars), text: fillTemplate(tpl.body, vars) });
-      await db.update(failedPayments).set({ emailsSent: fp.emailsSent + 1, lastEmailAt: now, linkHash: sha256(token) }).where(eq(failedPayments.id, fp.id));
+      await db.update(failedPayments).set({ linkHash: sha256(token) }).where(eq(failedPayments.id, fp.id));
       await addEvent(fp.workspaceId, fp.customerId, "dunning_email", `Email ${step + 1}: ${fillTemplate(tpl.subject, vars)}`);
       result.sent++;
     } catch (err) {
+      await db.update(failedPayments).set({ emailsSent: fp.emailsSent }).where(and(eq(failedPayments.id, fp.id), eq(failedPayments.emailsSent, fp.emailsSent + 1)));
       result.skipped.push(`${fp.invoiceId}: ${err instanceof Error ? err.message : "send failed"}`);
     }
   }
