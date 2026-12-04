@@ -110,7 +110,7 @@ function HarborKpiGrid({ items, className, columns = 4 }: { items: KpiItem[]; cl
     <div className={cn("grid gap-3", gridCols[columns], className)}>
       {items.map((k) => (
         <div key={k.label} className="panel flex min-w-0 flex-col px-4 pt-4 pb-3.5 sm:px-5" data-rise>
-          <div className="flex items-start justify-between gap-1 text-[12.5px] leading-snug text-muted">
+          <div className="flex min-h-[2lh] items-start justify-between gap-1 text-[12.5px] leading-snug text-muted">
             <span>
               {k.short ? (
                 <>
@@ -127,8 +127,8 @@ function HarborKpiGrid({ items, className, columns = 4 }: { items: KpiItem[]; cl
             {k.value}
           </div>
           <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-2 text-[12px] leading-snug text-muted">
-            {k.delta !== undefined ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
-            {k.sub ? <span>{k.sub}</span> : null}
+            {k.delta !== undefined && k.delta !== null ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
+            {k.sub ? <span className="basis-full">{k.sub}</span> : null}
           </div>
         </div>
       ))}

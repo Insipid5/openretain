@@ -59,7 +59,7 @@ export function DateRangePicker({ from, to, preset, today }: { from: string; to:
   const on = "bg-primary text-on-primary hover:bg-primary hover:text-on-primary";
   return (
     <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2" ref={ref}>
-      <span className="text-[13px] text-muted num max-sm:hidden">
+      <span className="hidden text-[13px] whitespace-nowrap text-muted num min-[1400px]:inline">
         {shortDay(from, !sameYear)} – {shortDay(to, true)}
       </span>
       <div role="group" aria-label="Date range" className="flex gap-0.5 rounded-[var(--radius-control)] border border-border bg-surface p-0.5">

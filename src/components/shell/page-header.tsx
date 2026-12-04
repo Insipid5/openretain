@@ -33,13 +33,13 @@ export function PageHeader({
           </Link>
         </p>
       ) : null}
-      <div className="grid gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+      <div className="grid gap-x-8 gap-y-4 xl:grid-cols-[minmax(28rem,1fr)_auto] xl:items-end">
         <div className="min-w-0">
           <h1 className="text-[34px] leading-[1.04] text-ink display sm:text-[44px]">{title}</h1>
           {description ? <p className="mt-2 max-w-[72ch] text-[14px] leading-snug text-muted">{description}</p> : null}
         </div>
         {range || exportHref || actions ? (
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-start gap-2.5 xl:justify-end">
             {range ? (
               <Suspense>
                 <DateRangePicker from={range.fromDay} to={range.toDay} preset={range.preset} today={new Date().toISOString().slice(0, 10)} />
