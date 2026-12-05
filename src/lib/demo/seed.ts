@@ -619,6 +619,22 @@ async function insertAll<T>(rows: T[], size: number, insert: (chunk: T[]) => Pro
   for (let i = 0; i < rows.length; i += size) await insert(rows.slice(i, i + size));
 }
 
+/**
+ * Seeding wipes the first workspace, so it only ever runs on an empty workspace or on one this seed made (its public
+ * id is DEMO_PUBLIC_ID). DEMO=true or SEED_DEMO=true pointed at a real database stops here instead of deleting it.
+ */
+export async function refuseRealData(db: Db, workspaceId: number) {
+  const [settings] = await db.select({ publicId: retentionSettings.publicId }).from(retentionSettings).where(eq(retentionSettings.workspaceId, workspaceId)).limit(1);
+  if (settings?.publicId === DEMO_PUBLIC_ID) return;
+  const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.workspaceId, workspaceId)).limit(1);
+  const [flow] = await db.select({ id: flows.id }).from(flows).where(eq(flows.workspaceId, workspaceId)).limit(1);
+  const [session] = await db.select({ id: cancelSessions.id }).from(cancelSessions).where(eq(cancelSessions.workspaceId, workspaceId)).limit(1);
+  if (settings || customer || flow || session)
+    throw new Error(
+      "DEMO=true or SEED_DEMO=true was set on a database that holds real data (its first workspace was not made by the demo seed). Nothing was deleted. Unset DEMO and SEED_DEMO, or point DATA_DIR / DATABASE_URL at an empty database for the demo.",
+    );
+}
+
 export async function ensureDemoData(db: Db, today = new Date()) {
   let [ws] = await db.select({ id: workspaces.id }).from(workspaces).orderBy(asc(workspaces.id)).limit(1);
   if (!ws) [ws] = await db.insert(workspaces).values({ name: "Acme Analytics", currency: "USD" }).returning({ id: workspaces.id });
@@ -627,6 +643,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   const [inst] = await db.select({ demoSeed: instance.demoSeed }).from(instance).where(eq(instance.id, 1));
   const current = inst?.demoSeed === DEMO_SEED_VERSION;
   if (latest && current && today.getTime() - latest.at.getTime() < 2 * DAY) return;
+  await refuseRealData(db, wsId);
   await wipe(db, wsId);
   // Data from an older version of this seed: its settings go too (the emails it had off, a missing postal address).
   if (latest && !current) await db.delete(retentionSettings).where(eq(retentionSettings.workspaceId, wsId));

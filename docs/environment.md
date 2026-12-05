@@ -15,6 +15,6 @@
 | `TRUST_PROXY` | behind a proxy | Number of reverse proxies in front (Railway: `1`), so rate limits see the real client address (the matching `X-Forwarded-For` entry). Unset or `0`: forwarded headers are ignored, and behind a proxy every client shares one address, so sign-in throttling and the anonymous API bucket treat them as one. API and MCP requests with a valid token are always counted per token, not per address (only on the public demo, whose token every visitor shares, per token and address). |
 | `COOKIE_SECURE` | optional | Force the Secure cookie flag; by default it follows the request (HTTPS or X-Forwarded-Proto). |
 | `NEXT_DEPLOYMENT_ID` | build time | Version-skew protection. Railway's `RAILWAY_GIT_COMMIT_SHA` is used automatically. |
-| `DEMO` | optional | `true` = public, read-only demo with generated data (`npm run demo`). |
+| `DEMO` | optional | `true` = public, read-only demo with generated data (`npm run demo`). Use its own empty database: on a database whose first workspace holds real data, the app refuses to start rather than replace it with demo data. |
 
 For Docker Compose, put `APP_SECRET`, `ADMIN_PASSWORD` and `PUBLIC_URL` (Compose refuses to start without any of them) in a file named `.env` next to `docker-compose.yml` (one `NAME=value` per line).

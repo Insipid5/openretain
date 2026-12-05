@@ -31,10 +31,9 @@ const start = (customer = "cus_test12345", hash?: string) => svc.startSession({ 
 describe("demo data", () => {
   it("leaves a handful of customers due for each lifecycle email, so the Emails page shows what the next run sends (round 3, P2 10)", async () => {
     const due = await svc.lifecycleDueCounts(1, new Date());
-    for (const n of Object.values(due)) {
-      expect(n).toBeGreaterThanOrEqual(2);
-      expect(n).toBeLessThan(20);
-    }
+    // Only the floor on today's date: near the 1st of a month every card expiring then is due at once (round 5, P2 2).
+    // The fixed-date checks below and in demo.test.ts pin the exact spread.
+    for (const n of Object.values(due)) expect(n).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -522,5 +521,26 @@ describe("demo data on other dates (v2 review round 4, P1 2 and P2 4)", () => {
     expect(inst!.demoSeed).toBe(DEMO_SEED_VERSION);
     const [after] = await db.select().from(retentionSettings).where(eq(retentionSettings.workspaceId, 1));
     expect(after!.lifecycle.pauseEnding?.enabled).toBe(true);
+  }, 120_000);
+
+  it("refuses to wipe a workspace the demo seed did not make (v2 review round 5, P1 1)", async () => {
+    const { getDb } = await import("@/db");
+    const { ensureDemoData, DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
+    const { customers, instance, retentionSettings } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const now = new Date("2027-06-01T12:00:00Z");
+    // A real install's first workspace, then DEMO=true by mistake with an outdated seed version (so it would re-seed).
+    await db.update(retentionSettings).set({ publicId: "ws_real_co_123" }).where(eq(retentionSettings.workspaceId, 1));
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_real_keep", name: "Real", email: "real@example.com", status: "active", priceId: "price_team_m" });
+    await db.update(instance).set({ demoSeed: null }).where(eq(instance.id, 1));
+    await expect(ensureDemoData(db, now)).rejects.toThrow(/real data/);
+    expect((await db.select().from(customers).where(eq(customers.stripeId, "cus_real_keep"))).length).toBe(1);
+    const [rs] = await db.select().from(retentionSettings).where(eq(retentionSettings.workspaceId, 1));
+    expect(rs!.publicId).toBe("ws_real_co_123");
+    // Put the demo back for anything that runs later.
+    await db.update(retentionSettings).set({ publicId: DEMO_PUBLIC_ID }).where(eq(retentionSettings.workspaceId, 1));
+    await ensureDemoData(db, now);
+    expect((await db.select().from(customers).where(eq(customers.stripeId, "cus_real_keep"))).length).toBe(0);
   }, 120_000);
 });
