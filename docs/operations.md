@@ -1,7 +1,8 @@
 # Operations
 
-Scheduled jobs, backups, restores, secret rotation and the emergency brake for a self-hosted OpenRetain. Every recipe
-below is the one the tests run: `tests/jobs.integration.test.ts`, `scripts/backup-restore-check.mjs` (Postgres, in CI),
+Scheduled jobs, backups, restores, secret rotation, the emergency brake, upgrades and rollbacks, and an incident
+checklist for a self-hosted OpenRetain. The job, backup, restore, rotation and emergency-brake recipes are the ones the
+tests run: `tests/jobs.integration.test.ts`, `scripts/backup-restore-check.mjs` (Postgres, in CI),
 `tests/backup-restore.test.ts` (embedded database), `tests/secret-rotation.test.ts`, `tests/links.integration.test.ts`
 and `tests/safety.integration.test.ts`.
 
@@ -11,6 +12,7 @@ and `tests/safety.integration.test.ts`.
 - [Rotating secrets](#rotating-secrets)
 - [Emergency rollback](#emergency-rollback)
 - [Upgrading and rolling back a release](#upgrading-and-rolling-back-a-release)
+- [Incident response checklist](#incident-response-checklist)
 
 ## Scheduled jobs
 
@@ -215,7 +217,63 @@ Dashboard. Each Stripe write carries an idempotency key and the subscription met
 
 ## Upgrading and rolling back a release
 
-Take a backup ([above](#backups)) before upgrading. Migrations run at startup. So far every migration has only added
-tables and columns (with defaults), so an older release starts on a newer database and ignores what it does not know;
-to roll back, deploy the previous image or tag. If a release ever needs a migration an older release cannot run on,
-its CHANGELOG entry says so, and rolling back means restoring the backup taken before the upgrade.
+### Upgrade
+
+1. **Read the CHANGELOG** entries between your version and the new one. A release whose migration an older release
+   cannot run on says so there (none so far).
+2. **Back up** the database ([Backups](#backups)) and keep the file next to the version it came from, e.g.
+   `openretain-0.3.0-2026-12-05.dump`.
+3. **Pin the new version.** Run a version, never a moving target:
+   - built from source (the bundled `docker-compose.yml` builds the image): `git fetch --tags`, then
+     `git checkout v<version>`, then `docker compose up -d --build`;
+   - with a published image (the Docker workflow pushes `ghcr.io/<owner>/openretain:<version>` for each version tag):
+     set `image: ghcr.io/<owner>/openretain:<version>` (not `latest`) and run `docker compose pull && docker compose up -d`.
+   Note the previous version (tag or image) before you change it: it is what a rollback goes back to.
+4. **Migrations run on start.** The app applies the migrations in `drizzle/` when it opens the database, before it
+   answers requests; there is no separate migrate command. A migration that fails stops the start, and the error is in
+   the container log.
+5. **Verify.**
+   - `GET /api/health` answers `200` (`{"ok":true}`): the app is up and the database answers.
+   - Call `POST /api/cron` once (or wait for the next scheduled tick), then `GET /api/health/jobs` answers `200`:
+     every job ran and succeeded on the new version.
+   - Data health: the setup checks are green, and the newest Stripe events show results, not errors.
+   - Optional: open a cancel flow preview (Flows › a flow › Preview); a preview writes nothing to Stripe.
+
+### Roll back
+
+Migrations are **forward-only**: there are no down migrations, and an older release never undoes what a newer one
+added. So far every migration has only added tables and columns (with defaults) or changed a column's default, so an
+older release starts on the newer database and ignores what it does not know.
+
+- **Usual case** (the CHANGELOG says nothing about rollbacks): deploy the previous tag or image again. The newer
+  columns stay and are used again when you upgrade later.
+- **When the CHANGELOG says a migration cannot be rolled back**, or the new release wrote data you do not want: stop
+  the app, restore the backup taken in step 2 ([Restoring](#restoring)), then start the previous tag or image. Stripe
+  events that arrived after the backup are not in the restored database: run **Sync now** on Data health to read every
+  customer from Stripe again, then the reconciliation report (below) to see what still differs, such as an offer
+  applied or a failed payment recorded in between.
+
+## Incident response checklist
+
+When customers see something wrong (an offer that should not be there, an email that should not have gone out, a
+cancellation that did not happen), in this order:
+
+1. **Stop the harm first.** On the Safety page turn on **shadow mode**, or switch off only the feature involved (cancel
+   flow, save offers, recovery emails, lifecycle emails, payment banner). If the admin pages are not reachable, set
+   `OPENRETAIN_SHADOW_MODE=true` or `OPENRETAIN_KILL=…` on the server and restart ([Emergency rollback](#emergency-rollback)).
+   Cancelling keeps working: with the cancel flow off, customers go to your fallback cancel URL.
+2. **Keep the evidence.** Take a backup now, before you change data. Note the time window.
+3. **Find what happened.** The customer's timeline shows every offer, cancellation and email with its time; the audit
+   log shows who changed settings; Data health shows the Stripe events, their results and the scheduled jobs' runs and
+   errors.
+4. **Compare with Stripe.** Download the **reconciliation report** (Data health › Billing reconciliation,
+   [reconciliation.md](reconciliation.md)): per customer it sets status, plan, MRR, pause and discount ends, recent
+   cancellations and offers, and open failed payments against what Stripe says now, and notes what a difference
+   usually means. It reads Stripe and changes nothing.
+5. **Repair.** Revert unwanted Stripe changes in the Stripe Dashboard (each OpenRetain write carries the subscription
+   metadata `openretain_action`), replay failed webhook events from Data health, and run **Sync now** to read every
+   customer from Stripe again.
+6. **Roll back the release** if a new version caused it ([Roll back](#roll-back)).
+7. **Turn features back on** one at a time, leaving shadow mode last, and watch Data health and `/api/health/jobs`.
+8. **Write down** what happened and what changed. A security issue goes to the address in
+   [SECURITY.md](../SECURITY.md).

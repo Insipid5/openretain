@@ -17,6 +17,10 @@ Trust and reliability:
   is also refused when accepted. Metered items count 0 MRR instead of their per-unit price (migration 0017 records the
   flag on the cancel session). [docs/b2b.md](docs/b2b.md) now also covers account-owner-only cancellation and keeping
   your app's entitlements in sync (Stripe events, and OpenRetain's outbound events).
+- **Upgrade, rollback and incident response** in [docs/operations.md](docs/operations.md): backup, pinned version,
+  migrations on start, checks (`/api/health`, `/api/health/jobs`, Data health); forward-only migrations and when a
+  rollback needs the backup; an incident checklist that starts with shadow mode or a kill switch and ends with the
+  reconciliation report.
 - **Dependency scanning.** Dependabot (npm, GitHub Actions, Docker; weekly), a CodeQL workflow (javascript-typescript;
   it skips itself while the repository is private) and an `npm audit --omit=dev --audit-level=high` CI step next to the
   full audit.
