@@ -9,7 +9,7 @@ import { env } from "@/lib/env";
 import { convert } from "@/lib/fx";
 import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch } from "@/lib/outbound";
-import { fxTable, paymentRows, riskInputs, sessionRows } from "@/lib/retention/facts";
+import { fxTable, paymentRows, riskInputs, sessionRef, sessionRows } from "@/lib/retention/facts";
 import * as M from "@/lib/retention/metrics";
 import { riskScore } from "@/lib/retention/risk";
 import { evaluateAlerts, rulesWithDefaults, type AlertFacts, type CancelFact, type FiredAlert } from "./alerts";
@@ -333,7 +333,8 @@ export async function alertFacts(workspaceId: number, now = new Date()): Promise
   ]);
   const labels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
   const cancels: CancelFact[] = flowCancels.map((c) => ({
-    ref: `s${c.id}`,
+    // The public reference, never the session id (the flow page's credential): this key is in the /api/cron answer.
+    ref: `s${sessionRef(c.id)}`,
     customerId: c.customerId,
     name: c.name || c.email || "A customer",
     mrrCents: toReporting(c.mrrCents, c.currency),

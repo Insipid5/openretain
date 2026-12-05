@@ -595,6 +595,22 @@ describe("cancel-session ids never leave the server (v2 review P0)", () => {
     await db.insert(S.cancelSessions).values({ id: sessionId, workspaceId: ws, customerId, subscriptionId: "sub_p0test", mrrCents: 4900, currency: "USD", reasonId: "price", feedback: "too pricey", offerId: "discount", offerKind: "discount", offerShown: true });
   });
 
+  it("alert dedup keys (shown in the /api/cron answer) carry the public ref, never the session id (v2 review round 2, P2 10)", async () => {
+    const { runAlerts } = await import("@/lib/notify/send");
+    const { eq } = await import("drizzle-orm");
+    const [w] = await db.insert(S.workspaces).values({ name: "Ref Co" }).returning({ id: S.workspaces.id });
+    await makeUser("refs@example.com", w!.id, "owner", { alertEmails: true });
+    const [c] = await db.insert(S.customers).values({ workspaceId: w!.id, stripeId: "cus_ref_big", name: "Ref Big", mrrCents: 90_000, currency: "USD", status: "canceled" }).returning({ id: S.customers.id });
+    const { newToken } = await import("@/lib/retention/signing");
+    const id = newToken();
+    await db.insert(S.cancelSessions).values({ id, workspaceId: w!.id, customerId: c!.id, subscriptionId: "sub_ref", mrrCents: 90_000, currency: "USD", outcome: "canceled", completedAt: new Date(Date.now() - 60_000) });
+    await runAlerts(new Date(), { mailer: fakeMailer().mailer });
+    const keys = (await db.select().from(S.notifications).where(eq(S.notifications.workspaceId, w!.id))).map((n) => n.dedupKey);
+    const { sessionRef } = await import("@/lib/retention/facts");
+    expect(keys).toContain(`high_mrr_cancel:s${sessionRef(id)}`);
+    expect(keys.join(" ")).not.toContain(id);
+  });
+
   it("the read API and MCP show a public ref, never an id that works on the flow page", async () => {
     const flows = await import("@/app/api/v1/cancel-flows/route");
     const one = await import("@/app/api/v1/customers/[id]/route");
