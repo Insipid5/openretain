@@ -1,0 +1,219 @@
+import { CircleCheck, CircleX, Inbox, TriangleAlert, Webhook } from "lucide-react";
+import Link from "next/link";
+import { ReplayButton } from "@/components/platform-forms";
+import { PageHeader } from "@/components/shell/page-header";
+import { Badge } from "@/components/ui/badge";
+import { DataTable } from "@/components/ui/data-table";
+import { Pager } from "@/components/ui/pager";
+import { Panel, PanelHeader } from "@/components/ui/panel";
+import { requireViewer } from "@/lib/auth";
+import { setupChecks, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
+import { fmtDateTime, integer } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Data health" };
+
+const ICON: Record<CheckStatus, { icon: typeof CircleCheck; cls: string; label: string }> = {
+  ok: { icon: CircleCheck, cls: "text-good", label: "OK" },
+  warn: { icon: TriangleAlert, cls: "text-warn", label: "Check" },
+  bad: { icon: CircleX, cls: "text-bad", label: "Missing" },
+};
+
+const FILTER_LABEL: Record<string, string> = {
+  all: "All",
+  failed: "Failed",
+  processed: "Processed",
+  ignored: "Ignored",
+};
+
+export default async function DataHealthPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
+  const v = await requireViewer();
+  const sp = await searchParams;
+  const status = (WEBHOOK_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
+  const [checks, log] = await Promise.all([setupChecks(), webhookLog(status, Number(sp.page) || 1)]);
+  const problems = checks.filter((c) => c.status !== "ok").length;
+  const now = new Date();
+  const href = (s: string, p = 1) => {
+    const q = new URLSearchParams();
+    if (s !== "all") q.set("status", s);
+    if (p > 1) q.set("page", String(p));
+    const qs = q.toString();
+    return `/data-health${qs ? `?${qs}` : ""}#events`;
+  };
+
+  return (
+    <>
+      <PageHeader
+        editable
+        title="Data health"
+        description="What could make OpenRetain miss a failed payment or a cancellation: setup that is missing, and every Stripe event with what happened to it."
+      />
+      <div className="grid gap-5">
+        <Panel>
+          <PanelHeader
+            title="Setup checks"
+            description={problems ? `${problems} of ${checks.length} need a look. Each links to where it is fixed.` : "Everything is set up."}
+            actions={
+              <Badge tone={problems ? "warn" : "good"} dot>
+                {problems ? `${problems} to fix` : "All good"}
+              </Badge>
+            }
+          />
+          <ul className="grid border-t border-border md:grid-cols-2" data-testid="setup-checks">
+            {checks.map((c) => {
+              const I = ICON[c.status];
+              return (
+                <li key={c.id} className="flex min-w-0 gap-3 border-b border-border px-5 py-3.5 md:odd:border-r" data-check={c.id} data-status={c.status}>
+                  <I.icon className={cn("mt-0.5 size-[18px] shrink-0", I.cls)} aria-label={I.label} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14px] font-semibold text-fg">{c.label}</p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-muted [overflow-wrap:anywhere]">{c.detail}</p>
+                    {c.fix ? (
+                      c.fix.href.startsWith("/") ? (
+                        <Link
+                          href={c.fix.href}
+                          className="mt-1.5 inline-block text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current"
+                        >
+                          {c.fix.label} →
+                        </Link>
+                      ) : (
+                        <a
+                          href={c.fix.href}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-1.5 inline-block text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current"
+                        >
+                          {c.fix.label} ↗
+                        </a>
+                      )
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+
+        <Panel id="events" className="scroll-mt-6">
+          <PanelHeader
+            title="Stripe webhook events"
+            description={`Last 7 days: ${integer(log.week.processed)} processed, ${integer(log.week.ignored)} ignored (event types OpenRetain does not use), ${integer(log.week.failed)} failed. A failed event keeps its payload so it can be replayed; Stripe also retries it for three days.`}
+          />
+          <nav aria-label="Filter events" className="flex flex-wrap gap-1.5 px-5 pb-3">
+            {WEBHOOK_FILTERS.map((f) => (
+              <Link
+                key={f}
+                href={href(f)}
+                aria-current={status === f ? "true" : undefined}
+                className={cn(
+                  "inline-flex h-8 items-center rounded-full border px-3 text-[13px] font-medium",
+                  status === f ? "border-fg bg-fg text-bg" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:text-fg",
+                )}
+              >
+                {FILTER_LABEL[f]}
+                {f === "failed" && log.week.failed ? <span className="ml-1.5 num">{log.week.failed}</span> : null}
+              </Link>
+            ))}
+          </nav>
+          <DataTable
+            caption="Stripe webhook events"
+            initialSort={null}
+            testId="webhook-log"
+            empty={
+              status === "all"
+                ? {
+                    title: "No Stripe event yet",
+                    children: "Add the endpoint from Install in Stripe and send a test event; it shows up here within seconds.",
+                    icon: <Webhook />,
+                  }
+                : {
+                    title: `No ${FILTER_LABEL[status]!.toLowerCase()} events`,
+                    children: "Nothing in the log matches this filter.",
+                    icon: <Inbox />,
+                  }
+            }
+            columns={[
+              {
+                key: "at",
+                label: "Received",
+                width: "13%",
+                hideOnMobile: true,
+              },
+              { key: "type", label: "Event", width: "31%" },
+              { key: "status", label: "Status", width: "12%" },
+              { key: "result", label: "Result", hideOnMobile: true },
+              {
+                key: "tries",
+                label: "Tries",
+                numeric: true,
+                hideOnMobile: true,
+                width: "64px",
+              },
+              {
+                key: "action",
+                label: "",
+                sortable: false,
+                align: "right",
+                width: "130px",
+                hideOnMobile: true,
+              },
+            ]}
+            rows={log.rows.map((e) => ({
+              id: e.id,
+              cells: {
+                at: {
+                  node: <span className="text-muted">{fmtDateTime(e.receivedAt, now)}</span>,
+                  sort: e.receivedAt.getTime(),
+                },
+                type: {
+                  node: (
+                    <span className="grid min-w-0">
+                      <code className="truncate text-[12.5px] text-fg">{e.type}</code>
+                      <span className="truncate text-[11.5px] text-muted">{e.eventId}</span>
+                      <span className="text-[11.5px] text-muted sm:hidden">{fmtDateTime(e.receivedAt, now)}</span>
+                    </span>
+                  ),
+                  sort: e.type,
+                },
+                status: {
+                  node: (
+                    <span className="grid justify-items-start gap-1.5">
+                      <Badge tone={e.status === "failed" ? "bad" : e.status === "processed" ? "good" : "neutral"} dot>
+                        {e.status === "failed" ? "Failed" : e.status === "processed" ? "Processed" : "Ignored"}
+                      </Badge>
+                      {e.status === "failed" && e.hasPayload && v.canEdit ? (
+                        <span className="sm:hidden">
+                          <ReplayButton id={e.id} type={e.type} />
+                        </span>
+                      ) : null}
+                    </span>
+                  ),
+                  sort: e.status,
+                },
+                result: (
+                  <span className={cn("block max-w-[52ch] truncate", e.error ? "text-bad" : "text-fg-2")} title={e.error ?? e.result ?? undefined}>
+                    {e.error ?? e.result ?? "–"}
+                    {e.replayStatus ? <span className="text-muted"> · replayed {e.replayStatus === "ok" ? "OK" : "and failed"}</span> : null}
+                  </span>
+                ),
+                tries: e.attempts,
+                action:
+                  e.status === "failed" && e.hasPayload ? (
+                    v.canEdit ? (
+                      <ReplayButton id={e.id} type={e.type} />
+                    ) : (
+                      <span className="text-[12px] text-muted">Replayable</span>
+                    )
+                  ) : e.replayStatus === "ok" ? (
+                    <Badge tone="good">Replayed</Badge>
+                  ) : null,
+              },
+            }))}
+          />
+          <Pager page={log.page} pageSize={log.pageSize} total={log.total} href={(p) => href(status, p)} />
+        </Panel>
+      </div>
+    </>
+  );
+}

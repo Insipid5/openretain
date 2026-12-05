@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  Activity,
+  BellRing,
   Cable,
+  Code2,
   CircleUser,
   CreditCard,
   LayoutDashboard,
@@ -33,6 +36,7 @@ const RETAIN: Item[] = [
   { href: "/flows", label: "Cancel flows", icon: ShieldHalf },
   { href: "/feedback", label: "Feedback", icon: MessageSquareQuote, carry: true },
   { href: "/customers", label: "Customers", icon: Users },
+  { href: "/alerts", label: "Digest & alerts", icon: BellRing },
 ];
 const RECOVER: Item[] = [
   { href: "/recovery", label: "Failed payments", icon: CreditCard, carry: true },
@@ -41,6 +45,8 @@ const RECOVER: Item[] = [
 const SETUP: Item[] = [
   { href: "/install", label: "Install", icon: PackageOpen },
   { href: "/connections", label: "Connections", icon: Cable },
+  { href: "/data-health", label: "Data health", icon: Activity },
+  { href: "/developers", label: "API & MCP", icon: Code2 },
   { href: "/settings", label: "Settings", icon: Settings2 },
 ];
 

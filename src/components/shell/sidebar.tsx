@@ -74,7 +74,7 @@ export async function Sidebar({ viewer: v }: { viewer: Viewer }) {
       </Suspense>
 
       <div className="mt-auto grid gap-3 border-t border-[var(--nav-hover)] px-2 pt-4">
-        <Link href="/connections" className="flex items-center gap-2 text-[12.5px] text-[var(--nav-muted)] hover:text-[var(--nav-fg)]" data-testid="webhook-status">
+        <Link href="/data-health" className="flex items-center gap-2 text-[12.5px] text-[var(--nav-muted)] hover:text-[var(--nav-fg)]" data-testid="webhook-status" title="Data health: webhook log and setup checks">
           <span aria-hidden className={cn("inline-block size-2 rounded-full", fresh ? "bg-[#5fe0a0] shadow-[0_0_0_3px_rgb(95_224_160/0.25)]" : lastWebhookAt ? "bg-[#f5c046]" : "bg-[var(--nav-muted)]")} />
           {lastWebhookAt ? `Last Stripe webhook ${relativeTime(lastWebhookAt)}` : "No webhook yet"}
         </Link>
