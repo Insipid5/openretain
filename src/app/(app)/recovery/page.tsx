@@ -75,7 +75,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
               { key: "why", label: "Why", hideBelow: "4xl" },
               { key: "emails", label: "Emails", numeric: true, hideBelow: "3xl", width: "8%" },
               { key: "status", label: "Status", width: "20%", wrap: true },
-              { key: "amount", label: "Amount", numeric: true, width: "13%", wrap: true },
+              { key: "amount", label: "Amount", numeric: true, width: "13%", wrap: true, className: "@xl:whitespace-nowrap" },
             ]}
             rows={rows.map(({ fp, name, email, customerId }) => ({
               id: fp.id,

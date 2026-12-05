@@ -96,7 +96,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
             { key: "customer", label: "Customer", width: "30%", wrap: true },
             { key: "plan", label: "Plan", hideBelow: "3xl", width: "16%" },
             { key: "status", label: "Status", hideBelow: "md", width: "16%" },
-            { key: "mrr", label: "MRR", numeric: true, width: "13%", wrap: true },
+            { key: "mrr", label: "MRR", numeric: true, width: "13%", wrap: true, className: "@xl:whitespace-nowrap" },
             { key: "flows", label: "Cancel flows", numeric: true, hideBelow: "3xl", width: "10%" },
             { key: "last", label: "Last activity", hideBelow: "lg", align: "right", width: "15%" },
           ]}
@@ -205,7 +205,7 @@ async function AtRisk({ page: pageArg, level }: { page: number; level: string })
             { key: "score", label: "Risk", numeric: true },
             { key: "why", label: "Why", hideBelow: "xl", sortable: false, wrap: true },
             { key: "plan", label: "Plan", hideBelow: "3xl" },
-            { key: "mrr", label: "MRR", numeric: true, wrap: true },
+            { key: "mrr", label: "MRR", numeric: true, wrap: true, className: "@xl:whitespace-nowrap" },
           ]}
           rows={top.map(({ customer: c, risk }) => ({
             id: c.id,
