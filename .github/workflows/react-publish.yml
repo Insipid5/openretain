@@ -1,0 +1,40 @@
+# Publishes @openretain/react to npm, only when a tag react-v1.2.3 is pushed (the version must match
+# packages/react/package.json). Needs the repository secret NPM_TOKEN (an npm automation token). Nothing runs on
+# ordinary pushes.
+name: Publish @openretain/react
+
+on:
+  push:
+    tags: ["react-v*.*.*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Test, build and publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: The tag matches packages/react/package.json
+        run: |
+          tag="${GITHUB_REF_NAME#react-v}"
+          version="$(node -p "require('./packages/react/package.json').version")"
+          if [ "$tag" != "$version" ]; then echo "Tag react-v$tag does not match packages/react $version"; exit 1; fi
+      - run: npm ci
+      - name: Test the package
+        run: npx vitest run packages/react
+      - name: Build
+        working-directory: packages/react
+        run: npm run build
+      - name: Publish
+        working-directory: packages/react
+        run: npm publish --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
