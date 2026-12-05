@@ -763,9 +763,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       status: stripeKey ? "ok" : "bad",
       detail: stripeKey
         ? "Saved (encrypted). Offers are applied and cancellations made in Stripe."
-        : whsec
-          ? "Not saved, but the signing secret is: events arrive, yet a customer OpenRetain does not know cannot be read from Stripe, so their failed payments and new subscriptions are ignored (no recovery email). Cancel flows cannot open either."
-          : "Not saved: cancel flows cannot read subscriptions or apply offers.",
+        : "Not saved: cancel flows cannot open, and a customer OpenRetain does not know yet cannot be read from Stripe, so their failed payments and new subscriptions are ignored (no recovery email).",
       fix: stripeKey ? undefined : { href: "/connections", label: "Connect Stripe" },
     },
     {
