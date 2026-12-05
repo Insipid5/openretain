@@ -178,7 +178,8 @@ export async function digestInput(workspaceId: number, week: DigestWeek, now: Da
     topReasons: M.reasons(cur, now)
       .slice(0, 3)
       .map((r) => ({ label: labels.get(r.id) ?? r.id, count: r.count, saved: r.saved, share: r.share })),
-    atRisk: { total: risks.length, high: high.length, highMrrCents: highMrr },
+    // Same definition as the At risk page: high and medium; the watch list (one weak signal) is not counted.
+    atRisk: { total: risks.filter((x) => x.r.level === "high" || x.r.level === "medium").length, high: high.length, highMrrCents: highMrr },
     url,
   };
 }
