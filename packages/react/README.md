@@ -76,8 +76,9 @@ Not on Node? A token is `t1.` + base64url(JSON claims) + `.` + base64url(HMAC-SH
 dot, with the embed secret). The claims are `c` (customer id), `s` (subscription id, optional), `e` (expiry, unix
 seconds) and `n` (a random nonce of 16 to 64 URL-safe characters). The Install page has a Python version.
 
-The legacy hash, HMAC-SHA256 (hex) of the customer id alone (`signCustomer`), still works while the workspace's
-"legacy hashes" setting is on (Install page). It has no expiry and no replay protection: move to tokens.
+The legacy hash, HMAC-SHA256 (hex) of the customer id alone (`signCustomer`), works only in a workspace whose
+"legacy hashes" setting is on (Install page; off for workspaces made from OpenRetain 0.3.0 on). It has no expiry and
+no replay protection: move to tokens. OpenRetain 0.4.0 stops accepting it.
 
 ### When OpenRetain is down
 

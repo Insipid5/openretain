@@ -1,0 +1,1 @@
+ALTER TABLE "retention_settings" ALTER COLUMN "legacy_hashes" SET DEFAULT false;

@@ -167,17 +167,25 @@ export function RotateEmbedSecret({ graceUntil }: { graceUntil: string | null })
   );
 }
 
-/** Whether legacy customer hashes (no expiry, no nonce) still open the cancel flow. */
+/**
+ * Whether legacy customer hashes (no expiry, no nonce) still open the cancel flow. Off for new workspaces; while it is
+ * on, admins see a warning here and on Data health. Removal is planned for 0.4.0 (CHANGELOG, docs/security-review.md).
+ */
 export function LegacyHashesForm({ on, lastUsed, readOnly }: { on: boolean; lastUsed: string | null; readOnly: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(saveLegacyHashesAction, {});
   return (
     <form action={action} className="grid gap-2 rounded-[var(--radius-control)] border border-border p-3.5" data-form="legacy-hashes">
+      {on ? (
+        <p className="text-[12.5px] font-medium text-warn" data-testid="legacy-warning" role="note">
+          Legacy hashes are accepted: they never expire and can be replayed. Switch your server to link tokens and turn this off; legacy hashes are removed in 0.4.0.
+        </p>
+      ) : null}
       <label className="check">
         <input type="checkbox" name="legacyHashes" defaultChecked={on} disabled={readOnly} />
         Also accept legacy customer hashes (deprecated: no expiry and no replay protection)
       </label>
       <p className="text-[12.5px] text-muted" data-testid="legacy-last-used">
-        {lastUsed ? `A legacy hash was last used ${lastUsed}.` : "No legacy hash has been used yet."} Turn this off once your server signs link tokens.
+        {lastUsed ? `A legacy hash was last used ${lastUsed}.` : "No legacy hash has been used yet."} {on ? "Turn this off once your server signs link tokens." : "Off by default; only link tokens open the flow."}
       </p>
       {readOnly ? null : (
         <Button type="submit" variant="quiet" size="sm" className="justify-self-start" disabled={pending}>

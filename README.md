@@ -236,7 +236,7 @@ const body = "t1." + Buffer.from(JSON.stringify(claims)).toString("base64url");
 const hash = body + "." + createHmac("sha256", process.env.OPENRETAIN_SECRET).update(body).digest("base64url");
 ```
 
-`signLinkToken` in `@openretain/react/server` does the same; the Install page has a Python version. The older hash (an HMAC of the customer id alone, no expiry) still works while **Install › Also accept legacy customer hashes** is on, and is deprecated.
+`signLinkToken` in `@openretain/react/server` does the same; the Install page has a Python version. The older hash (an HMAC of the customer id alone, no expiry) is deprecated and off for new workspaces; a workspace that already used it keeps it, with a warning, until **Install › Also accept legacy customer hashes** is turned off. OpenRetain 0.4.0 removes it.
 
 No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON, retried with backoff until it answers: see [docs/webhooks.md](docs/webhooks.md). Customers with several subscriptions, seats, subscription schedules and invoices paid by hand: [docs/b2b.md](docs/b2b.md).
 
@@ -245,7 +245,7 @@ No code at all? Every customer can also get a signed link to the hosted cancel p
 The same script can show a dismissible "payment failed" notice with the update-card link inside your app, only while the signed customer has a failed payment that is still open. Any other id gets the same empty answer.
 
 ```html
-<div data-openretain-banner data-customer="cus_123" data-hash="<hmac>"></div>
+<div data-openretain-banner data-customer="cus_123" data-hash="<token>"></div>
 ```
 
 ### Your brand on the cancel page

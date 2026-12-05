@@ -499,9 +499,10 @@ export const retentionSettings = pgTable("retention_settings", {
   digestSlack: boolean("digest_slack").notNull().default(false),
   /**
    * Accept the legacy customer hash (an HMAC of the customer id alone, no expiry) next to signed link tokens.
-   * Deprecated: turn it off once your app sends tokens (docs/security-review.md, "Customer links").
+   * Deprecated and off for workspaces made from 0.3.0 on (migration 0013 keeps the value of existing ones); removal is
+   * planned for 0.4.0 (docs/security-review.md, "Customer links").
    */
-  legacyHashes: boolean("legacy_hashes").notNull().default(true),
+  legacyHashes: boolean("legacy_hashes").notNull().default(false),
   /** The last time a legacy hash opened a flow or the banner (at most hourly), so the Install page can say whether it is still in use. */
   legacyHashUsedAt: timestamp("legacy_hash_used_at", { withTimezone: true }),
   /** Version of the embed secret (0: the original one). Rotating the secret bumps it and keeps the previous one valid until previousKeyUntil. */

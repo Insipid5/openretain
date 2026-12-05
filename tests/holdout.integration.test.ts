@@ -28,8 +28,8 @@ beforeAll(async () => {
   H = await import("@/lib/retention/holdout");
   db = await (await import("@/db")).getDb();
   schema = await import("@/db/schema");
-  const { signCustomer } = await import("@/lib/retention/signing");
-  sign = (c) => signCustomer(svc.secretFor(WS), c);
+  const { signLinkToken } = await import("@/lib/retention/signing");
+  sign = (c) => signLinkToken(svc.secretFor(WS), { customer: c, expiresAt: Date.now() / 1000 + 3600 });
   svc.setStripeForTests(() => fake);
   const [s] = await db.select().from(schema.retentionSettings).where(eq(schema.retentionSettings.publicId, WS));
   workspaceId = s!.workspaceId;

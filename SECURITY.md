@@ -40,8 +40,9 @@ design goal is that each credential can do as little as possible, and that losin
   subscription of that same customer (and the token's, when it names one). The decision itself is taken once (the
   first request claims the session). The flow page's own id is a random 32-character token, valid for 2 hours, and
   never shown in reports, the API or webhooks. The legacy hash (an HMAC of the customer id alone, without expiry or
-  nonce) is accepted while the workspace's "legacy hashes" setting is on; turn it off once your server sends tokens,
-  or set `LEGACY_LINK_HASHES=off` for the whole install.
+  nonce) is off for new workspaces and accepted only while the workspace's "legacy hashes" setting is on (with a
+  warning on Install and Data health); turn it off once your server sends tokens, or set `LEGACY_LINK_HASHES=off` for
+  the whole install. It is removed in 0.4.0.
 - **Update-card links** (recovery, card-expiry and pause emails) open a fresh Stripe page for that one customer and
   expire after 14 days (recovery) or 30 days (card expiry, pause).
 - **Comeback links** (win-back) open a Stripe Checkout for the customer's old price, valid 30 days, and only while

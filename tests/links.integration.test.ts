@@ -101,9 +101,28 @@ describe("cancel flow with link tokens", () => {
 });
 
 describe("legacy hashes", () => {
-  it("work while the workspace allows them, and the last use is recorded", async () => {
+  it("are off for a new workspace: the column defaults to off and the setup check is quiet", async () => {
+    const { getDb } = await import("@/db");
+    const { retentionSettings, workspaces } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const [ws] = await db.insert(workspaces).values({ name: "Fresh" }).returning({ id: workspaces.id });
+    const row = await svc.getSettings(ws!.id);
+    expect(row.legacyHashes).toBe(false);
+    expect(svc.legacyHashesAllowed(row)).toBe(false);
+    await expect(svc.startSession({ publicId: row.publicId, customer: "cus_link0005", hash: sg.signCustomer(svc.secretFor(row.publicId), "cus_link0005") })).rejects.toThrow(/link tokens only/);
+    await db.delete(workspaces).where(eq(workspaces.id, ws!.id));
+    const { legacyHashCheck } = await import("@/lib/data");
+    expect(legacyHashCheck(false, null).status).toBe("ok");
+    const warn = legacyHashCheck(true, new Date(Date.now() - 2 * 86_400_000));
+    expect(warn.status).toBe("warn");
+    expect(warn.detail).toMatch(/0\.4\.0/);
+    expect(warn.detail).toMatch(/2 days ago/);
+  });
+
+  it("work in an existing workspace that has them on, and the last use is recorded", async () => {
     const s = await settings();
-    await s.set({ legacyHashUsedAt: null });
+    await s.set({ legacyHashes: true, legacyHashUsedAt: null });
     await start("cus_link0005", sg.signCustomer(svc.secretFor(WS), "cus_link0005"));
     expect((await settings()).row.legacyHashUsedAt).toBeInstanceOf(Date);
   });

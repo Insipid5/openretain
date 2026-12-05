@@ -18,7 +18,7 @@ import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { realized } from "@/lib/retention/realized";
 import { deliverability } from "@/lib/suppressions";
-import { getSettings, holdoutReport, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
+import { getSettings, holdoutReport, legacyHashesAllowed, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
 import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
 import { riskScore, type Risk } from "@/lib/retention/risk";
@@ -807,7 +807,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
   const v = await requireViewer();
   const db = await getDb();
   const demo = v.kind === "demo";
-  const [stripe, last, [embed], [failed], seenTypes, sync, [olderFailures], [retried]] = await Promise.all([
+  const [stripe, last, [embed], [failed], seenTypes, sync, [olderFailures], [retried], settings] = await Promise.all([
     connectionView(v.workspaceId, "stripe"),
     lastWebhookAt(v.workspaceId),
     db
@@ -832,6 +832,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       .select({ n: sql<number>`count(distinct ${stripeEvents.eventId})::int` })
       .from(stripeEvents)
       .where(and(eq(stripeEvents.workspaceId, v.workspaceId), eq(stripeEvents.type, "invoice.payment_failed"), eq(stripeEvents.result, "already recorded"), gte(stripeEvents.receivedAt, since(90)))),
+    getSettings(v.workspaceId),
   ]);
   const env_ = (ok: boolean) => (demo ? true : ok);
   let mail: { status: CheckStatus; detail: string };
@@ -917,8 +918,24 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
           : `Last opened by a customer ${relativeTime(embedAt)}.${embedDays! > 30 ? " Nothing for a month: check that the button still loads embed.js." : ""}`,
       fix: embedDays !== null && embedDays <= 30 ? undefined : { href: "/install", label: "Install the button" },
     },
+    legacyHashCheck(legacyHashesAllowed(settings), settings.legacyHashUsedAt),
   ];
 });
+
+/**
+ * Legacy customer hashes (an HMAC of the customer id alone: no expiry, no replay protection). Off for new workspaces;
+ * a workspace that still accepts them gets a warning until it switches to link tokens. Removal is planned for 0.4.0.
+ */
+export function legacyHashCheck(on: boolean, lastUsed: Date | null, now = new Date()): SetupCheck {
+  const base = { id: "legacy-hashes", label: "Legacy customer hashes" };
+  if (!on) return { ...base, status: "ok", detail: "Off: only signed, expiring link tokens open the cancel flow and the banner." };
+  return {
+    ...base,
+    status: "warn",
+    detail: `Still accepted (no expiry, no replay protection; removal planned for 0.4.0). ${lastUsed ? `Last used ${relativeTime(lastUsed, now)}.` : "None used yet."} Sign link tokens on your server, then turn this off under Install.`,
+    fix: { href: "/install", label: "Switch to link tokens" },
+  };
+}
 
 /** Data health: the outgoing webhook log (Connections › Webhook) with each message's tries and the next one. */
 export const outgoingWebhooks = cache(async () => {

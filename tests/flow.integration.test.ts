@@ -21,9 +21,9 @@ beforeAll(async () => {
   svc = await import("@/lib/retention/service");
   const { getDb } = await import("@/db");
   await getDb();
-  const { signCustomer } = await import("@/lib/retention/signing");
+  const { signLinkToken } = await import("@/lib/retention/signing");
   const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
-  sign = (c) => signCustomer(svc.secretFor(DEMO_PUBLIC_ID), c);
+  sign = (c) => signLinkToken(svc.secretFor(DEMO_PUBLIC_ID), { customer: c, expiresAt: Date.now() / 1000 + 3600 });
 }, 60_000);
 
 const start = (customer = "cus_test12345", hash?: string) => svc.startSession({ publicId: "ws_demo_acme", customer, hash: hash ?? sign(customer), locale: "de-DE,de;q=0.9" }, () => 0.1);
@@ -40,7 +40,7 @@ describe("demo data", () => {
 describe("cancel flow", () => {
   it("refuses unsigned, wrongly signed and malformed customers", async () => {
     await expect(svc.startSession({ publicId: "ws_demo_acme", customer: "cus_test12345", hash: null })).rejects.toThrow(/hash does not match/);
-    await expect(start("cus_test12345", sign("cus_other12345"))).rejects.toThrow(/hash does not match/);
+    await expect(start("cus_test12345", sign("cus_other12345"))).rejects.toThrow(/another customer/);
     await expect(start("acct_123")).rejects.toThrow(/cus_/);
     await expect(svc.startSession({ publicId: "ws_nope_123", customer: "cus_test12345", hash: "a".repeat(64) })).rejects.toThrow(/Unknown workspace/);
   });

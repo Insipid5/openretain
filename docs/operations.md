@@ -131,9 +131,11 @@ secret. **Install › Rotate embed secret** makes a new one and keeps accepting 
 value in `OPENRETAIN_SECRET` on your server within that week. The workspace id, the webhook URL and the snippets stay
 the same. If the secret leaked, use **Rotate workspace id and secret** instead: the old one stops at once.
 
-Links in the older 64-character hash format are accepted while **Install › Also accept legacy customer hashes** is on (and
-`LEGACY_LINK_HASHES` is not `off`). The Install page shows when one was last used; switch it off once that date stops
-moving. Legacy hashes do not expire and are not single-use, so switching them off is part of finishing a rotation.
+Links in the older 64-character hash format are accepted only while **Install › Also accept legacy customer hashes**
+is on (and `LEGACY_LINK_HASHES` is not `off`). It is off for new workspaces; workspaces that had it on before 0.3.0
+keep it, with a warning on Install and Data health. The Install page shows when one was last used; switch it off once
+that date stops moving. Legacy hashes do not expire and are not single-use, so switching them off is part of finishing
+a rotation. Support for them is removed in 0.4.0.
 
 ### Stripe webhook signing secret
 

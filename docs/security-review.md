@@ -63,8 +63,9 @@ leave the server), `tests/banner.integration.test.ts` (another workspace's custo
   (HMAC-SHA256, constant-time compare), naming the customer and optionally one subscription, expiring at most 7 days
   ahead, carrying a nonce. One token opens one cancel session (unique index on workspace and nonce); it is refused once
   the customer has decided. The decision is claimed once, so two tabs cannot apply two offers.
-- The legacy hash (no expiry, no nonce) is accepted only while the workspace allows it, and `LEGACY_LINK_HASHES=off`
-  refuses it everywhere. Its last use is shown on the Install page.
+- The legacy hash (no expiry, no nonce) is off for new workspaces. A workspace that had it on before 0.3.0 keeps it
+  until an admin turns it off; while it is on, the Install page and Data health show a warning with its last use.
+  `LEGACY_LINK_HASHES=off` refuses it everywhere. Removal is planned for 0.4.0.
 - Embed secret rotation keeps the previous secret for 7 days; a full rotation cuts old links at once.
 - Update-card, comeback and unsubscribe links are derived with `APP_SECRET`, stored as hashes, and expire (14 or 30
   days); an unsubscribe link only turns marketing email off for its own customer.
@@ -136,8 +137,9 @@ CI fails on high or critical `npm audit` findings; third-party licences are list
 
 ## Choices to know about
 
-- **Legacy customer hashes are accepted by default**, so existing installs keep working after an upgrade. They have no
-  expiry and no replay protection: switch them off on the Install page once your server sends link tokens.
+- **Legacy customer hashes stay on in workspaces that had them on** before 0.3.0, so an upgrade does not break a
+  live cancel button. They have no expiry and no replay protection: Install and Data health warn until you turn
+  them off. New workspaces start with them off; the code that accepts them is removed in 0.4.0.
 - **The generated setup token lives in one server process.** With several app instances, set `SETUP_TOKEN` (or
   `ADMIN_PASSWORD`) so each instance accepts the same secret.
 - **Shadow mode still opens Stripe's update-card page** for a customer who clicks an update-card link: the customer

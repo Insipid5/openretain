@@ -67,11 +67,11 @@ describe.skipIf(!MOCK)("against stripe-mock", () => {
   it("the cancel flow saves with an offer and cancels at period end through the real client", async () => {
     errors.length = 0;
     svc.setStripeForTests(() => client());
-    const { signCustomer } = await import("@/lib/retention/signing");
+    const { signLinkToken } = await import("@/lib/retention/signing");
     const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
     // stripe-mock's fixture subscription is already set to cancel at period end, so the flow is started for it by id.
     const subscription = (await client().customer("cus_mockflow1")).subscriptions[0]!.id;
-    const start = (customer: string) => svc.startSession({ publicId: DEMO_PUBLIC_ID, customer, subscription, hash: signCustomer(svc.secretFor(DEMO_PUBLIC_ID), customer), locale: "en" }, () => 0.1);
+    const start = (customer: string) => svc.startSession({ publicId: DEMO_PUBLIC_ID, customer, subscription, hash: signLinkToken(svc.secretFor(DEMO_PUBLIC_ID), { customer, expiresAt: Date.now() / 1000 + 3600 }), locale: "en" }, () => 0.1);
     const kinds: string[] = [];
     for (const [i, reason] of ["price", "not-using", "missing", "other", "switching", "temporary"].entries()) {
       const id = await start(`cus_mockflow${i}`);

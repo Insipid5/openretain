@@ -25,8 +25,8 @@ beforeAll(async () => {
   svc = await import("@/lib/retention/service");
   db = await (await import("@/db")).getDb();
   schema = await import("@/db/schema");
-  const { signCustomer } = await import("@/lib/retention/signing");
-  sign = (c) => signCustomer(svc.secretFor(WS), c);
+  const { signLinkToken } = await import("@/lib/retention/signing");
+  sign = (c) => signLinkToken(svc.secretFor(WS), { customer: c, expiresAt: Date.now() / 1000 + 3600 });
   svc.setStripeForTests(() => fake);
 }, 60_000);
 afterAll(() => svc.setStripeForTests(null));

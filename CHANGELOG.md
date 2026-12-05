@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Trust and reliability:
+- **Legacy customer hashes are off for new workspaces.** Workspaces that had them on keep them (an upgrade does not
+  break a live cancel button), with a warning on Install and a new Data health check until an admin turns them off.
+  Removal schedule: deprecated and off for new workspaces in this release (0.3.0), **removed in 0.4.0**. Installs
+  upgraded from 0.2.0 keep accepting them (0.2.0 had no other kind of link).
+
 Measurement:
 - **Realized revenue per save** (Overview): what Stripe collected from saved customers after the save, less refunds,
   until they cancelled, per save. OpenRetain now records the amount of every paid invoice (`invoice.paid`) and handles

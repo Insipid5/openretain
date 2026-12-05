@@ -58,18 +58,23 @@ test("an owner sets offer guardrails; they are listed as in force, and a bad val
   await expect(page.getByTestId("guardrails-summary").locator("li")).toHaveCount(1);
 });
 
-test("Install: legacy customer hashes can be switched off and on, and the embed secret rotated", async ({ page }) => {
+test("Install: legacy customer hashes start off, warn while on, and the embed secret rotates", async ({ page }) => {
   await signInToOverview(page);
   await page.goto("/install");
   const legacy = page.locator('form[data-form="legacy-hashes"]');
   await expect(page.getByTestId("legacy-last-used")).toBeVisible();
   const box = legacy.getByRole("checkbox", { name: /legacy customer hashes/ });
-  await box.uncheck();
-  await legacy.getByRole("button", { name: "Save" }).click();
-  await expect(legacy.getByText("Only signed link tokens open the cancel flow now.")).toBeVisible();
+  // Off for a new workspace, with no warning.
+  await expect(box).not.toBeChecked();
+  await expect(page.getByTestId("legacy-warning")).toHaveCount(0);
   await box.check();
   await legacy.getByRole("button", { name: "Save" }).click();
   await expect(legacy.getByText("Legacy hashes still open the cancel flow.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("legacy-warning")).toContainText("removed in 0.4.0");
+  await page.locator('form[data-form="legacy-hashes"]').getByRole("checkbox", { name: /legacy customer hashes/ }).uncheck();
+  await page.locator('form[data-form="legacy-hashes"]').getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Only signed link tokens open the cancel flow now.")).toBeVisible();
 
   const before = await page.getByTestId("embed-secret").textContent();
   const rotate = page.locator('form[data-form="rotate-secret"]');

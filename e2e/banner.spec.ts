@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
@@ -14,7 +14,11 @@ test.use({ baseURL: AUTH_URL });
 const APP_SECRET = "e2e-app-secret-0123456789abcdefghijklmnopqrstuvwxyz";
 const WS = "ws_demo_acme";
 const secret = "sk_ret_" + createHmac("sha256", APP_SECRET).update(`embed:${WS}`).digest("base64url").slice(0, 40);
-const sign = (c: string) => createHmac("sha256", secret).update(c).digest("hex");
+// A link token, as signLinkToken in @openretain/react/server makes it (legacy hashes are off for new workspaces).
+const sign = (c: string) => {
+  const body = "t1." + Buffer.from(JSON.stringify({ c, e: Math.floor(Date.now() / 1000) + 3600, n: randomBytes(16).toString("base64url") })).toString("base64url");
+  return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
+};
 // The customer's app: another origin than OpenRetain (its own port on 127.0.0.1), served by the test itself. A real
 // loopback server, not page.route: Chromium refuses requests from a routed page to the loopback address space.
 let app: Server;

@@ -175,9 +175,9 @@ describe("the cancel flow through the real client", () => {
     fake.addSub("sub_idemflow1", "cus_idemflow1");
     svc.setStripeForTests(() => new S.RestStripe("rk_test_idem", fake.fetch));
     try {
-      const { signCustomer } = await import("@/lib/retention/signing");
+      const { signLinkToken } = await import("@/lib/retention/signing");
       const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
-      const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemflow1", hash: signCustomer(svc.secretFor(DEMO_PUBLIC_ID), "cus_idemflow1"), locale: "en" }, () => 0.1);
+      const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemflow1", hash: signLinkToken(svc.secretFor(DEMO_PUBLIC_ID), { customer: "cus_idemflow1", expiresAt: Date.now() / 1000 + 3600 }), locale: "en" }, () => 0.1);
       const offer = await svc.answer(id, "price", "", () => 0.1);
       expect(offer?.kind).toBe("discount");
       fake.loseAnswer.add("discount");
@@ -204,9 +204,9 @@ describe("the cancel flow through the real client", () => {
     fake.addSub("sub_idemflow2", "cus_idemflow2");
     svc.setStripeForTests(() => new S.RestStripe("rk_test_idem", fake.fetch));
     try {
-      const { signCustomer } = await import("@/lib/retention/signing");
+      const { signLinkToken } = await import("@/lib/retention/signing");
       const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
-      const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemflow2", hash: signCustomer(svc.secretFor(DEMO_PUBLIC_ID), "cus_idemflow2"), locale: "en" }, () => 0.1);
+      const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemflow2", hash: signLinkToken(svc.secretFor(DEMO_PUBLIC_ID), { customer: "cus_idemflow2", expiresAt: Date.now() / 1000 + 3600 }), locale: "en" }, () => 0.1);
       fake.loseAnswer.add("cancel");
       await expect(svc.confirmCancel(id)).rejects.toThrow(/lost/);
       const ends = await svc.confirmCancel(id);
@@ -223,10 +223,10 @@ describe("the cancel flow through the real client", () => {
     fake.live.set("cus_idemflow3", [sub("sub_idemflow3")]);
     svc.setStripeForTests(() => fake);
     try {
-      const { signCustomer } = await import("@/lib/retention/signing");
+      const { signLinkToken } = await import("@/lib/retention/signing");
       const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
       for (const accept of [true, false]) {
-        const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemflow3", hash: signCustomer(svc.secretFor(DEMO_PUBLIC_ID), "cus_idemflow3"), locale: "en" }, () => 0.1);
+        const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemflow3", hash: signLinkToken(svc.secretFor(DEMO_PUBLIC_ID), { customer: "cus_idemflow3", expiresAt: Date.now() / 1000 + 3600 }), locale: "en" }, () => 0.1);
         if (accept) {
           await svc.answer(id, "price", "", () => 0.1);
           await svc.acceptOffer(id).catch(() => undefined);
