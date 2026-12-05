@@ -7,6 +7,10 @@ Trust and reliability:
   break a live cancel button), with a warning on Install and a new Data health check until an admin turns them off.
   Removal schedule: deprecated and off for new workspaces in this release (0.3.0), **removed in 0.4.0**. Installs
   upgraded from 0.2.0 keep accepting them (0.2.0 had no other kind of link).
+- **Owner setup uses the one-time setup token by default.** `docker-compose.yml` no longer requires `ADMIN_PASSWORD`:
+  the server prints a single-use token to its log, `/login` asks for it, and it stops working once the owner exists.
+  `ADMIN_PASSWORD` and `SETUP_TOKEN` stay as optional alternatives. The self-host smoke test now creates the owner
+  from the token in the log, as the README describes, and checks that setup stays closed after a restart.
 
 Measurement:
 - **Realized revenue per save** (Overview): what Stripe collected from saved customers after the save, less refunds,

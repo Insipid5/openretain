@@ -1,5 +1,7 @@
 # App + Postgres. Start with: docker compose up -d
-# First set APP_SECRET, ADMIN_PASSWORD and PUBLIC_URL in a file next to this one, as described in docs/environment.md.
+# First set APP_SECRET and PUBLIC_URL in a settings file next to this one, as described in docs/environment.md.
+# Owner setup: the app prints a one-time setup token to its log (docker compose logs app | grep setup); open /login
+# and enter it with your email and a new password. The token works once. ADMIN_PASSWORD is an optional alternative.
 services:
   app:
     build: .
@@ -9,7 +11,10 @@ services:
     environment:
       DATABASE_URL: postgres://app:app@db:5432/app
       APP_SECRET: ${APP_SECRET:?Set APP_SECRET, e.g. openssl rand -base64 32}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      # Optional: your own setup token (16+ characters) instead of the generated one, e.g. with several app instances.
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      # Optional alternative: the first sign-in with any email and this password (12+ characters) creates the owner.
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # The https:// address customers and Stripe reach this install at (update-card links, Install page snippets).
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL, e.g. https://retain.your-app.com}
       # Recovery emails: CRON_SECRET (call POST /api/cron hourly) and one mail key with MAIL_FROM.

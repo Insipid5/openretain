@@ -30,6 +30,10 @@ describe("first-owner setup", () => {
     expect(logged.join("\n")).toContain(token);
     // The same token for the life of the process.
     expect(b.setupToken()).toBe(token);
+    // The README's default path reads it from the log (docker compose logs app | grep setup); scripts/selfhost-smoke.mjs
+    // parses the same line.
+    const line = logged.find((l) => l.includes("[setup]"))!;
+    expect(/create the owner account: ([A-Za-z0-9_-]{16,})/.exec(line)?.[1]).toBe(token);
   });
 
   it("refuses a wrong token and a weak password, and creates nothing", async () => {

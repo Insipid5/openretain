@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /*
  * Self-host smoke test: starts a fresh install the way the README documents it, runs selfhost/smoke.spec.ts against
- * it (health, sign-in, setup checks, the cron endpoint, a signed Stripe webhook), stops and starts it again and checks
- * that the owner, the saved secret and the webhook log survived. Never calls Stripe or a mail provider.
+ * it (health, owner setup with the one-time token from the server log, sign-in, setup checks, the cron endpoint, a
+ * signed Stripe webhook), stops and starts it again and checks that the owner, the saved secret and the webhook log
+ * survived and that setup stays closed. Never calls Stripe or a mail provider.
  *
  *   node scripts/selfhost-smoke.mjs docker   # docker compose (app + Postgres), with a .env of its own
  *   node scripts/selfhost-smoke.mjs node     # npm start on DATABASE_URL (an empty Postgres database); run npm run build first
@@ -24,12 +25,21 @@ if (mode !== "docker" && mode !== "node") {
 const root = path.join(import.meta.dirname, "..");
 const port = Number(process.env.SMOKE_PORT ?? 3390);
 const url = `http://127.0.0.1:${port}`;
+// The README's settings: no ADMIN_PASSWORD, so the server prints a one-time setup token to its log.
 const settings = {
   APP_SECRET: randomBytes(32).toString("base64"),
-  ADMIN_PASSWORD: `smoke-${randomBytes(9).toString("hex")}`,
   PUBLIC_URL: "https://retain.smoke.example",
   CRON_SECRET: `cron-${randomBytes(12).toString("hex")}`,
 };
+const ownerPassword = `smoke-owner-${randomBytes(9).toString("hex")}`;
+let setupToken = "";
+
+/** The one-time token from the server log line "[setup] ... create the owner account: <token>". */
+function tokenFromLog(log) {
+  const m = /create the owner account: ([A-Za-z0-9_-]{16,})/.exec(log);
+  if (!m) throw new Error("The server log has no one-time setup token.");
+  return m[1];
+}
 const tmp = mkdtempSync(path.join(tmpdir(), "openretain-smoke-"));
 
 const run = (cmd, args, opts = {}) => {
@@ -58,7 +68,8 @@ function smoke(phase) {
       ...process.env,
       SMOKE_URL: url,
       SMOKE_PHASE: phase,
-      SMOKE_ADMIN_PASSWORD: settings.ADMIN_PASSWORD,
+      SMOKE_SETUP_TOKEN: setupToken,
+      SMOKE_OWNER_PASSWORD: ownerPassword,
       SMOKE_CRON_SECRET: settings.CRON_SECRET,
       SMOKE_PUBLIC_URL: settings.PUBLIC_URL,
     },
@@ -77,6 +88,8 @@ async function docker() {
   try {
     compose("up", "-d", ...(process.env.SMOKE_IMAGE ? ["--no-build"] : ["--build"]));
     await waitForHealth();
+    const logs = spawnSync("docker", ["compose", "-p", "openretain-smoke", "--env-file", envFile, "-f", "docker-compose.yml", "-f", override, "logs", "--no-color", "app"], { cwd: root, encoding: "utf8" });
+    setupToken = tokenFromLog(`${logs.stdout}${logs.stderr}`);
     smoke("fresh");
     // Containers removed and created again; the database volume stays.
     compose("down");
@@ -93,13 +106,19 @@ async function docker() {
 
 async function node() {
   if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL to an empty Postgres database.");
+  let log = "";
   const start = () => {
     const child = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(port)], {
       cwd: root,
-      stdio: "inherit",
-      env: { ...process.env, ...settings, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", DATA_DIR: path.join(tmp, "data") },
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...settings, ADMIN_PASSWORD: "", SETUP_TOKEN: "", NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", DATA_DIR: path.join(tmp, "data") },
       detached: true,
     });
+    for (const s of [child.stdout, child.stderr])
+      s.on("data", (d) => {
+        log += d;
+        process.stdout.write(d);
+      });
     return child;
   };
   const stop = async (child) => {
@@ -110,6 +129,7 @@ async function node() {
   let child = start();
   try {
     await waitForHealth();
+    setupToken = tokenFromLog(log);
     smoke("fresh");
     await stop(child);
     child = start();

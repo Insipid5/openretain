@@ -3,8 +3,8 @@
 | Variable | Needed | What it does |
 |---|---|---|
 | `APP_SECRET` | production | Encrypts stored secrets (AES-256-GCM) and signs the 2FA step. Generate with `openssl rand -base64 32` and keep it: if it changes, stored secrets become unreadable. A production server refuses to start without it. |
-| `ADMIN_PASSWORD` | first start (or the setup token) | The first sign-in with any email and this password creates the owner account and the first workspace. Afterwards it is ignored: accounts sign in with their own passwords and owners invite the rest of the team. At least 12 characters. |
-| `SETUP_TOKEN` | optional | Another private way to create the owner: the login page of a server without accounts asks for this token, an email and a new password. Without `ADMIN_PASSWORD` and `SETUP_TOKEN`, a production server prints a one-time setup token to its log at startup instead (it changes on every restart; set `SETUP_TOKEN` when several instances share one database). Ignored once the owner exists. At least 16 characters. |
+| `SETUP_TOKEN` | optional | Owner setup (the default path): a production server without accounts prints a one-time setup token to its log at startup, and the login page asks for it, an email and a new password. The token works once: once the owner exists it is forgotten, and setup is closed for good. It changes on every restart; set `SETUP_TOKEN` (at least 16 characters) to choose it yourself, for example when several instances share one database. Ignored once the owner exists. |
+| `ADMIN_PASSWORD` | optional (alternative) | Instead of the setup token: the first sign-in with any email and this password creates the owner account and the first workspace. Afterwards it is ignored: accounts sign in with their own passwords and owners invite the rest of the team. At least 12 characters. Remove it once the owner exists. |
 | `APP_SECRET_PREVIOUS` | during a rotation | The previous `APP_SECRET` while you rotate it: stored secrets encrypted with it are still read and the scheduled job re-encrypts them with the new one; links signed with it still work. Remove it once the rotation is done ([operations.md](operations.md#rotating-secrets)). |
 | `LEGACY_LINK_HASHES` | optional | `off` refuses legacy customer hashes (an HMAC of the customer id alone) in every workspace; only link tokens open the cancel flow and the banner. |
 | `DATABASE_URL` | optional | Postgres connection string. Empty = embedded database (PGlite) in `DATA_DIR`. |
@@ -24,4 +24,4 @@
 | `NEXT_DEPLOYMENT_ID` | build time | Version-skew protection. Railway's `RAILWAY_GIT_COMMIT_SHA` is used automatically. |
 | `DEMO` | optional | `true` = public, read-only demo with generated data (`npm run demo`). Use its own empty database: on a database whose first workspace holds real data, the app refuses to start rather than replace it with demo data. |
 
-For Docker Compose, put `APP_SECRET`, `ADMIN_PASSWORD` and `PUBLIC_URL` (Compose refuses to start without any of them) in a file named `.env` next to `docker-compose.yml` (one `NAME=value` per line).
+For Docker Compose, put `APP_SECRET` and `PUBLIC_URL` (Compose refuses to start without either of them) in a file named `.env` next to `docker-compose.yml` (one `NAME=value` per line). Then read the one-time setup token with `docker compose logs app | grep setup`.

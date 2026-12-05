@@ -3,10 +3,12 @@ import { expect, test, type Page } from "@playwright/test";
 
 /*
  * The self-host smoke test (scripts/selfhost-smoke.mjs runs it against a fresh install, restarts the install, and runs
- * it again with SMOKE_PHASE=after-restart). It needs only what the README asks for: APP_SECRET, ADMIN_PASSWORD,
- * PUBLIC_URL and CRON_SECRET. It never calls Stripe or a mail provider: the made-up Stripe key it saves is never used.
+ * it again with SMOKE_PHASE=after-restart). It needs only what the README asks for: APP_SECRET, PUBLIC_URL and
+ * CRON_SECRET, and the one-time setup token the server printed to its log. It never calls Stripe or a mail provider:
+ * the made-up Stripe key it saves is never used.
  */
-const PASSWORD = process.env.SMOKE_ADMIN_PASSWORD!;
+const PASSWORD = process.env.SMOKE_OWNER_PASSWORD!;
+const SETUP_TOKEN = process.env.SMOKE_SETUP_TOKEN!;
 const CRON = process.env.SMOKE_CRON_SECRET!;
 const PUBLIC_URL = process.env.SMOKE_PUBLIC_URL!;
 const AFTER_RESTART = process.env.SMOKE_PHASE === "after-restart";
@@ -51,7 +53,24 @@ test("the scheduled job needs CRON_SECRET and runs every job with it", async ({ 
   expect((await ok.json()).ran).toEqual(["stripe-sync", "dunning", "lifecycle", "digest", "alerts", "webhook-retries"]);
 });
 
-test("the owner signs in with ADMIN_PASSWORD, and pages need a session", async ({ page, request }) => {
+test("the owner is created with the one-time setup token from the log; the token then stops working", async ({ page }) => {
+  await page.goto("/login");
+  const form = page.locator('form[data-form="setup"]');
+  if (!AFTER_RESTART) {
+    await form.getByLabel("Setup token").fill(SETUP_TOKEN);
+    await form.getByLabel("Email").fill(EMAIL);
+    await form.getByLabel("New password").fill(PASSWORD);
+    await form.getByRole("button", { name: "Create the owner account" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+    await page.context().clearCookies();
+    await page.goto("/login");
+  }
+  // Used once (and after a restart): only the sign-in form is left.
+  await expect(page.locator('form[data-form="setup"]')).toHaveCount(0);
+  await expect(page.locator('form[data-form="login"]')).toBeVisible();
+});
+
+test("the owner signs in with their own password, and pages need a session", async ({ page, request }) => {
   const anon = await request.get("/customers", { maxRedirects: 0 });
   expect([303, 307, 308]).toContain(anon.status());
   await signIn(page);
