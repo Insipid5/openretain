@@ -1,4 +1,6 @@
 import { createHmac } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { AUTH_URL } from "../playwright.config";
 import { signInToOverview } from "./helpers";
@@ -13,8 +15,22 @@ const APP_SECRET = "e2e-app-secret-0123456789abcdefghijklmnopqrstuvwxyz";
 const WS = "ws_demo_acme";
 const secret = "sk_ret_" + createHmac("sha256", APP_SECRET).update(`embed:${WS}`).digest("base64url").slice(0, 40);
 const sign = (c: string) => createHmac("sha256", secret).update(c).digest("hex");
-// The customer's app: another origin than OpenRetain (localhost vs 127.0.0.1), served by the test itself.
-const HOST = AUTH_URL.replace("127.0.0.1", "localhost");
+// The customer's app: another origin than OpenRetain (its own port on 127.0.0.1), served by the test itself. A real
+// loopback server, not page.route: Chromium refuses requests from a routed page to the loopback address space.
+let app: Server;
+let HOST = "";
+const pages = new Map<string, string>();
+test.beforeAll(async () => {
+  app = createServer((req, res) => {
+    const body = pages.get(req.url ?? "");
+    res.writeHead(body ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(body ?? "not found");
+  });
+  await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
+  HOST = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+});
+test.afterAll(async () => {
+  await new Promise((r) => app.close(r));
+});
 
 test("a signed customer with a failing payment sees the banner in their app; others see nothing", async ({ page, request }) => {
   await signInToOverview(page);
@@ -41,8 +57,8 @@ test("a signed customer with a failing payment sees the banner in their app; oth
 
   const html = (c: string, h: string) =>
     `<!doctype html><title>My app</title><div id="slot" data-openretain-banner data-customer="${c}" data-hash="${h}"></div><script src="${AUTH_URL}/embed.js" data-workspace="${WS}"></script>`;
-  await page.route(`${HOST}/account`, (r) => r.fulfill({ contentType: "text/html", body: html(customer!, sign(customer!)) }));
-  await page.route(`${HOST}/other`, (r) => r.fulfill({ contentType: "text/html", body: html(customer!, "0".repeat(64)) }));
+  pages.set("/account", html(customer!, sign(customer!)));
+  pages.set("/other", html(customer!, "0".repeat(64)));
 
   await page.goto(`${HOST}/other`);
   await page.waitForLoadState("networkidle");

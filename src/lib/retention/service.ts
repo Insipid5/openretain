@@ -668,7 +668,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       const fp = await settleFailedPayment(workspaceId, invoiceId, "recovered", paidAt, { paidOutOfBand: o.paid_out_of_band === true, collectionMethod: str(o.collection_method) });
       if (!fp) return "paid invoice (not a tracked failure)";
       await notify(workspaceId, "payment.recovered", {
-        text: `Recovered a failed payment of ${formatMoney(fp.amountCents, fp.currency)} (${RECOVERY_CAUSE_LABELS[causeOf(fp.recoveredBy)].toLowerCase()})`,
+        text: `Recovered a failed payment of ${formatMoney(fp.amountCents, fp.currency)} (${RECOVERY_CAUSE_LABELS[causeOf(fp.recoveredBy)]})`,
         invoice: invoiceId,
         amount_cents: fp.amountCents,
         currency: fp.currency,
@@ -928,7 +928,7 @@ async function settleFailedPayment(
     .where(and(eq(failedPayments.id, open.id), eq(failedPayments.status, "open")))
     .returning();
   if (!fp) return null;
-  const detail = why ? `Invoice ${invoiceId}: ${RECOVERY_CAUSE_LABELS[why.cause].toLowerCase()} (${why.evidence})` : `Invoice ${invoiceId}`;
+  const detail = why ? `Invoice ${invoiceId}: ${RECOVERY_CAUSE_LABELS[why.cause]}. ${why.evidence}.` : `Invoice ${invoiceId}`;
   await addEvent(workspaceId, fp.customerId, status === "recovered" ? "payment_recovered" : "payment_lost", detail, fp.amountCents, fp.currency);
   return fp;
 }

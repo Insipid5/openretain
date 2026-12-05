@@ -134,7 +134,7 @@ export default async function FlowsPage() {
             { key: "weight", label: "Weight", numeric: true, hideBelow: "3xl" },
             { key: "visits", label: "Visits (90d)", numeric: true, hideBelow: "lg" },
             { key: "rate", label: "Save rate", numeric: true },
-            { key: "durable", label: "Active after 90 days", numeric: true, hideBelow: "2xl" },
+            { key: "durable", label: "Active after 90 days", numeric: true, hideBelow: "3xl" },
             { key: "preview", label: "", sortable: false },
           ]}
           rows={flows.map((f) => ({

@@ -24,7 +24,7 @@ export const DEMO_PUBLIC_ID = "ws_demo_acme";
  * The version of what this file seeds. A demo database seeded with another version (or by a release before this
  * existed) is wiped and seeded again on the next start, settings included. Change it whenever the demo data changes.
  */
-export const DEMO_SEED_VERSION = "0.3.0-1";
+export const DEMO_SEED_VERSION = "0.3.0-2";
 
 /** mulberry32: small, fast and without the serial correlation of a plain LCG (which skewed the A/B and bandit numbers). */
 /** The recorded cause of a demo recovery: "other" ones are marked paid outside Stripe. */
@@ -731,7 +731,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     if (pm.cardUpdatedAt) evs.push({ person: pm.person, type: "card_updated", detail: "New payment method; retrying open invoices", at: pm.cardUpdatedAt });
     if (pm.status === "recovered") {
       const why = demoAttribution(pm);
-      evs.push({ person: pm.person, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}: ${RECOVERY_CAUSE_LABELS[why.cause].toLowerCase()} (${why.evidence})`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
+      evs.push({ person: pm.person, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}: ${RECOVERY_CAUSE_LABELS[why.cause]}. ${why.evidence}.`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
     }
     if (pm.status === "lost") evs.push({ person: pm.person, type: "subscription_ended", detail: "Ended after failed payments", at: pm.resolvedAt! });
   });

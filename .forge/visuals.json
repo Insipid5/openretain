@@ -1,7 +1,7 @@
 {
   "steps": {
     "capture": {
-      "shots": 34,
+      "shots": 32,
       "pages_with_console_errors": 0,
       "errors": [],
       "must_show_missing": {}
@@ -134,6 +134,17 @@
         "offenders": []
       }
     ],
+    "gif": {
+      "gif": "docs/images/demo.gif",
+      "gif_mb": 2.49,
+      "mp4": "docs/images/demo.mp4",
+      "mp4_mb": 0.51,
+      "seconds": 16.6,
+      "attempts": [
+        "12fps/960px/256c=2.49MB"
+      ],
+      "ok": true
+    },
     "banner": [
       {
         "file": "docs/images/banner-light.png",
@@ -152,7 +163,7 @@
       {
         "file": "docs/images/social-preview.png",
         "size": "1280x640",
-        "kb": 66,
+        "kb": 67,
         "edge": [],
         "ok": true
       }
@@ -160,8 +171,8 @@
     "optimize": [
       {
         "file": "adaptive-dark.png",
-        "before_kb": 390,
-        "after_kb": 145,
+        "before_kb": 423,
+        "after_kb": 166,
         "action": "palette",
         "size": [
           2880,
@@ -171,8 +182,8 @@
       },
       {
         "file": "adaptive-light.png",
-        "before_kb": 391,
-        "after_kb": 145,
+        "before_kb": 424,
+        "after_kb": 165,
         "action": "palette",
         "size": [
           2880,
@@ -193,8 +204,8 @@
       },
       {
         "file": "api-light.png",
-        "before_kb": 505,
-        "after_kb": 190,
+        "before_kb": 504,
+        "after_kb": 189,
         "action": "palette",
         "size": [
           2880,
@@ -204,8 +215,8 @@
       },
       {
         "file": "at-risk-dark.png",
-        "before_kb": 434,
-        "after_kb": 161,
+        "before_kb": 442,
+        "after_kb": 163,
         "action": "palette",
         "size": [
           2880,
@@ -215,8 +226,8 @@
       },
       {
         "file": "at-risk-light.png",
-        "before_kb": 439,
-        "after_kb": 160,
+        "before_kb": 447,
+        "after_kb": 163,
         "action": "palette",
         "size": [
           2880,
@@ -245,31 +256,19 @@
         ]
       },
       {
-        "file": "cancel-flow-dark.png",
-        "before_kb": 108,
-        "after_kb": 44,
-        "action": "palette",
-        "size": [
-          1680,
-          1050
-        ],
-        "ok": true
-      },
-      {
         "file": "cancel-flow-light.png",
-        "before_kb": 108,
+        "before_kb": 44,
         "after_kb": 44,
-        "action": "palette",
+        "action": "ok",
         "size": [
           1680,
           1050
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "customer-dark.png",
-        "before_kb": 326,
-        "after_kb": 124,
+        "before_kb": 337,
+        "after_kb": 129,
         "action": "palette",
         "size": [
           2880,
@@ -279,8 +278,8 @@
       },
       {
         "file": "customer-light.png",
-        "before_kb": 329,
-        "after_kb": 124,
+        "before_kb": 341,
+        "after_kb": 129,
         "action": "palette",
         "size": [
           2880,
@@ -290,8 +289,8 @@
       },
       {
         "file": "data-health-dark.png",
-        "before_kb": 467,
-        "after_kb": 177,
+        "before_kb": 501,
+        "after_kb": 187,
         "action": "palette",
         "size": [
           2880,
@@ -301,8 +300,8 @@
       },
       {
         "file": "data-health-light.png",
-        "before_kb": 467,
-        "after_kb": 178,
+        "before_kb": 504,
+        "after_kb": 188,
         "action": "palette",
         "size": [
           2880,
@@ -312,8 +311,8 @@
       },
       {
         "file": "digest-dark.png",
-        "before_kb": 909,
-        "after_kb": 385,
+        "before_kb": 913,
+        "after_kb": 388,
         "action": "palette",
         "size": [
           2880,
@@ -323,7 +322,7 @@
       },
       {
         "file": "digest-light.png",
-        "before_kb": 929,
+        "before_kb": 933,
         "after_kb": 384,
         "action": "palette",
         "size": [
@@ -346,7 +345,7 @@
       {
         "file": "emails-light.png",
         "before_kb": 499,
-        "after_kb": 194,
+        "after_kb": 195,
         "action": "palette",
         "size": [
           2880,
@@ -356,7 +355,7 @@
       },
       {
         "file": "feedback-dark.png",
-        "before_kb": 385,
+        "before_kb": 386,
         "after_kb": 148,
         "action": "palette",
         "size": [
@@ -378,18 +377,7 @@
       },
       {
         "file": "flows-dark.png",
-        "before_kb": 340,
-        "after_kb": 127,
-        "action": "palette",
-        "size": [
-          2880,
-          1800
-        ],
-        "ok": true
-      },
-      {
-        "file": "flows-light.png",
-        "before_kb": 340,
+        "before_kb": 335,
         "after_kb": 126,
         "action": "palette",
         "size": [
@@ -399,9 +387,20 @@
         "ok": true
       },
       {
+        "file": "flows-light.png",
+        "before_kb": 335,
+        "after_kb": 125,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
         "file": "install-dark.png",
-        "before_kb": 544,
-        "after_kb": 204,
+        "before_kb": 565,
+        "after_kb": 213,
         "action": "palette",
         "size": [
           2880,
@@ -411,8 +410,8 @@
       },
       {
         "file": "install-light.png",
-        "before_kb": 542,
-        "after_kb": 202,
+        "before_kb": 563,
+        "after_kb": 210,
         "action": "palette",
         "size": [
           2880,
@@ -422,8 +421,8 @@
       },
       {
         "file": "mobile-dark.png",
-        "before_kb": 636,
-        "after_kb": 285,
+        "before_kb": 649,
+        "after_kb": 289,
         "action": "palette",
         "size": [
           780,
@@ -433,8 +432,8 @@
       },
       {
         "file": "mobile-light.png",
-        "before_kb": 657,
-        "after_kb": 288,
+        "before_kb": 671,
+        "after_kb": 292,
         "action": "palette",
         "size": [
           780,
@@ -444,8 +443,8 @@
       },
       {
         "file": "overview-dark.png",
-        "before_kb": 915,
-        "after_kb": 399,
+        "before_kb": 937,
+        "after_kb": 407,
         "action": "palette",
         "size": [
           2880,
@@ -455,8 +454,8 @@
       },
       {
         "file": "overview-light.png",
-        "before_kb": 952,
-        "after_kb": 408,
+        "before_kb": 974,
+        "after_kb": 417,
         "action": "palette",
         "size": [
           2880,
@@ -466,8 +465,8 @@
       },
       {
         "file": "recovery-dark.png",
-        "before_kb": 438,
-        "after_kb": 158,
+        "before_kb": 432,
+        "after_kb": 162,
         "action": "palette",
         "size": [
           2880,
@@ -477,8 +476,8 @@
       },
       {
         "file": "recovery-light.png",
-        "before_kb": 443,
-        "after_kb": 156,
+        "before_kb": 437,
+        "after_kb": 159,
         "action": "palette",
         "size": [
           2880,
@@ -488,8 +487,8 @@
       },
       {
         "file": "social-preview.png",
-        "before_kb": 66,
-        "after_kb": 66,
+        "before_kb": 67,
+        "after_kb": 67,
         "action": "ok",
         "size": [
           1280,
@@ -498,8 +497,8 @@
       },
       {
         "file": "theme-harbor-dark.png",
-        "before_kb": 501,
-        "after_kb": 180,
+        "before_kb": 515,
+        "after_kb": 186,
         "action": "palette",
         "size": [
           2880,
@@ -509,8 +508,8 @@
       },
       {
         "file": "theme-harbor-light.png",
-        "before_kb": 484,
-        "after_kb": 182,
+        "before_kb": 500,
+        "after_kb": 187,
         "action": "palette",
         "size": [
           2880,
@@ -520,8 +519,8 @@
       },
       {
         "file": "theme-pulse-dark.png",
-        "before_kb": 521,
-        "after_kb": 204,
+        "before_kb": 523,
+        "after_kb": 205,
         "action": "palette",
         "size": [
           2880,
@@ -531,8 +530,8 @@
       },
       {
         "file": "theme-pulse-light.png",
-        "before_kb": 530,
-        "after_kb": 194,
+        "before_kb": 531,
+        "after_kb": 193,
         "action": "palette",
         "size": [
           2880,
@@ -542,8 +541,8 @@
       },
       {
         "file": "why-dark.png",
-        "before_kb": 1033,
-        "after_kb": 440,
+        "before_kb": 1032,
+        "after_kb": 439,
         "action": "palette",
         "size": [
           2880,
@@ -553,8 +552,8 @@
       },
       {
         "file": "why-light.png",
-        "before_kb": 1067,
-        "after_kb": 448,
+        "before_kb": 1065,
+        "after_kb": 449,
         "action": "palette",
         "size": [
           2880,
@@ -568,13 +567,13 @@
     [
       "adaptive-dark.png",
       "2880x1800",
-      145,
+      166,
       "ok"
     ],
     [
       "adaptive-light.png",
       "2880x1800",
-      145,
+      165,
       "ok"
     ],
     [
@@ -586,19 +585,19 @@
     [
       "api-light.png",
       "2880x1800",
-      190,
+      189,
       "ok"
     ],
     [
       "at-risk-dark.png",
       "2880x1800",
-      161,
+      163,
       "ok"
     ],
     [
       "at-risk-light.png",
       "2880x1800",
-      160,
+      163,
       "ok"
     ],
     [
@@ -614,12 +613,6 @@
       "ok"
     ],
     [
-      "cancel-flow-dark.png",
-      "1680x1050",
-      44,
-      "ok"
-    ],
-    [
       "cancel-flow-light.png",
       "1680x1050",
       44,
@@ -628,43 +621,43 @@
     [
       "customer-dark.png",
       "2880x1800",
-      124,
+      129,
       "ok"
     ],
     [
       "customer-light.png",
       "2880x1800",
-      124,
+      129,
       "ok"
     ],
     [
       "data-health-dark.png",
       "2880x1800",
-      177,
+      187,
       "ok"
     ],
     [
       "data-health-light.png",
       "2880x1800",
-      178,
+      188,
       "ok"
     ],
     [
       "demo.gif",
       "960x600",
-      2926,
+      2433,
       "ok"
     ],
     [
       "demo.mp4",
       "-",
-      546,
+      494,
       "ok"
     ],
     [
       "digest-dark.png",
       "2880x1800",
-      385,
+      388,
       "ok"
     ],
     [
@@ -682,7 +675,7 @@
     [
       "emails-light.png",
       "2880x1800",
-      194,
+      195,
       "ok"
     ],
     [
@@ -700,103 +693,103 @@
     [
       "flows-dark.png",
       "2880x1800",
-      127,
+      126,
       "ok"
     ],
     [
       "flows-light.png",
       "2880x1800",
-      126,
+      125,
       "ok"
     ],
     [
       "install-dark.png",
       "2880x1800",
-      204,
+      213,
       "ok"
     ],
     [
       "install-light.png",
       "2880x1800",
-      202,
+      210,
       "ok"
     ],
     [
       "mobile-dark.png",
       "780x2400",
-      285,
+      289,
       "ok"
     ],
     [
       "mobile-light.png",
       "780x2400",
-      288,
+      292,
       "ok"
     ],
     [
       "overview-dark.png",
       "2880x1860",
-      399,
+      407,
       "ok"
     ],
     [
       "overview-light.png",
       "2880x1860",
-      408,
+      417,
       "ok"
     ],
     [
       "recovery-dark.png",
       "2880x1800",
-      158,
+      162,
       "ok"
     ],
     [
       "recovery-light.png",
       "2880x1800",
-      156,
+      159,
       "ok"
     ],
     [
       "social-preview.png",
       "1280x640",
-      66,
+      67,
       "ok"
     ],
     [
       "theme-harbor-dark.png",
       "2880x1860",
-      180,
+      186,
       "ok"
     ],
     [
       "theme-harbor-light.png",
       "2880x1860",
-      182,
+      187,
       "ok"
     ],
     [
       "theme-pulse-dark.png",
       "2880x1860",
-      204,
+      205,
       "ok"
     ],
     [
       "theme-pulse-light.png",
       "2880x1860",
-      194,
+      193,
       "ok"
     ],
     [
       "why-dark.png",
       "2880x1800",
-      440,
+      439,
       "ok"
     ],
     [
       "why-light.png",
       "2880x1800",
-      448,
+      449,
       "ok"
     ],
     [
@@ -908,6 +901,6 @@
       "ok"
     ]
   ],
-  "seconds": 123,
+  "seconds": 137,
   "ok": true
 }

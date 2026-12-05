@@ -24,7 +24,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img alt="OpenRetain Overview with the demo data: a retention slip for the last 30 days (349 cancel attempts, 114 saved, MRR saved and lost, payments recovered, a 35% save rate stamped KEPT, top reasons), the day-by-day chart of saves, cancellations and recovered payments, and ticket stubs for MRR per save, offers shown, offer take rate, failed payments, recovery rate and days to recover" src="docs/images/overview-light.png" width="100%">
+  <img alt="OpenRetain Overview with the demo data: a retention slip for the last 30 days (341 cancel attempts, 112 saved, MRR saved and lost, payments recovered by OpenRetain, a 35% save rate stamped KEPT, top reasons), the day-by-day chart of saves, cancellations and recovered payments, and ticket stubs for MRR per save, offer take rate, still active after 90 days, failed payments, recovery rate and days to recover" src="docs/images/overview-light.png" width="100%">
 </picture>
 
 ```bash
@@ -100,12 +100,12 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/at-risk-dark.png"><img src="docs/images/at-risk-light.png" alt="At-risk customers: a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page"></picture><p align="center"><b>At-risk customers: a 0-100 score and its reasons</b></p></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/recovery-dark.png"><img src="docs/images/recovery-light.png" alt="Failed-payment emails: up to six recovery emails on the days you choose, each with a link to update the card"></picture><p align="center"><b>Failed payments and the recovery emails</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/recovery-dark.png"><img src="docs/images/recovery-light.png" alt="Failed-payment emails: up to six recovery emails on the days you choose, each with a link to update the card"></picture><p align="center"><b>Failed payments, recoveries by cause and the recovery emails</b></p></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/emails-dark.png"><img src="docs/images/emails-light.png" alt="Card-expiry, pause-ending and win-back emails: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline. All three are off until you turn each on under Emails, and the win-back email also needs your postal address"></picture><p align="center"><b>Card-expiry, pause-ending and win-back emails</b></p></td>
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/feedback-dark.png"><img src="docs/images/feedback-light.png" alt="Feedback themes: free-text answers are tagged into themes by keyword and exported as CSV"></picture><p align="center"><b>Feedback: every cancel reason and written answer, tagged into themes</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/customer-dark.png"><img src="docs/images/customer-light.png" alt="Customer timelines: every cancel attempt, offer, failed payment and email per customer on one page"></picture><p align="center"><b>One customer's timeline: a save, a failed payment, a recovery</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/customer-dark.png"><img src="docs/images/customer-light.png" alt="Customer timelines: every cancel attempt, offer, failed payment and email per customer on one page"></picture><p align="center"><b>One customer's timeline: a save, a failed payment, a recovery and its cause</b></p></td>
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/flows-dark.png"><img src="docs/images/flows-light.png" alt="A/B tests: split traffic between flows on the same segment and see when one wins (two-proportion z-test)"></picture><p align="center"><b>Cancel flows by segment, with an A/B test and its verdict</b></p></td>
@@ -113,7 +113,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/digest-dark.png"><img src="docs/images/digest-light.png" alt="Weekly digest: a weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app"></picture><p align="center"><b>The weekly digest slip and the alert rules</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/data-health-dark.png"><img src="docs/images/data-health-light.png" alt="Data health: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix"></picture><p align="center"><b>Data health: every Stripe webhook event, and replay for a failed one</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/data-health-dark.png"><img src="docs/images/data-health-light.png" alt="Data health: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix"></picture><p align="center"><b>Data health: every Stripe webhook event, replay for a failed one, and the outgoing webhook log</b></p></td>
   </tr>
 </table>
 

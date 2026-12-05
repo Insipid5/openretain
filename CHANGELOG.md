@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+Recovery:
+- **Recoveries counted by cause.** Every recovered payment records why it came back: after an OpenRetain email or card
+  update (the update-card link opened, or a new card added before the payment), by Stripe's retry alone, or other
+  (paid outside Stripe, a hand-paid `send_invoice` invoice, or recorded before this version). The headline "recovered
+  by OpenRetain" on the Overview, Failed payments, the weekly digest and the API (`recoveredByOpenRetainCents`,
+  `recoveredByCause`) counts only the first; each payment keeps a line of evidence.
+- **[docs/stripe-dunning.md](docs/stripe-dunning.md)**: which Stripe revenue-recovery settings to keep on (Smart
+  Retries, card updater) and which to turn off (Stripe's failed-payment emails), linked from Install and Data health.
+  A new Data health check warns when several failures stay open for over a week and no Stripe retry of a recorded failure has arrived (Smart Retries look off).
+- **Payment-failed banner in your app.** An element with `data-openretain-banner` (embed.js) or `<PaymentBanner>`
+  (`@openretain/react`) shows a dismissible notice with the update-card link while the signed customer has a failed
+  payment that is still open. `GET /api/banner` answers only for a customer id signed with the embed secret; any other
+  id gets the same empty answer.
+
+Retention:
+- **Save durability.** Every accepted offer is checked at 30, 90 and 180 days: still active, cancelled during the offer,
+  or cancelled after it ended. The Overview shows "Still active after 90 days" (in place of "Offers shown", which moved
+  into the take-rate card), the flows list shows it per flow and each flow page per offer. Once 20 saves of a kind of
+  offer are 90 days old, the observed stay is blended into the adaptive reward and the "MRR kept" figures, with the
+  12-month assumption as the prior. [docs/experiments.md](docs/experiments.md) explains A/B tests, adaptive offers and
+  how much traffic each needs, with worked numbers.
+- **B2B subscriptions** ([docs/b2b.md](docs/b2b.md)): without a subscription id the flow picks one of the customer's
+  paying subscriptions by MRR, and offers and cancels touch only that one; MRR counts every seat; plan-switch and
+  longer-trial offers are hidden on subscriptions managed by a schedule, and cancelling releases the schedule first;
+  adding a card never charges a `send_invoice` invoice.
+- The "Cancel flow by OpenRetain" link on the cancel page is documented, with a test that turning it off under Install
+  removes it.
+
+Operations:
+- **SMTP.** `SMTP_URL` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`) sends every email through
+  any SMTP server, such as Amazon SES, Postmark or Mailgun, next to Brevo and Resend. STARTTLS is required for a server
+  that is not on the same machine; errors name the SMTP code, never the password.
+- **Outgoing webhook retries.** A webhook that gets no 2xx answer is retried by the scheduled job after 1, 4, 16 and 64
+  minutes, about 4 hours, then every 12 hours, 8 tries in all, with the same body and an `X-OpenRetain-Delivery` id.
+  Data health shows the delivery log with Retry now; delivered and failed messages are pruned after 30 days.
+- **SECURITY.md** has a threat model: what is stored and how, the signed links, the restricted key's scopes, and what
+  an attacker gets with each credential and what to do if it leaks.
+- Release workflows (not run yet): a multi-arch Docker image to GHCR on `v*` tags, and `@openretain/react` to npm on
+  `react-v*` tags.
+
+Docs:
+- The comparison adds a Stripe (built in) column and a payment-retries row, with prices fetched 5 Dec 2026;
+  [docs/compare.md](docs/compare.md) lists ProsperStack, Churn Buster, Raaft, Baremetrics and Paddle Retain too.
+- New README sections: licence in plain English, support and maintainers, security, saves that last.
+- The README drops the cancel flow's dark screenshot: the cancel page is always light, so it was a copy.
+
 Fixes:
 - A failed first invoice of a subscription Stripe already holds as live (`send_invoice`, a subscription schedule) is
   now recorded and gets recovery emails; a declined sign-up on a payment form is still ignored.

@@ -140,7 +140,7 @@
       "tests": [
         "tests/banner.integration.test.ts:66",
         "packages/react/test/react.test.tsx:186",
-        "e2e/banner.spec.ts:19"
+        "e2e/banner.spec.ts:35"
       ]
     },
     {

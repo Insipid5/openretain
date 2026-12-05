@@ -80,7 +80,7 @@ visuals:
   images_dir: docs/images
   desktop: {viewport: 1440x900, scale: 2}
   mobile: {viewport: 390x844, scale: 2}
-  hero_alt: "OpenRetain Overview with the demo data: a retention slip for the last 30 days (349 cancel attempts, 114 saved, MRR saved and lost, payments recovered, a 35% save rate stamped KEPT, top reasons), the day-by-day chart of saves, cancellations and recovered payments, and ticket stubs for MRR per save, offers shown, offer take rate, failed payments, recovery rate and days to recover"
+  hero_alt: "OpenRetain Overview with the demo data: a retention slip for the last 30 days (341 cancel attempts, 112 saved, MRR saved and lost, payments recovered by OpenRetain, a 35% save rate stamped KEPT, top reasons), the day-by-day chart of saves, cancellations and recovered payments, and ticket stubs for MRR per save, offer take rate, still active after 90 days, failed payments, recovery rate and days to recover"
   # Every tile is a 1440x900 window (16:10) so README captions line up; the cancel flow is an 840x525 window (same shape).
   # Theme routes come last: they set the theme cookie for the rest of their browser context.
   routes:
@@ -91,7 +91,14 @@ visuals:
     - {path: /flows/1, name: adaptive, delay: 500, must_show: ["Adaptive offers", "Stay for 30% off"], caption: "Adaptive offers: each candidate's MRR kept and its chance of being best"}
     - {path: /flows, name: flows, delay: 400, must_show: ["Discount first wins"], caption: "Cancel flows by segment, with an A/B test and its verdict"}
     - {path: "/customers?view=at-risk", name: at-risk, delay: 400, must_show: ["Customers at risk"], caption: "At-risk customers: a 0-100 score and its reasons"}
-    - {path: /customers/38, name: customer, delay: 400, actions: [{scroll: 240}, {wait: 400}], must_show: ["Opened the cancel flow", "Payment recovered"], caption: "One customer's timeline: a save, a failed payment, a recovery"}
+    - path: /customers/38
+      name: customer
+      delay: 400
+      actions:
+        - eval: "window.scrollTo(0, [...document.querySelectorAll('h2,h3')].find(e => e.textContent.trim() === 'Timeline').getBoundingClientRect().top + scrollY - 44)"
+        - wait: 400
+      must_show: ["Opened the cancel flow", "Payment recovered"]
+      caption: "One customer's timeline: a save, a failed payment, a recovery and its cause"
     - {path: /emails, name: emails, delay: 400, must_show: ["Card about to expire", "Win-back"], caption: "Card-expiry, pause-ending and win-back emails"}
     - {path: /alerts, name: digest, delay: 400, must_show: ["Weekly digest", "Alert rules"], caption: "The weekly digest slip and the alert rules"}
     - {path: /developers, name: api, delay: 400, must_show: ["Tokens", "REST endpoints", "Claude Code"], caption: "Read-only API tokens and the MCP server"}
@@ -101,9 +108,9 @@ visuals:
       actions:
         - eval: "window.scrollTo(0, [...document.querySelectorAll('h2,h3')].find(e => e.textContent.includes('Stripe customer import')).getBoundingClientRect().top + scrollY - 44)"
         - wait: 500
-      must_show: ["Stripe webhook events", "Replay"]
-      caption: "Data health: every Stripe webhook event, and replay for a failed one"
-    - {path: /recovery, name: recovery, delay: 400, must_show: ["Recovery rate", "Payments"], caption: "Failed payments and the recovery emails"}
+      must_show: ["Stripe webhook events", "Outgoing webhooks"]
+      caption: "Data health: every Stripe webhook event, replay for a failed one, and the outgoing webhook log"
+    - {path: /recovery, name: recovery, delay: 400, must_show: ["Recovery rate", "Payments"], caption: "Failed payments, recoveries by cause and the recovery emails"}
     - {path: /feedback, name: feedback, delay: 400, must_show: ["Themes"], caption: "Feedback: every cancel reason and written answer, tagged into themes"}
     - {path: /install, name: install, delay: 400, must_show: ["Connect Stripe"], caption: "Install: one script tag and a signed customer id"}
     - path: /
