@@ -163,6 +163,30 @@ describe("cancel flow", () => {
   });
 });
 
+describe("save durability in the adaptive reward (gap C)", () => {
+  it("weighs each save by the stay factor of its kind of offer", async () => {
+    const plain = await svc.armStats(1, "price");
+    const halved = await svc.armStats(1, "price", new Map([["discount", 0.5]]));
+    const arms = [...plain.keys()];
+    expect(arms.length).toBeGreaterThan(0);
+    for (const id of arms) {
+      expect(halved.get(id)!.accepted).toBe(plain.get(id)!.accepted);
+      expect(halved.get(id)!.value).toBeCloseTo(plain.get(id)!.value / 2, 6);
+    }
+  });
+  it("reads saves with the customer's cancellation and the offer's end", async () => {
+    const { saveFacts, stayFactors } = await import("@/lib/retention/facts");
+    const facts = await saveFacts(1);
+    expect(facts.length).toBeGreaterThan(10);
+    expect(facts.every((f) => f.savedAt instanceof Date)).toBe(true);
+    expect(facts.some((f) => f.offerKind === "discount" && f.offerEndsAt && f.offerEndsAt > f.savedAt)).toBe(true);
+    for (const factor of (await stayFactors(1)).values()) {
+      expect(factor).toBeGreaterThan(0);
+      expect(factor).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
 describe("Stripe webhooks", () => {
   const ev = (type: string, object: Record<string, unknown>) => ({ id: `evt_${type}`, type, data: { object } });
   /** A paying customer, whatever the demo made of this one today: only a live customer's invoice is a failed payment. */

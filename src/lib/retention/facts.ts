@@ -2,7 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gte, lt, ne, notLike, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { cancelSessions, customers, events, failedPayments, instance } from "@/db/schema";
+import { cancelSessions, customers, events, failedPayments, flows, instance } from "@/db/schema";
+import { durability, offerEndsAt, stayFactor, type SaveRow } from "./durability";
 import type { Fx } from "./metrics";
 import type { RiskInput } from "./risk";
 
@@ -105,4 +106,66 @@ export async function riskInputs(workspaceId: number, customerId?: number) {
       downgradedAt: downBy.get(c.id) ?? null,
     } satisfies RiskInput,
   }));
+}
+
+/** A saved cancel-flow visit with what became of the customer: the input of save durability (durability.ts). */
+export interface SaveFact extends SaveRow {
+  flowId: number | null;
+  offerId: string | null;
+}
+
+/**
+ * Saved visits of a workspace (previews and test-mode visits left out) since `from`, each with the customer's
+ * cancellation and the end of the offer they took (from the flow's offer as it is defined now).
+ */
+export async function saveFacts(workspaceId: number, from: Date = new Date(Date.now() - 400 * 86_400_000), flowId?: number): Promise<SaveFact[]> {
+  const db = await getDb();
+  const [rows, flowList] = await Promise.all([
+    db
+      .select({
+        flowId: cancelSessions.flowId,
+        offerId: cancelSessions.offerId,
+        offerKind: cancelSessions.offerKind,
+        savedAt: cancelSessions.completedAt,
+        startedAt: cancelSessions.startedAt,
+        canceledAt: customers.canceledAt,
+        status: customers.status,
+      })
+      .from(cancelSessions)
+      .innerJoin(customers, eq(customers.id, cancelSessions.customerId))
+      .where(
+        and(
+          eq(cancelSessions.workspaceId, workspaceId),
+          eq(cancelSessions.outcome, "saved"),
+          eq(cancelSessions.test, false),
+          gte(cancelSessions.startedAt, from),
+          notLike(cancelSessions.id, "pv_%"),
+          flowId === undefined ? undefined : eq(cancelSessions.flowId, flowId),
+        ),
+      ),
+    db.select({ id: flows.id, offers: flows.offers }).from(flows).where(eq(flows.workspaceId, workspaceId)),
+  ]);
+  const offersOf = new Map(flowList.map((f) => [f.id, f.offers]));
+  return rows.map((r) => {
+    const savedAt = r.savedAt ?? r.startedAt;
+    const offer = r.flowId ? offersOf.get(r.flowId)?.find((o) => o.id === r.offerId) : undefined;
+    const ended = r.canceledAt && r.canceledAt >= savedAt ? r.canceledAt : null;
+    return {
+      flowId: r.flowId,
+      offerId: r.offerId,
+      offerKind: r.offerKind,
+      savedAt,
+      offerEndsAt: offerEndsAt(offer ?? (r.offerKind ? { kind: r.offerKind } : null), savedAt),
+      canceledAt: ended,
+      canceled: r.status === "canceled" && !ended,
+    };
+  });
+}
+
+/** Stay factor per offer kind (durability.ts stayFactor): what the adaptive sampler multiplies a save's reward by. */
+export async function stayFactors(workspaceId: number, now = new Date()): Promise<Map<string, number>> {
+  const facts = await saveFacts(workspaceId);
+  const byKind = new Map<string, SaveFact[]>();
+  for (const f of facts) if (f.offerKind) byKind.set(f.offerKind, [...(byKind.get(f.offerKind) ?? []), f]);
+  return new Map([...byKind].map(([kind, rows]) => [kind, stayFactor(durability(rows, now)).factor]));
 }

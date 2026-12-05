@@ -134,6 +134,7 @@ export default async function FlowsPage() {
             { key: "weight", label: "Weight", numeric: true, hideBelow: "3xl" },
             { key: "visits", label: "Visits (90d)", numeric: true, hideBelow: "lg" },
             { key: "rate", label: "Save rate", numeric: true },
+            { key: "durable", label: "Active after 90 days", numeric: true, hideBelow: "2xl" },
             { key: "preview", label: "", sortable: false },
           ]}
           rows={flows.map((f) => ({
@@ -155,6 +156,10 @@ export default async function FlowsPage() {
               weight: { node: f.weight, sort: f.weight },
               visits: { node: integer(f.stats?.sessions ?? 0), sort: f.stats?.sessions ?? 0 },
               rate: { node: pct(f.stats?.saveRate ?? null), sort: f.stats?.saveRate ?? null },
+              durable: {
+                node: <span title={`${f.durable90.active} of ${f.durable90.eligible} saves at least 90 days old still have a live subscription`}>{f.durable90.eligible ? pct(f.durable90.rate) : "–"}</span>,
+                sort: f.durable90.rate,
+              },
               preview: {
                 node: (
                   <form action={previewFlowAction} className="flex justify-end">

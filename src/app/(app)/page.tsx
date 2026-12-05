@@ -12,7 +12,8 @@ import { MoneyCell } from "@/components/ui/money";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { ptsChange, relChange, retentionOverview } from "@/lib/data";
+import { ptsChange, relChange, retentionOverview, saveDurability } from "@/lib/data";
+import { stillActive } from "@/components/durability";
 import { fmtDateTime, integer, money, moneyCell, kpiMoney } from "@/lib/format";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
@@ -28,11 +29,13 @@ const OFFER_LABEL: Record<string, string> = { discount: "Discount", pause: "Paus
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = resolveRange(await searchParams);
-  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }] = await Promise.all([
+  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }, durability] = await Promise.all([
     retentionOverview(range),
     currentTheme(),
     themeSlots(),
+    saveDurability(),
   ]);
+  const durable = stillActive(durability.overall, 90);
   const cur = fx.reporting;
   const vs = range.previousLabel;
   const hasPrev = p.sessions + p.failed > 0;
@@ -99,20 +102,21 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           hint: "MRR saved ÷ customers kept: what one save is worth a month, after the offer.",
         },
         {
-          label: "Offers shown",
-          value: integer(shown),
-          delta: hasPrev && prevShown ? relChange(shown, prevShown) : null,
-          goodWhen: "neutral",
-          vs,
-          hint: "Cancel flows in this range that showed a save offer (discount, pause, plan switch, longer trial or a call).",
-        },
-        {
           label: "Offer take rate",
           value: pct(takeRate),
           delta: hasPrev ? ptsChange(takeRate, prevTake) : null,
           deltaKind: "pts",
           vs,
-          hint: `Offers taken ÷ offers shown: ${integer(accepted)} of ${integer(shown)}.`,
+          sub: `${integer(accepted)} of ${integer(shown)} offers`,
+          hint: "Offers taken ÷ offers shown, over cancel flows in this range that showed a save offer (discount, pause, plan switch, longer trial or a call).",
+        },
+        {
+          label: "Still active after 90 days",
+          short: "Active at 90d",
+          value: durable.value,
+          sub: durable.sub,
+          testId: "still-active-90",
+          hint: "Of the customers who took an offer at least 90 days ago (any date, not only this range), the share whose subscription is still live. The flow pages show 30 and 180 days and each offer.",
         },
         {
           label: "Failed payments",

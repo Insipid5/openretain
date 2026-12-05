@@ -16,7 +16,7 @@ import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from ".
 import { cardExpiresAt, lifecycleDue, longDate } from "./lifecycle";
 import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale, winbackBody } from "./texts";
 import { tagFeedback } from "./themes";
-import { sessionRef } from "./facts";
+import { sessionRef, stayFactors } from "./facts";
 import { attributeRecovery, causeOf, RECOVERY_CAUSE_LABELS } from "./recovery";
 
 export class FlowError extends Error {
@@ -331,7 +331,7 @@ async function tookOfferRecently(customerId: number | null, kind: string, except
  * Per offer for one answer of one flow, from decided sessions (previews left out): accepts, declines and `value`,
  * the share of a year's MRR the taken ones kept (the sampler's reward, see keptShare).
  */
-export async function armStats(flowId: number, reasonId: string): Promise<Map<string, { accepted: number; declined: number; value: number }>> {
+export async function armStats(flowId: number, reasonId: string, stay: Map<string, number> = new Map()): Promise<Map<string, { accepted: number; declined: number; value: number }>> {
   const db = await getDb();
   const [flow] = await db.select({ offers: flows.offers }).from(flows).where(eq(flows.id, flowId));
   const rows = await db
@@ -344,19 +344,21 @@ export async function armStats(flowId: number, reasonId: string): Promise<Map<st
     const st = m.get(r.offerId!) ?? { accepted: 0, declined: 0, value: 0 };
     if (r.outcome === "saved") st.accepted++;
     else st.declined++;
-    st.value += sessionValue(r, flow?.offers.find((o) => o.id === r.offerId));
+    const offer = flow?.offers.find((o) => o.id === r.offerId);
+    // Observed save durability of this kind of offer (1 until enough saves are 90 days old): see durability.ts.
+    st.value += sessionValue(r, offer) * (stay.get(offer?.kind ?? "") ?? 1);
     m.set(r.offerId!, st);
   }
   return m;
 }
 
 /** An "adaptive" answer: Thompson sampling over its candidate offers, skipping offers this customer may not get again. */
-async function adaptiveOffer(session: { flowId: number | null; customerId: number | null }, reason: Reason, offers: Offer[], preview: boolean, rnd: () => number): Promise<Offer | null> {
+async function adaptiveOffer(session: { workspaceId: number; flowId: number | null; customerId: number | null }, reason: Reason, offers: Offer[], preview: boolean, rnd: () => number): Promise<Offer | null> {
   const candidates = (reason.candidates ?? []).map((id) => offers.find((o) => o.id === id)).filter((o): o is Offer => Boolean(o));
   if (!candidates.length) return null;
   const blockedKinds = new Set<string>();
   if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind)) blockedKinds.add(kind);
-  const stats = session.flowId ? await armStats(session.flowId, reason.id) : new Map();
+  const stats = session.flowId ? await armStats(session.flowId, reason.id, await stayFactors(session.workspaceId)) : new Map();
   const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind), rnd);
   return candidates.find((c) => c.id === id) ?? null;
 }
