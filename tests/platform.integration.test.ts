@@ -260,6 +260,14 @@ describe("MCP endpoint", () => {
   });
 });
 
+describe("tokens made without accounts (v2 review P2 20)", () => {
+  it("stop working once accounts exist", async () => {
+    const t = await makeToken(ws, null, "From open mode");
+    const { GET } = await import("@/app/api/v1/metrics/route");
+    expect((await GET(req("/api/v1/metrics?range=30", { token: t.token }))).status).toBe(401);
+  });
+});
+
 describe("weekly digest", () => {
   it("goes to opted-in members once per week, inside the send window only", async () => {
     const { runDigests } = await import("@/lib/notify/send");

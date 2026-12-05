@@ -3,7 +3,7 @@ import { and, asc, eq, isNull, lt, or } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { apiTokens, memberships, workspaces } from "@/db/schema";
-import { runAsViewer, type Viewer } from "@/lib/auth";
+import { runAsViewer, usersExist, type Viewer } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { clientKey } from "@/lib/login-throttle";
 import { RateLimiter } from "@/lib/rate-limit";
@@ -63,6 +63,8 @@ export async function verifyApiToken(token: string, now = new Date()): Promise<V
     .innerJoin(workspaces, eq(workspaces.id, apiTokens.workspaceId))
     .where(and(eq(apiTokens.tokenHash, hashApiToken(token)), isNull(apiTokens.revokedAt)));
   if (!row) return null;
+  // Made before there were accounts: valid only while there still are none (they are revoked with the first owner).
+  if (row.createdBy === null && (await usersExist())) return null;
   if (row.createdBy !== null) {
     const [m] = await db
       .select({ role: memberships.role })

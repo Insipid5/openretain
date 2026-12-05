@@ -4,7 +4,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
-import { invites, memberships, users } from "@/db/schema";
+import { apiTokens, invites, memberships, users } from "@/db/schema";
 import type { ActionState } from "@/app/actions";
 import { audit } from "@/lib/audit";
 import {
@@ -70,6 +70,8 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
         .returning({ id: users.id });
       await db.insert(memberships).values({ userId: owner!.id, workspaceId: ws.id, role: "owner" });
       markUsersExist();
+      // API tokens made before there were accounts have no creator to check: they end with that mode (v2 review P2 20).
+      await db.update(apiTokens).set({ revokedAt: new Date() }).where(and(isNull(apiTokens.createdBy), isNull(apiTokens.revokedAt)));
       await audit({ user: { id: owner!.id, email, name: email, totpEnabled: false }, workspaceId: ws.id }, "owner.created");
       return { userId: owner!.id, totp: false };
     }
