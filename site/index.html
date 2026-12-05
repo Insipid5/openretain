@@ -6,7 +6,7 @@
 <title>OpenRetain: The open-source alternative to Churnkey</title>
 <meta name="description" content="Keep the customers who click Cancel. The open-source alternative to Churnkey. Self-host free.">
 <link rel="canonical" href="https://github.com/Insipid5/openretain">
-
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://github.com/Insipid5/openretain">
 <meta property="og:title" content="OpenRetain: The open-source alternative to Churnkey">
@@ -15,33 +15,33 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#F1F4F8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0A1424" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#EFE8DB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14110D" media="(prefers-color-scheme: dark)">
 <style>
-
-
+@font-face { font-family: "Display"; src: url("assets/Fraunces-var.woff2") format("woff2"); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: "Text"; src: url("assets/Onest-var.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
 :root {
-  --bg: #F1F4F8;
-  --surface: #FFFFFF;
-  --ink: #0E1B2E;
-  --text: #1D2B40;
-  --muted: #5D6B80;
-  --rule: #DCE3EC;
-  --accent: #B07D1A;
-  --accent-soft: #F5ECD9;
+  --bg: #EFE8DB;
+  --surface: #FBF8F1;
+  --ink: #1F1A14;
+  --text: #3B3329;
+  --muted: #665B4D;
+  --rule: #E0D6C4;
+  --accent: #B02C22;
+  --accent-soft: #F3DCD3;
   --display: "Display", "Text", Georgia, serif;
   --sans: "Text", system-ui, -apple-system, "Segoe UI", sans-serif;
   --wrap: 1160px; --gutter: clamp(18px, 4vw, 40px);
 }
 @media (prefers-color-scheme: dark) { :root {
-  --bg: #0A1424;
-  --surface: #112036;
-  --ink: #EEF3FA;
-  --text: #CFD9E8;
-  --muted: #8495AD;
-  --rule: #1F3048;
-  --accent: #E3AE45;
-  --accent-soft: #2A2A1E;
+  --bg: #14110D;
+  --surface: #1E1A15;
+  --ink: #F4EDE1;
+  --text: #DDD3C3;
+  --muted: #AB9F8E;
+  --rule: #3A3128;
+  --accent: #F0675A;
+  --accent-soft: #3D1A16;
 } }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
@@ -112,7 +112,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="./">OpenRetain</a>
+    <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/lockup-dark.png"><img src="assets/lockup-light.png" alt="OpenRetain"></picture></a>
     <nav aria-label="Sections"><a href="#features">Features</a><a href="#compare">Compare</a><a href="#self-host">Self-host</a><a href="#faq">FAQ</a></nav>
     <a class="btn btn-primary" href="https://github.com/Insipid5/openretain">Star on GitHub</a>
   </div>
@@ -130,7 +130,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
       </div>
       <p class="fine">AGPL-3.0-only · Free to self-host · No contract</p>
       
-      <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png"><img src="assets/hero-light.png" alt="OpenRetain overview screen with the demo data" width="1440" height="900"></picture></div>
+      <div class="shot"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.png"><img src="assets/hero-light.png" alt="OpenRetain Overview with the demo data: a retention slip for the last 30 days (349 cancel attempts, 114 saved, MRR saved and lost, payments recovered, a 35% save rate stamped KEPT, top reasons), the day-by-day chart of saves, cancellations and recovered payments, and ticket stubs for MRR per save, offers shown, offer take rate, failed payments, recovery rate and days to recover" width="1440" height="900"></picture></div>
       
     </div>
   </section>
@@ -138,7 +138,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
   <section class="block" aria-labelledby="why-h">
     <div class="wrap">
       <div class="head"><p class="eyebrow">Why OpenRetain</p><h2 id="why-h">Churnkey starts at about $250/month (Starter, billed yearly; no free plan). OpenRetain is free to self-host.</h2></div>
-      <div class="why"><div class="card"><p><strong>No floor price.</strong> Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.</p></div><div class="card"><p><strong>Your customer data stays with you.</strong> Cancel reasons, feedback and payment history live in your own Postgres, not in a vendor's.</p></div><div class="card"><p><strong>No plan gates.</strong> A/B tests, segments, Slack and webhooks are in the box, not behind a higher tier.</p></div><div class="card"><p><strong>Cancel is never hidden.</strong> A direct cancel link on every step of the flow, on by default.</p></div><div class="card"><p><strong>Readable and changeable.</strong> AGPL-3.0, a Next.js app with tests you can run in a minute.</p></div></div>
+      <div class="why"><div class="card"><p><strong>No floor price.</strong> Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.</p></div><div class="card"><p><strong>Your customer data stays with you.</strong> Cancel reasons, feedback, payment history and risk scores live in your own Postgres, not in a vendor's.</p></div><div class="card"><p><strong>No plan gates.</strong> Adaptive offers, A/B tests, segments, the API, Slack and webhooks are all in the box, not behind a higher tier.</p></div><div class="card"><p><strong>Cancel is never hidden.</strong> A direct cancel link on every step of the flow, on by default.</p></div><div class="card"><p><strong>Readable and changeable.</strong> AGPL-3.0, a Next.js app with tests you can run in a minute; the React component is MIT.</p></div></div>
     </div>
   </section>
   
@@ -146,29 +146,39 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
     <div class="wrap">
       <div class="head"><p class="eyebrow">Features</p><h2 id="features-h">What it does today</h2><p class="lead">Every line below is in the code and listed in the README. Limits are stated next to the feature.</p></div>
       <div class="features">
-      <article class="card feature"><h3>Cancel flows with an exit survey</h3><p>A cancel page with an exit survey, an optional follow-up question and a confirmation step.</p></article>
+      <article class="card feature"><img src="assets/shot-cancel-flow.png" alt="Cancel flows with an exit survey" loading="lazy"><h3>Cancel flows with an exit survey</h3><p>A cancel page with an exit survey, an optional follow-up question and a confirmation step.</p></article>
       <article class="card feature"><h3>Save offers</h3><p>Five offer kinds applied in Stripe: discount, pause, plan switch, trial extension and a contact link.</p></article>
-      <article class="card feature"><h3>Embed script and hosted link</h3><p>One script tag opens the cancel flow in a modal; the same signed link works without code.</p></article>
-      <article class="card feature"><h3>Signed customer ids</h3><p>The cancel page opens only for a customer id signed with your workspace secret (HMAC-SHA256).</p></article>
-      <article class="card feature"><h3>Segments</h3><p>Different flows by plan, billing interval, MRR and customer age; the most specific match wins.</p></article>
-      <article class="card feature"><h3>A/B tests</h3><p>Split traffic between flows on the same segment and see when one wins (two-proportion z-test).</p></article>
-      <article class="card feature"><h3>Translations</h3><p>Translate every text of a flow; the customer's browser language picks it.</p></article>
-      <article class="card feature"><h3>Failed-payment emails</h3><p>Up to six recovery emails on the days you choose, each with a link to update the card.</p></article>
+      <article class="card feature"><img src="assets/shot-adaptive.png" alt="Adaptive offers" loading="lazy"><h3>Adaptive offers</h3><p>Mark a survey answer Adaptive with 2-4 candidate offers; the server picks one per customer by Thompson sampling on the share of a year's MRR each kept (a cancel 0, a discount net of its cost), so the bigger giveaway does not win by default; the flow page shows each candidate's numbers and chance of keeping the most MRR.</p></article>
+      <article class="card feature"><img src="assets/shot-why.png" alt="Why churn changed" loading="lazy"><h3>Why churn changed</h3><p>Compares a period with the previous one and explains it in sentences, biggest MRR effect first: cancel attempts, save rate, survey answers, offers, plans and payment recovery.</p></article>
+      <article class="card feature"><img src="assets/shot-at-risk.png" alt="At-risk customers" loading="lazy"><h3>At-risk customers</h3><p>A 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page.</p></article>
+      <article class="card feature"><img src="assets/shot-recovery.png" alt="Failed-payment emails" loading="lazy"><h3>Failed-payment emails</h3><p>Up to six recovery emails on the days you choose, each with a link to update the card.</p></article>
       <article class="card feature"><h3>Update-card link and instant retry</h3><p>The email link opens Stripe's card form; a new card retries the open invoices at once.</p></article>
+      <article class="card feature"><img src="assets/shot-emails.png" alt="Card-expiry, pause-ending and win-back emails" loading="lazy"><h3>Card-expiry, pause-ending and win-back emails</h3><p>An email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline.</p></article>
       <article class="card feature"><h3>Retention metrics</h3><p>MRR saved (what stays billed after the offer, discounts at the discounted price), save rate, recovered payments and at-risk revenue, by week, reason and offer.</p></article>
-      <article class="card feature"><h3>Feedback themes</h3><p>Free-text answers are tagged into themes by keyword and exported as CSV.</p></article>
-      <article class="card feature"><h3>Customer timelines</h3><p>Every cancel attempt, offer, failed payment and email per customer on one page.</p></article>
+      <article class="card feature"><img src="assets/shot-feedback.png" alt="Feedback themes" loading="lazy"><h3>Feedback themes</h3><p>Free-text answers are tagged into themes by keyword and exported as CSV.</p></article>
+      <article class="card feature"><img src="assets/shot-customer.png" alt="Customer timelines" loading="lazy"><h3>Customer timelines</h3><p>Every cancel attempt, offer, failed payment and email per customer on one page.</p></article>
+      <article class="card feature"><img src="assets/shot-flows.png" alt="A/B tests" loading="lazy"><h3>A/B tests</h3><p>Split traffic between flows on the same segment and see when one wins (two-proportion z-test).</p></article>
+      <article class="card feature"><h3>Segments</h3><p>Different flows by plan, billing interval, MRR and customer age; the most specific match wins.</p></article>
+      <article class="card feature"><h3>Translations</h3><p>Translate every text of a flow; the customer's browser language picks it.</p></article>
       <article class="card feature"><h3>Cancel is never hidden</h3><p>A direct cancel link on every step of the flow (on by default).</p></article>
-      <article class="card feature"><h3>Slack and signed webhooks</h3><p>Saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256.</p></article>
       <article class="card feature"><h3>Previews that touch nothing</h3><p>Open any flow as a customer would see it; previews never call Stripe.</p></article>
+      <article class="card feature"><h3>Embed script and hosted link</h3><p>One script tag opens the cancel flow in a modal; the same signed link works without code.</p></article>
+      <article class="card feature"><h3>React component</h3><p><code>@openretain/react</code> (MIT): a <code>&lt;CancelButton&gt;</code> that opens the cancel flow in a modal or links to the hosted page, a <code>useOpenRetain</code> hook that reports saved, cancelled or closed, and <code>signCustomer</code> for your server.</p></article>
+      <article class="card feature"><h3>Signed customer ids</h3><p>The cancel page opens only for a customer id signed with your workspace secret (HMAC-SHA256).</p></article>
+      <article class="card feature"><img src="assets/shot-api.png" alt="Read-only API" loading="lazy"><h3>Read-only API</h3><p>Versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token.</p></article>
+      <article class="card feature"><h3>MCP server</h3><p>An MCP server over streamable HTTP with eight read-only tools, plus a stdio bridge for Claude Desktop and other local clients.</p></article>
+      <article class="card feature"><img src="assets/shot-digest.png" alt="Weekly digest" loading="lazy"><h3>Weekly digest</h3><p>A weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app.</p></article>
+      <article class="card feature"><h3>Alerts</h3><p>Alerts to Slack and email when a high-MRR customer cancels, the save rate drops, failed payments spike, Stripe webhooks go quiet or a webhook event fails; thresholds per rule, each alert sent once, every message logged.</p></article>
+      <article class="card feature"><h3>Slack and signed webhooks</h3><p>Saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256.</p></article>
       <article class="card feature"><h3>Stripe webhooks</h3><p>Failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook.</p></article>
+      <article class="card feature"><img src="assets/shot-data-health.png" alt="Data health" loading="lazy"><h3>Data health</h3><p>A log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix.</p></article>
       <article class="card feature"><h3>Demo mode</h3><p><code>npm run demo</code> starts the app with generated data; no API keys needed.</p></article>
-      <article class="card feature"><h3>Encrypted API tokens</h3><p>API tokens are encrypted with AES-256-GCM before they are stored.</p></article>
       <article class="card feature"><h3>One-container self-hosting</h3><p>Docker Compose with Postgres, or a single Node process with the embedded database.</p></article>
       <article class="card feature"><h3>Team logins with roles</h3><p>Owners invite admins and viewers by link or email; every session can be signed out on the server.</p></article>
       <article class="card feature"><h3>Two-factor sign-in</h3><p>Authenticator-app codes (TOTP) with single-use recovery codes.</p></article>
+      <article class="card feature"><h3>Encrypted keys</h3><p>Stripe keys, webhook secrets and the Slack URL are encrypted with AES-256-GCM before they are stored.</p></article>
       <article class="card feature"><h3>Several currencies</h3><p>Each workspace and connected account keeps its currency; totals convert with cross rates.</p></article>
-      <article class="card feature"><h3>Themes</h3><p>A theme picker with light, dark and system modes.</p></article>
+      <article class="card feature"><h3>Themes</h3><p>Three themes (Stamp, Harbor and Pulse), each in light, dark and system modes; each person picks their own, the owner sets the install default.</p></article>
       </div>
     </div>
   </section>
@@ -178,17 +188,20 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
       <div class="table-wrap"><table class="compare">
 <thead><tr><th scope=col>Feature</th><th scope=col class=us>OpenRetain</th><th scope=col>Churnkey</th></tr></thead><tbody>
 <tr><th scope=row>Price</th><td class="text us" aria-label="Free to self-host">Free to self-host</td><td class="text" aria-label="about $250/month, billed yearly">about $250/month, billed yearly</td></tr>
-<tr><th scope=row>Price grows with your churn volume</th><td class="no us" aria-label="No">❌</td><td class="yes" aria-label="Yes">✅</td></tr>
+<tr><th scope=row>Bill rises with your churn volume</th><td class="no us" aria-label="No">❌</td><td class="yes" aria-label="Yes">✅</td></tr>
 <tr><th scope=row>Cancel flows with survey and save offers</th><td class="yes us" aria-label="Yes">✅</td><td class="yes" aria-label="Yes">✅</td></tr>
+<tr><th scope=row>Adaptive offers picked per customer <sup>1</sup></th><td class="yes us" aria-label="Yes">✅</td><td class="text" aria-label="higher plan">higher plan</td></tr>
 <tr><th scope=row>Failed-payment emails with update-card link</th><td class="yes us" aria-label="Yes">✅</td><td class="yes" aria-label="Yes">✅</td></tr>
 <tr><th scope=row>A/B tests and segments</th><td class="yes us" aria-label="Yes">✅</td><td class="text" aria-label="higher plan">higher plan</td></tr>
 <tr><th scope=row>Slack and webhooks</th><td class="yes us" aria-label="Yes">✅</td><td class="text" aria-label="higher plan">higher plan</td></tr>
-<tr><th scope=row>Adaptive (machine-picked) offers</th><td class="no us" aria-label="No">❌</td><td class="yes" aria-label="Yes">✅</td></tr>
-<tr><th scope=row>Billing systems other than Stripe</th><td class="no us" aria-label="No">❌</td><td class="yes" aria-label="Yes">✅</td></tr>
+<tr><th scope=row>API</th><td class="text us" aria-label="read-only, plus MCP">read-only, plus MCP</td><td class="text" aria-label="higher plan">higher plan</td></tr>
+<tr><th scope=row>Test mode with Stripe test keys</th><td class="yes us" aria-label="Yes">✅</td><td class="yes" aria-label="Yes">✅</td></tr>
+<tr><th scope=row>Paddle, Chargebee or Braintree billing</th><td class="no us" aria-label="No">❌</td><td class="yes" aria-label="Yes">✅</td></tr>
+<tr><th scope=row>Account team and strategy calls</th><td class="no us" aria-label="No">❌</td><td class="text" aria-label="higher plan">higher plan</td></tr>
 <tr><th scope=row>Source code you can read and change</th><td class="yes us" aria-label="Yes">✅</td><td class="no" aria-label="No">❌</td></tr>
 <tr><th scope=row>Data stays in your own database</th><td class="yes us" aria-label="Yes">✅</td><td class="no" aria-label="No">❌</td></tr>
 </tbody></table></div>
-      <div class="notes"><p>Churnkey prices and plan contents from churnkey.co, checked 4 Dec 2026.</p></div>
+      <div class="notes"><p><sup>1</sup> OpenRetain picks among the offers you set up, by Thompson sampling on the MRR each one kept in your own flows. No AI writes the offers and nothing is learned from other companies.</p><p>Churnkey prices and plan contents from churnkey.co, checked 4 Dec 2026.</p></div>
     </div>
   </section>
   <section class="block" id="self-host" aria-labelledby="self-h">
@@ -205,11 +218,12 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: 
   <section class="block" id="faq" aria-labelledby="faq-h">
     <div class="wrap">
       <div class="head"><p class="eyebrow">FAQ</p><h2 id="faq-h">Questions</h2></div>
-      <details><summary>How is this different from Churnkey?</summary><p>Churnkey is a hosted service from about $250/month (billed yearly) priced by your churn volume, with A/B tests, segments and webhooks on the higher plan. OpenRetain covers the core: cancel flows with survey and offers, segments, A/B tests, translations, failed-payment emails and metrics, free and in your own database. Churnkey has things OpenRetain does not: adaptive offers, an account manager, and billing systems other than Stripe.</p></details>
+      <details><summary>How is this different from Churnkey?</summary><p>Churnkey is a hosted service from about $250/month (billed yearly) priced by your churn volume, with A/B tests, segments, the API and webhooks on the higher plan. OpenRetain covers the core in one free package: cancel flows with survey and offers, adaptive offers, segments, A/B tests, translations, failed-payment, card-expiry and win-back emails, churn reports, a read API and an MCP server, all in your own database. Churnkey has things OpenRetain does not: an account team with strategy calls, and billing systems other than Stripe.</p></details>
+      <details><summary>How do adaptive offers decide?</summary><p>You mark a survey answer Adaptive and give it 2 to 4 offers. For each customer the server picks one by Thompson sampling on the share of a year's MRR each offer kept (a cancel counts 0, a discount net of its cost), so a bigger giveaway does not win by default. The flow page shows each offer's numbers and its chance of being best.</p></details>
       <details><summary>Does it work with Paddle, Chargebee or Recurly?</summary><p>Not yet. OpenRetain talks to Stripe only.</p></details>
       <details><summary>What happens when a customer accepts an offer?</summary><p>OpenRetain applies it in Stripe right away: a coupon on the subscription, a paused collection, a new price, or a longer trial. If they cancel, the subscription is set to cancel at the end of the period, so they keep what they paid for.</p></details>
+      <details><summary>Can I ask Claude about my churn?</summary><p>Yes. Create a read-only token on the API &amp; MCP page and add the MCP server (<code>/api/mcp</code>) to Claude Code, Claude Desktop or another MCP client. It can read metrics, explain why churn changed and list at-risk customers; it cannot change anything.</p></details>
       <details><summary>Can a customer open someone else&#39;s cancel page?</summary><p>No. The page opens only for a Stripe customer id signed with your workspace secret, and the signature is checked on every start.</p></details>
-      <details><summary>Do I still need Stripe&#39;s own retry emails?</summary><p>Keep Stripe's Smart Retries on. OpenRetain adds its own recovery emails with a link straight to Stripe's update-card page, and retries the open invoice the moment a new card is attached.</p></details>
       
     </div>
   </section>
