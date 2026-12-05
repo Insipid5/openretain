@@ -66,12 +66,18 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a a pr
 - **Previews that touch nothing**: open any flow as a customer would see it; previews never call Stripe.
 - **Stripe webhooks**: failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook.
 - **Demo mode**: `npm run demo` starts the app with generated data; no API keys needed.
-- **Encrypted API tokens**: API tokens are encrypted with AES-256-GCM before they are stored.
+- **Encrypted keys**: Stripe keys, webhook secrets and the Slack URL are encrypted with AES-256-GCM before they are stored.
 - **One-container self-hosting**: Docker Compose with Postgres, or a single Node process with the embedded database.
 - **Team logins with roles**: owners invite admins and viewers by link or email; every session can be signed out on the server.
 - **Two-factor sign-in**: authenticator-app codes (TOTP) with single-use recovery codes.
 - **Several currencies**: each workspace and connected account keeps its currency; totals convert with cross rates.
 - **Themes**: a theme picker with light, dark and system modes.
+- **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, and `signCustomer` for your server.
+- **Read-only API**: versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token.
+- **MCP server**: an MCP server over streamable HTTP with eight read-only tools, plus a stdio bridge for Claude Desktop and other local clients.
+- **Weekly digest**: a weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app.
+- **Alerts**: alerts to Slack and email when a high-MRR customer cancels, the save rate drops, failed payments spike, Stripe webhooks go quiet or a webhook event fails; thresholds per rule, each alert sent once, every message logged.
+- **Data health**: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix.
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/mobile-dark.png"><img src="docs/images/mobile-light.png" alt="OpenRetain on a phone, 390 pixels wide" width="300"></picture>
@@ -138,9 +144,11 @@ import { createHmac } from "node:crypto";
 const hash = createHmac("sha256", process.env.OPENRETAIN_SECRET).update(customer.stripeId).digest("hex");
 ```
 
-3. For recovery emails, set `PUBLIC_URL`, `CRON_SECRET`, one of `BREVO_API_KEY` or `RESEND_API_KEY`, and `MAIL_FROM`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour. The Failed payments page says what is missing.
+3. For recovery emails, set `PUBLIC_URL`, `CRON_SECRET`, one of `BREVO_API_KEY` or `RESEND_API_KEY`, and `MAIL_FROM`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour. The same call sends the weekly digest and alerts. **Data health** lists what is missing and every Stripe event with what happened to it.
 
-No code at all? Every customer can also get a signed link to the hosted cancel page. Webhook payloads and signatures are in [docs/webhooks.md](docs/webhooks.md).
+In React, `@openretain/react` does the same with a `<CancelButton>` component and a `useOpenRetain` hook; see [packages/react](packages/react/README.md).
+
+No code at all? Every customer can also get a signed link to the hosted cancel page. Webhook payloads and signatures are in [docs/webhooks.md](docs/webhooks.md); the read-only API and the MCP server for AI assistants are in [docs/api.md](docs/api.md).
 
 ## What it costs to run
 
@@ -162,8 +170,7 @@ OpenRetain is new (0.1.0). Know its limits before you rely on it:
 - Stripe only. Paddle, Chargebee, Recurly and Braintree are not supported.
 - Offers are the ones you set up. There is no machine-learned 'adaptive' offer picking.
 - Feedback themes are keyword-based, not an AI model.
-- The embed is a script tag; a React component is on the roadmap.
-- **Not built yet:** React component. See the issues for the roadmap.
+- The React package is in this repository (`packages/react`) and not yet published to npm.
 
 ## Community
 

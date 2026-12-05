@@ -157,8 +157,8 @@ features:
     tests:
       - {path: tests/demo.test.ts, pattern: "deterministic"}
   - id: encrypted-tokens
-    title: Encrypted API tokens
-    claim: API tokens are encrypted with AES-256-GCM before they are stored
+    title: Encrypted keys
+    claim: Stripe keys, webhook secrets and the Slack URL are encrypted with AES-256-GCM before they are stored
     status: shipped
     evidence:
       - {path: src/lib/crypto.ts, pattern: "aes-256-gcm"}
@@ -230,11 +230,11 @@ features:
       - {path: e2e/demo.spec.ts, pattern: "why churn changed ranks drivers"}
   - id: at-risk
     title: At-risk customers
-    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer); the top 50 listed and the score on every customer page"
+    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer); every customer at risk listed by score, 50 a page, and the score on every customer page"
     status: shipped
     evidence:
       - {path: src/lib/retention/risk.ts, pattern: "export function riskScore"}
-      - {path: "src/app/(app)/customers/page.tsx", pattern: "Top 50 at risk"}
+      - {path: "src/app/(app)/customers/page.tsx", pattern: "Customers at risk"}
       - {path: src/lib/stripe.ts, pattern: "invoice_settings.default_payment_method"}
     tests:
       - {path: tests/risk.test.ts, pattern: "adds up the signals"}
@@ -253,8 +253,77 @@ features:
       - {path: tests/stripe-client.test.ts, pattern: "opens a comeback Checkout"}
   - id: react-component
     title: React component
-    claim: a React component for the cancel button
-    status: planned
+    claim: "`@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, and `signCustomer` for your server"
+    status: shipped
+    evidence:
+      - {path: packages/react/src/cancel-button.tsx, pattern: "export const CancelButton"}
+      - {path: packages/react/src/use-openretain.ts, pattern: "export function useOpenRetain"}
+      - {path: packages/react/src/server.ts, pattern: "export function signCustomer"}
+      - {path: packages/react/tsup.config.ts, pattern: "defineConfig"}
+    tests:
+      - {path: packages/react/test/react.test.tsx, pattern: "opens the flow in the modal and reports how it ended"}
+      - {path: packages/react/test/react.test.tsx, pattern: "is the HMAC the OpenRetain server checks"}
+  - id: read-api
+    title: Read-only API
+    claim: "versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token"
+    status: shipped
+    evidence:
+      - {path: src/lib/api/route.ts, pattern: "export async function withApiAuth"}
+      - {path: src/lib/api/tokens.ts, pattern: "export function hashApiToken"}
+      - {path: src/app/api/v1/metrics/route.ts, pattern: "withApiAuth"}
+      - {path: src/app/platform-actions.ts, pattern: "export async function revokeApiTokenAction"}
+      - {path: docs/api.md, pattern: "or_demo_read_only"}
+    tests:
+      - {path: tests/platform.integration.test.ts, pattern: "work, record the last use, and stop working once revoked"}
+      - {path: tests/platform.integration.test.ts, pattern: "stop working when their creator is made a viewer or leaves"}
+      - {path: e2e/platform.spec.ts, pattern: "an owner creates a token, uses it for the API and MCP, and revokes it"}
+      - {path: e2e/auth.spec.ts, pattern: "the read API and MCP need a token"}
+  - id: mcp-server
+    title: MCP server
+    claim: "an MCP server over streamable HTTP with eight read-only tools, plus a stdio bridge for Claude Desktop and other local clients"
+    status: shipped
+    evidence:
+      - {path: src/app/api/mcp/route.ts, pattern: "handleMcpBody"}
+      - {path: src/lib/mcp/tools.ts, pattern: "explain_churn_change"}
+      - {path: bin/openretain-mcp.mjs, pattern: "OPENRETAIN_TOKEN"}
+    tests:
+      - {path: tests/platform.integration.test.ts, pattern: "initialize, tools/list and tools/call"}
+      - {path: e2e/platform.spec.ts, pattern: "MCP lists and calls tools with the demo token"}
+  - id: weekly-digest
+    title: Weekly digest
+    claim: "a weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app"
+    status: shipped
+    evidence:
+      - {path: src/lib/notify/digest.ts, pattern: "export function buildDigest"}
+      - {path: src/lib/notify/send.ts, pattern: "export async function runDigests"}
+      - {path: src/app/api/cron/route.ts, pattern: "runDigests"}
+      - {path: "src/app/(app)/alerts/page.tsx", pattern: "digest-preview"}
+    tests:
+      - {path: tests/platform.integration.test.ts, pattern: "goes to opted-in members once per week"}
+      - {path: tests/platform.test.ts, pattern: "digest"}
+  - id: alerts
+    title: Alerts
+    claim: "alerts to Slack and email when a high-MRR customer cancels, the save rate drops, failed payments spike, Stripe webhooks go quiet or a webhook event fails; thresholds per rule, each alert sent once, every message logged"
+    status: shipped
+    evidence:
+      - {path: src/lib/notify/alerts.ts, pattern: "export function evaluateAlerts"}
+      - {path: src/lib/notify/send.ts, pattern: "export async function runAlerts"}
+      - {path: src/app/platform-actions.ts, pattern: "export async function saveAlertRulesAction"}
+    tests:
+      - {path: tests/platform.integration.test.ts, pattern: "send a high-MRR cancellation once"}
+      - {path: tests/platform.test.ts, pattern: "report a silent webhook once per silence"}
+      - {path: e2e/platform.spec.ts, pattern: "an owner saves alert rules"}
+  - id: data-health
+    title: Data health
+    claim: "a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/webhook-log.ts, pattern: "export async function replayStripeEvent"}
+      - {path: src/lib/data.ts, pattern: "export const setupChecks"}
+      - {path: "src/app/(app)/data-health/page.tsx", pattern: "Setup checks"}
+    tests:
+      - {path: tests/platform.integration.test.ts, pattern: "replays it once fixed"}
+      - {path: e2e/platform.spec.ts, pattern: "an owner replays a failed Stripe event"}
 never_say:
   - "AI-powered"
   - "guaranteed"
