@@ -95,17 +95,23 @@ export function tokenViewer(t: VerifiedToken): Viewer {
 const UNAUTHORIZED = "Send a read-only API token: Authorization: Bearer or_… (create one under Setup › API & MCP).";
 
 /**
- * Bearer-token access for /api/v1 and /api/mcp. Requests are counted per client address before the token is looked
- * at (so guessing tokens is limited too) and per token after. The handler runs as the token's read-only viewer.
+ * Bearer-token access for /api/v1 and /api/mcp. Two separate buckets: a request with a valid token is counted per token
+ * (the SHA-256 of the token), never per address, so anonymous traffic from the same address (or from every client, when
+ * TRUST_PROXY is unset and all requests look like "unknown") cannot lock a token out. A request without a token or with
+ * a wrong one is counted per client address in the anonymous bucket, so guessing tokens stays slow. The shape check
+ * keeps junk away from the database; a well-formed token costs one indexed lookup. The handler runs as the token's
+ * read-only viewer.
  */
 export async function withApiAuth(req: NextRequest, handler: (token: VerifiedToken) => Promise<Response>): Promise<Response> {
-  const byClient = limiter.take(`ip:${clientKey(req.headers)}`);
-  if (!byClient.ok) return jsonError(429, "Too many requests. Try again shortly.", { "Retry-After": String(byClient.retryAfterSec) });
   const token = bearerToken(req.headers);
-  if (!token) return jsonError(401, UNAUTHORIZED, { "WWW-Authenticate": 'Bearer realm="openretain"' });
-  const verified = await verifyApiToken(token);
-  if (!verified) return jsonError(401, "Invalid or revoked API token.", { "WWW-Authenticate": 'Bearer realm="openretain", error="invalid_token"' });
-  const byToken = limiter.take(`token:${verified.id}:${verified.workspaceId}`);
+  const verified = token ? await verifyApiToken(token) : null;
+  if (!verified) {
+    const anon = limiter.take(`anon:${clientKey(req.headers)}`);
+    if (!anon.ok) return jsonError(429, "Too many requests. Try again shortly.", { "Retry-After": String(anon.retryAfterSec) });
+    if (!token) return jsonError(401, UNAUTHORIZED, { "WWW-Authenticate": 'Bearer realm="openretain"' });
+    return jsonError(401, "Invalid or revoked API token.", { "WWW-Authenticate": 'Bearer realm="openretain", error="invalid_token"' });
+  }
+  const byToken = limiter.take(`token:${hashApiToken(token!)}`);
   if (!byToken.ok) return jsonError(429, "Too many requests for this token. Try again shortly.", { "Retry-After": String(byToken.retryAfterSec) });
   return runAsViewer(tokenViewer(verified), async () => {
     try {

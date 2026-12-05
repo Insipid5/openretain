@@ -54,9 +54,15 @@ curl -H "Authorization: Bearer or_demo_read_only" "https://<the demo>/api/v1/wor
 | `429` | Over the rate limit; wait `Retry-After` seconds. |
 | `500` | A bug; the server log has the details, the response does not. |
 
-The rate limit is `API_RATE_LIMIT` requests a minute (default 120), counted per client address before the token is
-checked (so guessing tokens is slow too) and per token after. Behind a proxy, set `TRUST_PROXY` so the real address is
-counted.
+The rate limit is `API_RATE_LIMIT` requests a minute (default 120) in two separate buckets:
+
+- a request with a valid token counts against that token only (keyed by the token's SHA-256), never against an address,
+  so other traffic cannot lock your token out;
+- a request without a token, or with a wrong one, counts against the client address, so guessing tokens is slow.
+
+The address is the TCP peer unless `TRUST_PROXY` says how many reverse proxies are in front (then the matching entry
+of `X-Forwarded-For`). Without `TRUST_PROXY` behind a proxy, every anonymous client shares one address ("unknown") and
+one anonymous bucket; token holders are not affected, but set it so anonymous clients are told apart.
 
 ## Endpoints
 

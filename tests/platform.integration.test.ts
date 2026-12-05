@@ -129,14 +129,27 @@ describe("API tokens", () => {
     expect(body.pagination.total).toBe(0);
   });
 
-  it("are rate limited per address (429 with Retry-After)", async () => {
+  it("are rate limited per token (429 with Retry-After), wherever the requests come from", async () => {
     const { GET } = await import("@/app/api/v1/workspace/route");
     const statuses: number[] = [];
-    for (let i = 0; i < 14; i++) statuses.push((await GET(req("/api/v1/workspace", { token, from: "192.0.2.77" }))).status);
+    for (let i = 0; i < 14; i++) statuses.push((await GET(req("/api/v1/workspace", { token }))).status);
     expect(statuses.slice(0, 12).every((s) => s === 200)).toBe(true);
     expect(statuses.at(-1)).toBe(429);
-    const res = await GET(req("/api/v1/workspace", { token, from: "192.0.2.77" }));
+    const res = await GET(req("/api/v1/workspace", { token }));
     expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("anonymous requests from one address cannot lock out a token from that address (v2 review P1 8)", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const mcp = await import("@/app/api/mcp/route");
+    // Without TRUST_PROXY every client looks the same; here all requests share one address.
+    const from = "198.51.100.9";
+    const anon: number[] = [];
+    for (let i = 0; i < 20; i++) anon.push((await GET(req("/api/v1/workspace", { token: i % 2 ? null : `or_${"b".repeat(43)}`, from }))).status);
+    expect(anon.slice(0, 12).every((s) => s === 401)).toBe(true);
+    expect(anon.at(-1)).toBe(429);
+    expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+    expect((await mcp.POST(req("/api/mcp", { method: "POST", token, from, body: { jsonrpc: "2.0", id: 1, method: "tools/list" } }))).status).toBe(200);
   });
 });
 
