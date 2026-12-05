@@ -183,8 +183,11 @@ interface RawPaymentMethod {
 
 /** Card expiry of an expanded PaymentMethod (null for an id, a bank account or a missing method). */
 export function cardOf(pm: string | RawPaymentMethod | null | undefined): CardInfo | null {
-  if (!pm || typeof pm === "string" || !pm.card?.exp_month || !pm.card.exp_year) return null;
-  return { expMonth: pm.card.exp_month, expYear: pm.card.exp_year };
+  if (!pm || typeof pm !== "object" || !pm.card || typeof pm.card !== "object") return null;
+  const { exp_month: m, exp_year: y } = pm.card;
+  // A malformed payload (month 13, a string) must not become an expiry date the card-expiry email acts on.
+  if (!Number.isInteger(m) || !Number.isInteger(y) || m! < 1 || m! > 12 || y! < 2000 || y! > 2200) return null;
+  return { expMonth: m!, expYear: y! };
 }
 
 /** The earliest end of the expanded discounts (Discount.end is null for "forever" coupons). */

@@ -594,7 +594,8 @@ const ENDED_STATUSES = ["canceled"];
 const NEVER_STARTED = ["incomplete", "incomplete_expired"];
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
-const num = (v: unknown) => (typeof v === "number" ? v : 0);
+/** A whole, non-negative amount from a payload (a malformed or negative one counts as 0). */
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0);
 
 /** Applies one Stripe event to the workspace. Unknown event types are ignored (200), so Stripe stops retrying. */
 export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): Promise<string> {
@@ -810,7 +811,9 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   const pause = o.pause_collection as { resumes_at?: number | null } | null | undefined;
   const items = (o.items as { data?: (StripeItemLike & { price: { id?: string } })[] } | undefined)?.data ?? [];
   // Webhook payloads carry discount ids only, so this MRR is before discounts: compare it with the list price we knew.
-  const listMrr = items.length ? subscriptionMrrCents(items, []) : null;
+  // Only from amounts the payload really has: a malformed item is no downgrade to $0.
+  const readable = items.length > 0 && items.every((i) => typeof i?.price?.unit_amount === "number" && Number.isFinite(i.price.unit_amount));
+  const listMrr = readable ? subscriptionMrrCents(items, []) : null;
   const priceId = items[0]?.price.id ?? null;
   const downgraded = listMrr !== null && priceId !== null && cust.priceId !== null && priceId !== cust.priceId && listMrr < cust.mrrCents;
   const fresh = await applyEventUpdate(cust.id, "sub", ev, {
@@ -889,7 +892,8 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
       continue;
     }
     const days = Math.floor((now.getTime() - fp.failedAt.getTime()) / DAY);
-    const step = dueStep(settings.dunningSteps, days, fp.emailsSent);
+    const sinceLast = fp.lastEmailAt ? (now.getTime() - fp.lastEmailAt.getTime()) / DAY : null;
+    const step = dueStep(settings.dunningSteps, days, fp.emailsSent, sinceLast);
     if (step === null) continue;
     const tpl = [...settings.dunningSteps].sort((a, b) => a.day - b.day)[step]!;
     // Stripe does not promise event order: ask for the invoice before emailing, and close rows that are settled.

@@ -9,6 +9,10 @@ Fixes:
   OpenRetain does not know yet are ignored (Connections already refuses the signing secret without the key).
 - Connections: a secret field no longer reads "•••• saved" after Remove or after switching workspace on the page,
   and shows as saved right after a save (its open/closed state followed the first render only).
+- Recovery emails keep their spacing when the scheduled job catches up after a gap: the reminder no longer follows
+  the first email in the next hourly run (or the same minute when two runs overlap).
+- A malformed webhook payload can no longer store a negative or NaN amount, a negative MRR or a downgrade to $0, or a
+  card expiry month outside 1-12.
 - The scheduled Stripe import takes turns one page at a time across workspaces, so every workspace mid-import gets an
   equal share and time left by finished imports goes to the others.
 
@@ -16,6 +20,10 @@ Tests:
 - A Stripe contract test checks every request and every field read from responses and webhook payloads against
   Stripe's OpenAPI spec for the pinned API version (a trimmed copy is committed), and an opt-in suite runs the client
   and the cancel, recovery and import flows against stripe-mock (also a CI job).
+- A seeded property test (fast-check) delivers random Stripe histories out of order, twice, mixed with malformed
+  events and replays, with and without a key, runs the scheduled jobs over 60 days and checks the invariants (never
+  live and cancelled, cancellation dates only from real ends, no email or alert twice, one win-back per cancellation,
+  no negative amounts).
 - A self-host smoke test (`npm run test:selfhost -- docker`, or `-- node` on Postgres) starts the Docker Compose setup
   as the README documents it, checks health, sign-in, setup checks, the cron endpoint and a signed Stripe webhook,
   restarts it and checks that the owner, the saved secret and the webhook log are still there. CI runs it.

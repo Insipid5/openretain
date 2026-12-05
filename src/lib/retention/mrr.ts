@@ -15,10 +15,13 @@ export type StripeDiscountLike = string | { coupon?: CouponLike | string | null;
 const PER_MONTH: Record<string, number> = { day: 365 / 12, week: 52 / 12, month: 1, year: 1 / 12 };
 
 export function itemMrrCents(item: StripeItemLike): number {
-  const r = item.price.recurring;
-  if (!r || item.price.unit_amount == null) return 0;
-  const perInterval = item.price.unit_amount * (item.quantity ?? 1);
-  return Math.round((perInterval * PER_MONTH[r.interval]!) / Math.max(1, r.interval_count));
+  const r = item.price?.recurring;
+  const unit = item.price?.unit_amount;
+  // Never negative and never NaN, also for a malformed payload (a string amount, a negative quantity, an odd interval).
+  if (!r || typeof unit !== "number" || !Number.isFinite(unit) || unit < 0 || !PER_MONTH[r.interval]) return 0;
+  const qty = typeof item.quantity === "number" && Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 1;
+  const count = typeof r.interval_count === "number" && r.interval_count >= 1 ? r.interval_count : 1;
+  return Math.round((unit * qty * PER_MONTH[r.interval]!) / count);
 }
 
 export function subscriptionMrrCents(items: StripeItemLike[], discounts: StripeDiscountLike[] | null = []): number {

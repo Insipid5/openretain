@@ -5,7 +5,7 @@ import { signCustomer, verifyCustomer, embedSecret } from "@/lib/retention/signi
 import { dueStep, fillTemplate, localize, offerSummary, pickLocale, DEFAULT_TEXTS, DEFAULT_OFFERS, DEFAULT_REASONS, DEFAULT_DUNNING } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
 import { abVerdict, byFlow, offers, outcomeOf, overview, reasons, weekly, type SessionRow } from "@/lib/retention/metrics";
-import { formEncode, signStripePayload, toSubscriptionInfo, verifyStripeSignature } from "@/lib/stripe";
+import { cardOf, formEncode, signStripePayload, toSubscriptionInfo, verifyStripeSignature } from "@/lib/stripe";
 
 const facts = { priceId: "price_team_m", plan: "Team", interval: "month", mrrCents: 9900, tenureDays: 120 };
 
@@ -52,6 +52,16 @@ describe("MRR from Stripe subscriptions", () => {
     expect(subscriptionMrrCents([item(30000, "month", 1, 3)])).toBe(10000);
     expect(subscriptionMrrCents([item(10000, "month")], [{ coupon: { percent_off: 25 } }])).toBe(7500);
     expect(subscriptionMrrCents([item(10000, "month")], [{ source: { coupon: { percent_off: 10 } } }, { coupon: { amount_off: 1000 } }, "di_unexpanded"])).toBe(8000);
+  });
+  it("is never negative or NaN for a malformed item, and a malformed card has no expiry (found by tests/events.property.test.ts)", () => {
+    const bad = (over: Record<string, unknown>) => ({ ...item(999, "month"), ...over }) as unknown as Parameters<typeof subscriptionMrrCents>[0][number];
+    expect(subscriptionMrrCents([bad({ quantity: -2 })])).toBe(0);
+    expect(subscriptionMrrCents([bad({ price: { unit_amount: "999", currency: "usd", recurring: { interval: "month", interval_count: 1 } } })])).toBe(0);
+    expect(subscriptionMrrCents([bad({ price: { unit_amount: -1000, currency: "usd", recurring: { interval: "month", interval_count: 1 } } })])).toBe(0);
+    expect(subscriptionMrrCents([bad({ price: { unit_amount: 999, currency: "usd", recurring: { interval: "fortnight", interval_count: 0 } } })])).toBe(0);
+    expect(subscriptionMrrCents([bad({ quantity: null })])).toBe(999);
+    for (const card of [{ exp_month: 13, exp_year: 2030 }, { exp_month: 0, exp_year: 2030 }, { exp_month: "4", exp_year: 2030 }, { exp_month: 4, exp_year: -1 }]) expect(cardOf({ card } as never)).toBeNull();
+    expect(cardOf({ card: { exp_month: 4, exp_year: 2031 } })).toEqual({ expMonth: 4, expYear: 2031 });
   });
   it("reads a Stripe subscription object", () => {
     const s = toSubscriptionInfo({
@@ -122,6 +132,12 @@ describe("flow texts, translations and dunning", () => {
     expect(dueStep(DEFAULT_DUNNING, 2, 1)).toBeNull();
     expect(dueStep(DEFAULT_DUNNING, 3, 1)).toBe(1);
     expect(dueStep(DEFAULT_DUNNING, 30, 3)).toBeNull();
+    // Catching up after a gap (found by tests/events.property.test.ts): the steps keep their spacing.
+    expect(dueStep(DEFAULT_DUNNING, 6, 1, 0)).toBeNull();
+    expect(dueStep(DEFAULT_DUNNING, 6, 1, 2.9)).toBeNull();
+    expect(dueStep(DEFAULT_DUNNING, 6, 1, 3)).toBe(1);
+    expect(dueStep(DEFAULT_DUNNING, 9, 2, 3)).toBeNull();
+    expect(dueStep(DEFAULT_DUNNING, 9, 2, 4)).toBe(2);
     expect(fillTemplate("Hi {name}, {amount} {unknown}", { name: "Ana", amount: "$9" })).toBe("Hi Ana, $9 {unknown}");
   });
   it("summarises offers", () => {

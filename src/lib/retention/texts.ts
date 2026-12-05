@@ -132,12 +132,19 @@ export function fillTemplate(tpl: string, vars: Record<string, string>): string 
   return tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k]! : m));
 }
 
-/** Which dunning step is due, given days since the failure and emails already sent. */
-export function dueStep(steps: DunningStep[], daysSinceFailure: number, emailsSent: number): number | null {
+/**
+ * Which dunning step is due, given days since the failure, emails already sent and days since the last one. Steps keep
+ * their spacing also when the job catches up (it was down, or the failure was recorded late): step 2 of days 0 / 3 / 7
+ * waits 3 days after step 1 went out, so a customer never gets the reminder an hour after the first email.
+ */
+export function dueStep(steps: DunningStep[], daysSinceFailure: number, emailsSent: number, daysSinceLastEmail: number | null = null): number | null {
   const sorted = [...steps].sort((a, b) => a.day - b.day);
   const next = sorted[emailsSent];
   if (!next) return null;
-  return daysSinceFailure >= next.day ? emailsSent : null;
+  if (daysSinceFailure < next.day) return null;
+  const prev = sorted[emailsSent - 1];
+  if (prev && daysSinceLastEmail !== null && daysSinceLastEmail < next.day - prev.day) return null;
+  return emailsSent;
 }
 
 /** Human summary of an offer, for tables and Slack. */
