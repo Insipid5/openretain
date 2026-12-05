@@ -28,6 +28,16 @@ beforeAll(async () => {
 
 const start = (customer = "cus_test12345", hash?: string) => svc.startSession({ publicId: "ws_demo_acme", customer, hash: hash ?? sign(customer), locale: "de-DE,de;q=0.9" }, () => 0.1);
 
+describe("demo data", () => {
+  it("leaves a handful of customers due for each lifecycle email, so the Emails page shows what the next run sends (round 3, P2 10)", async () => {
+    const due = await svc.lifecycleDueCounts(1, new Date());
+    for (const n of Object.values(due)) {
+      expect(n).toBeGreaterThan(0);
+      expect(n).toBeLessThan(20);
+    }
+  });
+});
+
 describe("cancel flow", () => {
   it("refuses unsigned, wrongly signed and malformed customers", async () => {
     await expect(svc.startSession({ publicId: "ws_demo_acme", customer: "cus_test12345", hash: null })).rejects.toThrow(/hash does not match/);

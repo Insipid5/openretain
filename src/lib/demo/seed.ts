@@ -536,7 +536,8 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   // The demo shows all three emails on (a real install starts with them off until an admin turns each on).
   const on = { enabled: true, turnedOnAt: new Date(today.getTime() - 120 * DAY).toISOString() };
   const lifecycle = {
-    cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...on },
+    // Over a month ahead: cards stop working on the 1st, so some card is always in the window, whatever the date.
+    cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...on, days: 35 },
     pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, ...on },
     winback: { ...DEFAULT_LIFECYCLE.winback, ...on, address: "Acme Analytics Inc., 548 Market St, San Francisco, CA 94104, USA" },
   };
@@ -557,25 +558,32 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   const lc = lifecycle;
   const brand = (t: string) => t.replace("{brand}", "Acme Analytics");
 
-  // Lifecycle emails that were already due by today, with the claim columns the cron job would have set.
+  // Lifecycle emails that were already due by today, with the claim columns the cron job would have set. A handful that
+  // came due in the last few days are left for the next scheduled run, so the Emails page shows what it would send.
+  const left = { card: 4, pause: 2, winback: 5 };
+  const leave = (kind: keyof typeof left, dueAt: Date, windowDays: number) => {
+    if (left[kind] <= 0 || dueAt.getTime() <= today.getTime() - windowDays * DAY) return false;
+    left[kind]--;
+    return true;
+  };
   const extra = people.map((p) => {
     const row: Partial<typeof customers.$inferInsert> = {};
     const exp = cardExpiresAt(p.cardExpMonth, p.cardExpYear);
     const cardSent = new Date(exp.getTime() - lc.cardExpiry.days * DAY + 8 * 3600_000);
-    if (p.status !== "canceled" && cardSent <= today && exp > today) {
+    if (p.status !== "canceled" && cardSent <= today && exp > today && !leave("card", cardSent, 40)) {
       row.cardNoticeFor = cardKey(p.cardExpMonth, p.cardExpYear);
       row.cardNoticeAt = cardSent;
     }
     if (p.pauseResumesAt) {
       const sent = new Date(p.pauseResumesAt.getTime() - lc.pauseEnding.days * DAY);
-      if (sent <= today) {
+      if (sent <= today && !leave("pause", sent, 3)) {
         row.pauseNoticeFor = p.pauseResumesAt;
         row.cardNoticeAt = sent;
       }
     }
     if (p.canceledAt) {
       const sent = new Date(p.canceledAt.getTime() + lc.winback.days * DAY);
-      if (sent <= today) row.winbackSentAt = sent;
+      if (sent <= today && !leave("winback", sent, 14)) row.winbackSentAt = sent;
     }
     return row;
   });
