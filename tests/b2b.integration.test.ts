@@ -37,10 +37,14 @@ describe("which subscription a cancel flow is about", () => {
   const unpaid = sub("sub_unpaidB2b", { status: "unpaid", mrrCents: 99_900 });
   const leaving = sub("sub_leavingB2b", { mrrCents: 199_900, cancelAtPeriodEnd: true });
 
-  it("without a subscription id: a paying one not already cancelling, highest MRR first, then the oldest", () => {
-    expect(svc.cancelTarget([addon, team, unpaid, leaving])?.id).toBe("sub_teamB2b");
-    expect(svc.cancelTarget([addon, sub("sub_same", { mrrCents: 9_900, startedAt: new Date("2025-06-01") })])?.id).toBe("sub_addonB2b");
+  it("lists the subscriptions a customer could cancel: paying ones first, then the highest MRR, then the oldest; one of them is used without asking", () => {
+    expect(svc.cancelChoices([addon, team, unpaid, leaving]).map((s) => s.id)).toEqual(["sub_teamB2b", "sub_addonB2b", "sub_unpaidB2b"]);
+    expect(svc.cancelChoices([addon, sub("sub_same", { mrrCents: 9_900, startedAt: new Date("2025-06-01") })]).map((s) => s.id)).toEqual(["sub_addonB2b", "sub_same"]);
+    // Only one that could be cancelled: that one, without a question.
     expect(svc.cancelTarget([unpaid, leaving])?.id).toBe("sub_unpaidB2b");
+    expect(svc.cancelTarget([team, leaving])?.id).toBe("sub_teamB2b");
+    // Several: never picked silently.
+    expect(svc.cancelTarget([addon, team])).toBeNull();
     expect(svc.cancelTarget([leaving])).toBeNull();
     expect(svc.cancelTarget([sub("sub_gone", { status: "canceled" })])).toBeNull();
   });
@@ -48,13 +52,39 @@ describe("which subscription a cancel flow is about", () => {
     expect(svc.cancelTarget([addon, team], "sub_addonB2b")?.id).toBe("sub_addonB2b");
     expect(svc.cancelTarget([addon, team], "sub_someone_elses")).toBeNull();
   });
-  it("opens the flow for the chosen subscription, and refuses another customer's subscription id", async () => {
+  it("asks which subscription when the link names none, then opens the flow for the one chosen; another customer's id is refused", async () => {
     fake.live.set("cus_multi12345", [addon, team]);
-    expect((await session(await start("cus_multi12345"))).subscriptionId).toBe("sub_teamB2b");
-    const chosen = await session(await start("cus_multi12345", "sub_addonB2b"));
+    const hash = sign("cus_multi12345");
+    const err = await start("cus_multi12345").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(svc.ChooseSubscription);
+    expect((err as InstanceType<typeof svc.ChooseSubscription>).choices.map((c) => [c.id, c.mrrCents])).toEqual([
+      ["sub_teamB2b", 49_900],
+      ["sub_addonB2b", 9_900],
+    ]);
+    // Nothing was recorded for the question: the same signed link then opens the flow for the subscription chosen.
+    const chosen = await session(await svc.startSession({ publicId: "ws_demo_acme", customer: "cus_multi12345", subscription: "sub_addonB2b", hash, locale: "en" }, () => 0.1));
     expect(chosen.subscriptionId).toBe("sub_addonB2b");
     expect(chosen.mrrCents).toBe(9_900);
     await expect(start("cus_multi12345", "sub_other12345")).rejects.toThrow(/not a live subscription of this customer/);
+  });
+  it("the start page lists the choices, each a link back with the same signed link and its subscription", async () => {
+    fake.live.set("cus_multipage1234", [addon, team]);
+    const { GET } = await import("@/app/flow/start/route");
+    const { NextRequest } = await import("next/server");
+    const hash = sign("cus_multipage1234");
+    const res = await GET(new NextRequest(`https://retain.example.com/flow/start?w=ws_demo_acme&c=cus_multipage1234&h=${encodeURIComponent(hash)}`));
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Which subscription do you want to cancel?");
+    const links = [...html.matchAll(/data-subscription="(sub_\w+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]!.replace(/&amp;/g, "&")]);
+    expect(links.map((l) => l[0])).toEqual(["sub_teamB2b", "sub_addonB2b"]);
+    const next = new URL(links[1]![1]!, "https://retain.example.com");
+    expect(next.searchParams.get("s")).toBe("sub_addonB2b");
+    expect(next.searchParams.get("h")).toBe(hash);
+    // It tells the embed's modal it loaded, so the fallback timer stops.
+    expect(html).toContain('event:"ready"');
+    const go = await GET(new NextRequest(next));
+    expect(go.status).toBe(303);
   });
   it("cancels only that subscription; the customer stays active on the other", async () => {
     fake.live.set("cus_multitwo12345", [sub("sub_keepB2b", { mrrCents: 49_900 }), sub("sub_dropB2b", { mrrCents: 9_900 })]);

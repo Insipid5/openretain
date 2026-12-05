@@ -24,7 +24,9 @@ beforeAll(async () => {
   sg = await import("@/lib/retention/signing");
   await (await import("@/db")).getDb();
   WS = (await import("@/lib/demo/seed")).DEMO_PUBLIC_ID;
-  for (const c of ["cus_link0001", "cus_link0002", "cus_link0003", "cus_link0004", "cus_link0005", "cus_link0006", "cus_link0007"]) fake.live.set(c, [sub(`sub_${c.slice(4)}a`, { mrrCents: 9900 }), sub(`sub_${c.slice(4)}b`, { mrrCents: 2900 })]);
+  // One subscription each, except cus_link0003 (two: the scope test). Several unnamed subscriptions ask the customer (tests/b2b).
+  for (const c of ["cus_link0001", "cus_link0002", "cus_link0004", "cus_link0005", "cus_link0006", "cus_link0007"]) fake.live.set(c, [sub(`sub_${c.slice(4)}a`, { mrrCents: 9900 })]);
+  fake.live.set("cus_link0003", [sub("sub_link0003a", { mrrCents: 9900 }), sub("sub_link0003b", { mrrCents: 2900 })]);
   svc.setStripeForTests(() => fake);
 }, 60_000);
 
@@ -88,7 +90,7 @@ describe("cancel flow with link tokens", () => {
     await expect(start("cus_link0003", token("cus_link0004"))).rejects.toThrow(/another customer/);
     const scoped = token("cus_link0003", { subscription: "sub_link0003b" });
     await expect(start("cus_link0003", scoped, "sub_link0003a")).rejects.toThrow(/another subscription/);
-    // Without a subscription parameter the token's subscription is the one acted on (not the higher-MRR default).
+    // Without a subscription parameter the token's subscription is the one acted on (no question asked).
     const id = await start("cus_link0003", scoped);
     expect((await svc.loadSession(id))!.session.subscriptionId).toBe("sub_link0003b");
   });

@@ -20,10 +20,13 @@ OpenRetain.open({ customer: "cus_123", subscription: "sub_456", hash: "..." });
 - **With a subscription id**, the flow is about that subscription, and only when it is one of the signed customer's
   live subscriptions. The signature covers the customer, so an id of another customer's subscription is refused
   ("not a live subscription of this customer"); nobody can cancel someone else's subscription by changing the id.
-- **Without one**, OpenRetain picks one of the customer's live subscriptions that is not already set to cancel at period
-  end: a paying one (active, trialing or past due) before one Stripe holds open (unpaid, paused), then the one with the
-  highest MRR, then the oldest. When a customer can have more than one subscription, pass the id of the one the button
-  belongs to.
+- **Without one**, and the customer has exactly one live subscription that is not already set to cancel at period end,
+  the flow is about that one. With **several**, OpenRetain does not pick: the cancel page first asks "Which subscription
+  do you want to cancel?" and lists them (plan, monthly amount, seats; paying ones first, then the highest MRR). Each
+  choice opens the flow again with the same signed link and that subscription id, so the customer decides, and the
+  signature still limits the choice to their own subscriptions. Inside the embed's modal that page reports that it
+  loaded, so the fallback timer stops. When your app knows which subscription the button belongs to, pass its id (or
+  sign it into the link token) and the question is skipped.
 
 The offer the customer accepts and the cancellation both apply to that one subscription only: a discount is added to
 it, a pause pauses it, a cancel sets it to cancel at period end. The customer's other subscriptions are not touched.

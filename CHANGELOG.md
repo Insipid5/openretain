@@ -19,6 +19,10 @@ Trust and reliability:
   cancel releases the schedule, OpenRetain reads it and writes the phases that had not started (prices, quantities,
   discounts, trial) to the customer's timeline, so they can be recreated; the subscription's current terms are kept to
   the end of the period. The Stripe contract test now covers the schedule read and release.
+- **Several subscriptions: the customer chooses.** When a link names no subscription and the customer has more than
+  one that could be cancelled, the cancel page asks which one (plan, amount, seats) instead of picking the highest MRR.
+  Each choice reopens the flow with the same signed link and that subscription. A link that names one, or a customer
+  with only one, goes straight to the flow as before.
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue

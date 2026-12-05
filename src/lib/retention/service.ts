@@ -37,6 +37,28 @@ export class FlowError extends Error {
   }
 }
 
+/** A subscription the customer can pick on the "which subscription?" page. */
+export interface SubscriptionChoice {
+  id: string;
+  plan: string | null;
+  mrrCents: number;
+  currency: string;
+  interval: string | null;
+  quantity: number;
+  status: string;
+}
+
+/**
+ * The link names no subscription and the customer has several that could be cancelled: OpenRetain does not pick one.
+ * /flow/start shows the choices; each opens the flow again with that subscription (the same signed link, plus `s`).
+ */
+export class ChooseSubscription extends FlowError {
+  constructor(readonly choices: SubscriptionChoice[]) {
+    super("Choose the subscription to cancel.", 300);
+    this.name = "ChooseSubscription";
+  }
+}
+
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const DAY = 86_400_000;
 
@@ -285,6 +307,12 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   if (!stripe) throw new FlowError("Stripe is not connected for this workspace yet.", 503);
   const info = await stripe.customer(input.customer);
   const subscription = signed.subscription;
+  // Several subscriptions and none named: the customer chooses. Never picked silently (by MRR or otherwise).
+  if (!subscription) {
+    const choices = cancelChoices(info.subscriptions);
+    if (choices.length > 1)
+      throw new ChooseSubscription(choices.map((s) => ({ id: s.id, plan: s.plan, mrrCents: s.mrrCents, currency: s.currency, interval: s.interval, quantity: s.quantity ?? 1, status: s.status })));
+  }
   const sub = cancelTarget(info.subscriptions, subscription);
   if (!sub) throw new FlowError(subscription ? "This subscription is not a live subscription of this customer." : "This customer has no active subscription to cancel.", 404);
   const customerId = await upsertCustomer(ws, info, sub, undefined, new Date());
@@ -335,19 +363,27 @@ async function sessionForNonce(workspaceId: number, nonce: string): Promise<stri
 }
 
 /**
+ * The subscriptions a customer could cancel (live, not already cancelling at period end), in the order the "which
+ * subscription?" page lists them: paying ones (active, trialing, past_due) before ones held open (unpaid, paused),
+ * then the highest MRR, then the oldest.
+ */
+export function cancelChoices(subs: SubscriptionInfo[]): SubscriptionInfo[] {
+  return subs
+    .filter((s) => LIVE_STATUSES.includes(s.status) && !s.cancelAtPeriodEnd)
+    .sort((a, b) => statusRank(a.status) - statusRank(b.status) || b.mrrCents - a.mrrCents || a.startedAt.getTime() - b.startedAt.getTime());
+}
+
+/**
  * The subscription a cancel flow is about (docs/b2b.md). With a subscription id: that subscription, when it is one of
  * this signed customer's live subscriptions (an id of another customer's subscription is not found). Without one: the
- * live subscription not already cancelling at period end, a paying one (active, trialing, past_due) before one held
- * open (unpaid, paused), then the highest MRR, then the oldest. null when there is none.
+ * customer's only subscription that could be cancelled (startSession asks the customer when there are several), else
+ * null.
  */
 export function cancelTarget(subs: SubscriptionInfo[], subscriptionId?: string | null): SubscriptionInfo | null {
   const live = subs.filter((s) => LIVE_STATUSES.includes(s.status));
   if (subscriptionId) return live.find((s) => s.id === subscriptionId) ?? null;
-  return (
-    live
-      .filter((s) => !s.cancelAtPeriodEnd)
-      .sort((a, b) => statusRank(a.status) - statusRank(b.status) || b.mrrCents - a.mrrCents || a.startedAt.getTime() - b.startedAt.getTime())[0] ?? null
-  );
+  const choices = cancelChoices(subs);
+  return choices.length === 1 ? choices[0]! : null;
 }
 
 /**
