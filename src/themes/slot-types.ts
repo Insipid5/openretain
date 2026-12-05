@@ -51,8 +51,9 @@ export interface OverviewHeroProps {
 }
 
 /**
- * "Why churn changed": net churn (MRR lost − MRR saved) before and now, in lines that add up. Each line's
- * effect is on MRR kept, so a line that cost MRR is negative. Strings are formatted.
+ * "Why churn changed": net churn (MRR lost − MRR saved) before and now, in lines that add up as printed: each line's
+ * `effect` string is its change in net churn ("+$1,782" raised churn, "−$651" lowered it), so before + effects = now.
+ * The `*Cents` fields are the same effects on MRR kept (positive is good) and decide the colour. Strings are formatted.
  */
 export interface WhyReceiptProps {
   workspace: string;
@@ -65,13 +66,28 @@ export interface WhyReceiptProps {
   /** Net churn, previous period and this one. */
   before: string;
   now: string;
-  /** Total effect on MRR kept ("+$1,204" / "−$6,536"), and its absolute value ("$6,536"). */
+  /** Total change in net churn ("−$1,204" better / "+$6,536" worse), and its absolute value ("$6,536"). */
   change: string;
   changeAbs: string;
   changeCents: number;
-  /** Sum of the lines that kept MRR ("+$2,100") and of those that cost it ("−$8,636"). */
+  /** Change in churn from the lines that lowered it ("−$2,100") and from those that raised it ("+$8,636"). */
   kept: string;
   cost: string;
+}
+
+/** The weekly digest preview: one line per figure with its change against the week before. Strings are formatted. */
+export interface DigestSlipProps {
+  appName: string;
+  workspace: string;
+  /** Monday and Sunday of the week reported on, YYYY-MM-DD. */
+  from: string;
+  to: string;
+  lines: { key: string; label: string; value: string; change: string; tone: "good" | "bad" | "neutral"; sub?: string }[];
+  /** Most common survey answers, in full. */
+  reasons: { label: string; share: string; stayed: string }[];
+  /** Currencies left out of the totals (no exchange rate). */
+  unconverted: string[];
+  subject: string;
 }
 
 /** Which auth page the LoginFrame holds (Stamp prints it as the form number: OR-1 sign in, OR-2 join, OR-3 verify). */
@@ -84,6 +100,8 @@ export interface Slots {
   OverviewHero: ComponentType<OverviewHeroProps>;
   /** /why: the receipt of what moved churn (Stamp: a typed slip that adds up). */
   WhyReceipt: ComponentType<WhyReceiptProps>;
+  /** /alerts: the next weekly digest (Stamp: a typed slip, like the receipt). */
+  DigestSlip: ComponentType<DigestSlipProps>;
   /** Row of headline figures (Stamp: ticket stubs). */
   KpiGrid: ComponentType<{ items: KpiItem[]; className?: string; columns?: 2 | 3 | 4 }>;
   /** /login, /login/verify, /invite: frame around the form, including the page's h1. */

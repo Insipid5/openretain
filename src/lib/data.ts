@@ -23,7 +23,8 @@ import { lifecycleOf } from "@/lib/retention/texts";
 import { formatMoney } from "@/lib/retention/mrr";
 import { env } from "@/lib/env";
 import { getMailer } from "@/lib/mail";
-import { lastWebhookAt, previewDigest } from "@/lib/notify/send";
+import { digestInput, lastWebhookAt } from "@/lib/notify/send";
+import { buildDigest, lastWeek } from "@/lib/notify/digest";
 
 /*
  * EVERY exported loader starts with `await requireViewer()` and filters by the viewer's workspace.
@@ -783,8 +784,12 @@ export const alertsData = cache(async (page = 1, pageSize = 25) => {
   };
 });
 
-/** The digest the next cron run would send for this workspace. */
+/** The digest the next cron run would send for this workspace: subject and text as sent, and the figures behind them. */
 export const digestPreview = cache(async () => {
   const v = await requireViewer();
-  return previewDigest(v.workspaceId, new Date(), env.publicUrl ?? (v.kind === "demo" ? "https://demo.openretain.example" : null));
+  const now = new Date();
+  const url = env.publicUrl ?? (v.kind === "demo" ? "https://demo.openretain.example" : null);
+  const week = lastWeek(now);
+  const input = await digestInput(v.workspaceId, week, now, url);
+  return { week, input, ...buildDigest(input) };
 });
