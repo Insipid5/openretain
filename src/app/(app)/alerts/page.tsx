@@ -11,6 +11,8 @@ import { requireViewer } from "@/lib/auth";
 import { alertsData, digestPreview } from "@/lib/data";
 import { fmtDateTime, shortDay } from "@/lib/format";
 import { ALERT_DEFAULTS, describeRule } from "@/lib/notify/alerts";
+import { digestSlipProps } from "@/themes/digest-rows";
+import { themeSlots } from "@/themes/slots";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Digest & alerts" };
@@ -33,7 +35,7 @@ function deliveredTo(ds: Delivery[]): string {
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const v = await requireViewer();
   const sp = await searchParams;
-  const [data, preview] = await Promise.all([alertsData(Number(sp.page) || 1), digestPreview()]);
+  const [data, preview, { DigestSlip }] = await Promise.all([alertsData(Number(sp.page) || 1), digestPreview(), themeSlots()]);
   const demo = v.kind === "demo";
   const now = new Date();
   const missing = demo
@@ -65,23 +67,27 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
       ) : null}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
         <section aria-labelledby="preview-title" className="grid min-w-0 gap-5 xl:sticky xl:top-6">
-          <Panel>
-            <PanelHeader
-              title={<span id="preview-title">Next digest</span>}
-              description={`Week of ${shortDay(fromDay)} – ${shortDay(weekEnd, true)}. Sent on Monday by the scheduled job${demo ? "; the demo only shows previews and never sends" : ""}, once per week.`}
-            />
-            <PanelBody>
+          <div className="grid min-w-0 gap-3">
+            <div className="px-1">
+              <h2 id="preview-title" className="text-[16px] font-semibold text-fg">
+                Next digest
+              </h2>
+              <p className="mt-0.5 text-[13px] leading-snug text-muted">
+                Week of {shortDay(fromDay)} – {shortDay(weekEnd, true)}. Sent on Monday by the scheduled job, once per week{demo ? "; the demo only shows previews and never sends" : ""}.
+              </p>
+            </div>
+            <DigestSlip {...digestSlipProps(preview.input, preview.subject)} />
+            <details className="group px-1 text-[13px]">
+              <summary className="cursor-pointer font-medium text-fg-2 select-none hover:text-fg">Plain text, as sent by email and Slack</summary>
               <pre
-                data-testid="digest-preview"
-                className="overflow-x-auto rounded-[var(--radius-control)] border border-border bg-surface-2/60 px-4 py-3.5 font-[ui-monospace,SFMono-Regular,Menlo,Consolas,monospace] text-[11.5px] leading-[1.65] whitespace-pre text-fg"
+                className="mt-2 rounded-[var(--radius-control)] border border-border bg-surface-2/60 px-4 py-3 font-mono text-[11.5px] leading-[1.6] break-words whitespace-pre-wrap text-fg"
                 tabIndex={0}
-                aria-label="Digest preview"
+                aria-label="Digest as plain text"
               >
-                {preview.text}
+                {`Subject: ${preview.subject}\n\n${preview.text}`}
               </pre>
-              <p className="mt-2 text-[12px] text-muted">Subject: {preview.subject}</p>
-            </PanelBody>
-          </Panel>
+            </details>
+          </div>
           <Panel>
             <PanelHeader title="Who gets it" description="Each member decides for themselves. Alerts go to Slack and to members who turned alert emails on, per rule." />
             <PanelBody className="grid gap-4">
@@ -147,10 +153,10 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             icon: <BellRing />,
           }}
           columns={[
-            { key: "when", label: "When", width: "17%", hideOnMobile: true },
-            { key: "kind", label: "Kind", width: "22%" },
-            { key: "subject", label: "Message", hideOnMobile: true },
-            { key: "to", label: "To", hideOnMobile: true, width: "14%" },
+            { key: "when", label: "When", width: "15%", hideBelow: "3xl" },
+            { key: "kind", label: "Kind", width: "21%" },
+            { key: "subject", label: "Message", hideOnMobile: true, wrap: true },
+            { key: "to", label: "To", hideBelow: "2xl", width: "13%" },
             { key: "status", label: "Status", align: "right", width: "130px" },
           ]}
           rows={data.log.map((n) => {
@@ -174,13 +180,16 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
                       ) : (
                         <Badge tone={n.kind === "digest" ? "accent" : "neutral"}>{n.kind === "digest" ? "Weekly digest" : "Test"}</Badge>
                       )}
-                      <span className="text-[11.5px] text-muted sm:hidden">{fmtDateTime(n.createdAt, now)}</span>
+                      <span className="text-[11.5px] text-muted @3xl:hidden">
+                        {fmtDateTime(n.createdAt, now)}
+                        <span className="@2xl:hidden"> · {deliveredTo(n.deliveries)}</span>
+                      </span>
                     </span>
                   ),
                   sort: `${n.kind}${n.alertKind ?? ""}`,
                 },
                 subject: (
-                  <span className="block max-w-[56ch] truncate text-fg-2" title={n.subject}>
+                  <span className="line-clamp-2 min-w-[12rem] leading-snug text-fg-2" title={n.subject}>
                     {n.subject}
                   </span>
                 ),

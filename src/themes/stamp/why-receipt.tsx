@@ -38,11 +38,11 @@ export function StampWhyReceipt(p: WhyReceiptProps) {
         </div>
         <div className="mx-auto mt-4 grid max-w-[22rem] gap-0.5 text-[12px]">
           <div className="sl-line">
-            <span className="sl-muted">Changes that kept MRR</span>
+            <span className="sl-muted">Changes that lowered churn</span>
             <span className="font-bold sl-good">{p.kept}</span>
           </div>
           <div className="sl-line">
-            <span className="sl-muted">Changes that cost MRR</span>
+            <span className="sl-muted">Changes that raised churn</span>
             <span className="font-bold sl-bad">{p.cost}</span>
           </div>
         </div>

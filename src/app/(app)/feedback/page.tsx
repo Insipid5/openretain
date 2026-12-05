@@ -78,10 +78,13 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
                     </Link>
                   ))}
                 </nav>
-                <ul className="mt-5 grid gap-2.5 border-t border-border pt-4" aria-label="Themes by count">
+                {/* One label column for all rows, as wide as the longest label up to 14rem, so the bars start together. */}
+                <ul className="mt-5 grid grid-cols-[fit-content(min(14rem,50%))_minmax(3rem,1fr)_2.5rem] gap-x-3 gap-y-2.5 border-t border-border pt-4" aria-label="Themes by count">
                   {themes.slice(0, 6).map((t) => (
-                    <li key={t.id} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.5rem] items-center gap-3 text-[13px]">
-                      <span className="truncate text-fg-2">{themeLabel(t.id)}</span>
+                    <li key={t.id} className="col-span-3 grid grid-cols-subgrid items-center text-[13px]">
+                      <span className="truncate text-fg-2" title={themeLabel(t.id)}>
+                        {themeLabel(t.id)}
+                      </span>
                       <span className="h-2 overflow-hidden rounded-full bg-surface-2">
                         <span className="block h-full rounded-full bg-[var(--chart-saved)]" style={{ width: `${Math.max(4, (t.count / Math.max(1, themes[0]!.count)) * 100)}%` }} />
                       </span>

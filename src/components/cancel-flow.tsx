@@ -76,6 +76,10 @@ function savedDetail(offer: Offer | null, price: Props["price"]): ReactNode {
 }
 
 /** A long one-paragraph message reads as title + body: the first sentence is the headline. */
+/** The second sentence of the default "cancelled" message, which the real end date can replace. */
+const GENERIC_END = "It stays active until the end of the billing period.";
+const fmtEnd = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
 function splitMessage(text: string): [string, string | null] {
   const m = /^(.{8,80}?[.!?])\s+(.+)$/s.exec(text.trim());
   return m && text.length > 48 ? [m[1]!, m[2]!] : [text, null];
@@ -299,12 +303,21 @@ export function CancelFlow(p: Props) {
       {step === "canceled" && (
         <div className="flow-done">
           <h1>{splitMessage(t.canceledMessage)[0]}</h1>
-          {splitMessage(t.canceledMessage)[1] ? <p className="flow-body">{splitMessage(t.canceledMessage)[1]}</p> : null}
-          {endsAt ? (
-            <p className="flow-price" data-testid="ends-at">
-              Active until <strong>{new Date(endsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</strong>
+          {endsAt && splitMessage(t.canceledMessage)[1] === GENERIC_END ? (
+            // The default sentence with the real date in it, instead of the sentence and the date again below.
+            <p className="flow-body" data-testid="ends-at">
+              It stays active until <strong>{fmtEnd(endsAt)}</strong>.
             </p>
-          ) : null}
+          ) : (
+            <>
+              {splitMessage(t.canceledMessage)[1] ? <p className="flow-body">{splitMessage(t.canceledMessage)[1]}</p> : null}
+              {endsAt ? (
+                <p className="flow-price" data-testid="ends-at">
+                  Active until <strong>{fmtEnd(endsAt)}</strong>
+                </p>
+              ) : null}
+            </>
+          )}
           {p.supportEmail ? (
             <p className="flow-note">
               Questions? <a href={`mailto:${p.supportEmail}`}>{p.supportEmail}</a>

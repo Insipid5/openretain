@@ -86,6 +86,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const kpis = (
     <KpiGrid
       columns={3}
+      // Beside the hero (lg, hero first): the cards share its height, so both columns end together.
+      className={HERO_PLACEMENT[theme] === "side" ? "lg:max-xl:h-full lg:max-xl:auto-rows-fr" : undefined}
       items={[
         {
           label: "MRR per save",
@@ -293,7 +295,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           </EmptyState>
         </Panel>
       ) : side ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] lg:[grid-template-areas:'chart_chart'_'hero_kpis'] xl:grid-cols-[minmax(0,370px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-6 xl:[grid-template-areas:'hero_chart'_'hero_kpis']">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] lg:[grid-template-areas:'hero_kpis'_'chart_chart'] xl:grid-cols-[minmax(0,370px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-6 xl:[grid-template-areas:'hero_chart'_'hero_kpis']">
           <div className="lg:[grid-area:hero] xl:sticky xl:top-6 xl:self-start">{hero}</div>
           <div className="min-w-0 lg:[grid-area:chart]">{chart}</div>
           <div className="min-w-0 lg:[grid-area:kpis]">{kpis}</div>
@@ -307,7 +309,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       )}
       {started && t.sessions + t.failed === 0 ? null : (
         <>
-          <div className="mt-5 grid items-start gap-5 xl:mt-6 xl:grid-cols-2 xl:gap-6">
+          <div className="mt-5 grid gap-5 xl:mt-6 xl:grid-cols-2 xl:gap-6">
             {why}
             {offerTable}
           </div>

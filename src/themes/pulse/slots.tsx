@@ -5,7 +5,8 @@ import { brand } from "@/config/brand";
 import { integer, shortDay } from "@/lib/format";
 import { pct } from "@/lib/retention/metrics";
 import { cn } from "@/lib/utils";
-import type { KpiItem, OverviewHeroProps, Slots, WhyReceiptProps } from "@/themes/slot-types";
+import type { DigestSlipProps, KpiItem, OverviewHeroProps, Slots, WhyReceiptProps } from "@/themes/slot-types";
+import { DigestRows } from "@/themes/digest-rows";
 import { ReceiptRows, receiptHeadline } from "@/themes/receipt-rows";
 import { gridCols } from "@/themes/stamp/kpi-grid";
 
@@ -170,10 +171,30 @@ function PulseWhyReceipt(p: WhyReceiptProps) {
           <Tight text={p.change} />
           <span className="ml-1.5 text-[18px] mo-muted">/mo</span>
         </p>
-        <p className="mt-1 text-[13px] mo-muted">{receiptHeadline(p).toLowerCase()} · kept <span className="mo-good">{p.kept}</span> · cost <span className="mo-bad">{p.cost}</span></p>
+        <p className="mt-1 text-[13px] mo-muted">{receiptHeadline(p).toLowerCase()} · lowered by <span className="mo-good">{p.kept}</span> · raised by <span className="mo-bad">{p.cost}</span></p>
         <div className="mt-5 rounded-[8px] border border-[var(--paper-rule)] bg-white/[0.02] px-4 py-3 text-[13px] lowercase num">
           <ReceiptRows p={p} muted="mo-muted" good="mo-good" bad="mo-bad" rule="border-[var(--paper-rule)]" head="mo-label" />
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** The weekly digest as a monitor readout: lowercase labels on black glass. */
+function PulseDigestSlip(p: DigestSlipProps) {
+  const sameYear = p.from.slice(0, 4) === p.to.slice(0, 4);
+  return (
+    <section aria-label="Digest preview" className="monitor" data-testid="digest-preview">
+      <div aria-hidden className="monitor-grid" />
+      <div className="relative p-5">
+        <p className="mo-label [overflow-wrap:anywhere]">
+          <span className="pulse-dot mr-2 align-middle" aria-hidden />
+          weekly digest · {p.workspace.toLowerCase()} · {shortDay(p.from, !sameYear).toLowerCase()} – {shortDay(p.to, true).toLowerCase()}
+        </p>
+        <div className="mt-3 rounded-[8px] border border-[var(--paper-rule)] bg-white/[0.02] px-4 py-3 text-[13px] lowercase num">
+          <DigestRows p={p} muted="mo-muted" good="mo-good" bad="mo-bad" rule="border-[var(--paper-rule)]" head="mo-label" />
+        </div>
+        <p className="mt-3 text-[12px] leading-snug mo-muted">subject: {p.subject}</p>
       </div>
     </section>
   );
@@ -183,6 +204,7 @@ export const pulseSlots: Partial<Slots> = {
   Mark: PulseMark,
   OverviewHero: PulseOverviewHero,
   WhyReceipt: PulseWhyReceipt,
+  DigestSlip: PulseDigestSlip,
   KpiGrid: PulseKpiGrid,
   LoginFrame: PulseLoginFrame,
   FlowAccent: PulseFlowAccent,

@@ -5,7 +5,8 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 /** Code to paste somewhere else, with a copy button. */
-export function CodeBox({ code, label, testId, className, lang }: { code: string; label: string; testId?: string; className?: string; lang?: string }) {
+/** `wrap={false}` keeps lines whole and scrolls sideways (JSON, where a break inside a string misleads). */
+export function CodeBox({ code, label, testId, className, lang, wrap = true }: { code: string; label: string; testId?: string; className?: string; lang?: string; wrap?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className={cn("min-w-0 overflow-hidden rounded-[var(--radius-control)] border border-border bg-surface-2", className)}>
@@ -25,7 +26,8 @@ export function CodeBox({ code, label, testId, className, lang }: { code: string
           <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
         </button>
       </div>
-      <pre className="max-h-[360px] min-w-0 overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap text-fg [overflow-wrap:anywhere]" data-testid={testId} tabIndex={0} aria-label={label}>
+      <pre
+        className={cn("max-h-[360px] min-w-0 overflow-auto px-4 py-3 font-mono text-[12px] leading-relaxed text-fg", wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre")} data-testid={testId} tabIndex={0} aria-label={label}>
         {code}
       </pre>
     </div>

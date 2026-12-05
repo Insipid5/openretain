@@ -88,7 +88,7 @@ export function AlertRulesForm({ rules, digestSlack, slackConnected, readOnly }:
         <legend className="sr-only">Alert rules</legend>
         <ul className="grid gap-3 md:grid-cols-2">
           {rules.map((r) => (
-            <li key={r.kind} className="grid min-w-0 content-start gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/50 p-4" data-testid={`rule-${r.kind}`}>
+            <li key={r.kind} className="grid min-w-0 content-start gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/50 p-4 md:odd:last:col-span-2" data-testid={`rule-${r.kind}`}>
               <label className="check">
                 <input type="checkbox" name={`enabled.${r.kind}`} defaultChecked={r.enabled} />
                 <span className="grid gap-0.5">
@@ -96,7 +96,8 @@ export function AlertRulesForm({ rules, digestSlack, slackConnected, readOnly }:
                   <span className="text-[12.5px] leading-snug text-muted">{r.description}</span>
                 </span>
               </label>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pl-[22px] text-[13px]">
+              {/* Threshold on its own line, the two channels together on the next, so every card reads the same. */}
+              <div className="grid gap-2.5 pl-[25px] text-[13px]">
                 {r.threshold !== null ? (
                   <label className="flex items-center gap-1.5 text-fg-2">
                     <span className="sr-only">{r.title} threshold</span>
@@ -113,14 +114,17 @@ export function AlertRulesForm({ rules, digestSlack, slackConnected, readOnly }:
                     <span className="text-muted">{r.unit}</span>
                   </label>
                 ) : null}
-                <label className="check">
-                  <input type="checkbox" name={`slack.${r.kind}`} defaultChecked={r.slack} />
-                  Slack
-                </label>
-                <label className="check">
-                  <input type="checkbox" name={`email.${r.kind}`} defaultChecked={r.email} />
-                  Email
-                </label>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <span className="text-[12px] text-muted">Send to</span>
+                  <label className="check">
+                    <input type="checkbox" name={`slack.${r.kind}`} defaultChecked={r.slack} />
+                    Slack
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" name={`email.${r.kind}`} defaultChecked={r.email} />
+                    Email
+                  </label>
+                </div>
               </div>
             </li>
           ))}

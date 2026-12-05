@@ -72,7 +72,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
             columns={[
               { key: "customer", label: "Customer", width: "20%", wrap: true },
               { key: "failed", label: "Failed", hideBelow: "2xl", width: "11%" },
-              { key: "why", label: "Why", hideBelow: "4xl" },
+              { key: "why", label: "Why", hideBelow: "4xl", wrap: true },
               { key: "emails", label: "Emails", numeric: true, hideBelow: "3xl", width: "8%" },
               { key: "status", label: "Status", width: "20%", wrap: true },
               { key: "amount", label: "Amount", numeric: true, width: "13%", wrap: true, className: "@xl:whitespace-nowrap" },
@@ -92,7 +92,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
                 },
                 failed: { node: <span className="text-muted num">{fmtDay(fp.failedAt)}</span>, sort: fp.failedAt.getTime() },
                 why: (
-                  <span className="block max-w-[34ch] truncate text-fg-2" title={fp.failureReason ?? undefined}>
+                  <span className="line-clamp-2 leading-snug text-fg-2" title={fp.failureReason ?? undefined}>
                     {fp.failureReason ?? "–"}
                   </span>
                 ),

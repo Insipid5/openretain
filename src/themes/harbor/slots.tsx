@@ -6,7 +6,8 @@ import { brand } from "@/config/brand";
 import { integer, shortDay } from "@/lib/format";
 import { pct } from "@/lib/retention/metrics";
 import { cn } from "@/lib/utils";
-import type { KpiItem, OverviewHeroProps, Slots, WhyReceiptProps } from "@/themes/slot-types";
+import type { DigestSlipProps, KpiItem, OverviewHeroProps, Slots, WhyReceiptProps } from "@/themes/slot-types";
+import { DigestRows } from "@/themes/digest-rows";
 import { ReceiptRows, receiptHeadline } from "@/themes/receipt-rows";
 import { gridCols } from "@/themes/stamp/kpi-grid";
 
@@ -194,11 +195,11 @@ function HarborWhyReceipt(p: WhyReceiptProps) {
         </div>
         <dl className="grid min-w-[12rem] gap-1 text-[13px]">
           <div className="flex justify-between gap-4">
-            <dt className="text-paper-muted">Changes that kept MRR</dt>
+            <dt className="text-paper-muted">Changes that lowered churn</dt>
             <dd className="font-semibold text-good num">{p.kept}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-paper-muted">Changes that cost MRR</dt>
+            <dt className="text-paper-muted">Changes that raised churn</dt>
             <dd className="font-semibold text-bad num">{p.cost}</dd>
           </div>
         </dl>
@@ -207,10 +208,34 @@ function HarborWhyReceipt(p: WhyReceiptProps) {
   );
 }
 
+/** The weekly digest on a buoy card: brass rim, the week as a pill, figures in the paper ink. */
+function HarborDigestSlip(p: DigestSlipProps) {
+  const sameYear = p.from.slice(0, 4) === p.to.slice(0, 4);
+  return (
+    <section aria-label="Digest preview" className="buoy px-5 pt-6 pb-5 sm:px-6" data-testid="digest-preview">
+      <div aria-hidden className="buoy-rim" />
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold text-paper-ink">Weekly digest</p>
+          <p className="text-[12.5px] text-paper-muted [overflow-wrap:anywhere]">{p.workspace}</p>
+        </div>
+        <span className="brass-pill text-[12px]">
+          <Anchor className="size-3.5" aria-hidden /> {shortDay(p.from, !sameYear)} – {shortDay(p.to, true)}
+        </span>
+      </div>
+      <div className="mt-4 text-[13.5px] text-paper-ink num">
+        <DigestRows p={p} muted="text-paper-muted" good="text-good" bad="text-bad" rule="border-[var(--paper-rule)]" head="text-[12px] font-sans" />
+      </div>
+      <p className="mt-4 border-t border-[var(--paper-rule)] pt-3 text-[12px] leading-snug text-paper-muted">Subject: {p.subject}</p>
+    </section>
+  );
+}
+
 export const harborSlots: Partial<Slots> = {
   Mark: HarborMark,
   OverviewHero: HarborOverviewHero,
   WhyReceipt: HarborWhyReceipt,
+  DigestSlip: HarborDigestSlip,
   KpiGrid: HarborKpiGrid,
   LoginFrame: HarborLoginFrame,
   FlowAccent: HarborFlowAccent,

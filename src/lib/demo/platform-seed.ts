@@ -176,7 +176,7 @@ export async function seedPlatform(
       topReasons: M.reasons(cur, to)
         .slice(0, 3)
         .map((r) => ({ label: label.get(r.id) ?? r.id, count: r.count, saved: r.saved, share: r.share })),
-      atRisk: { total: 300 + Math.floor(rnd() * 60), high: 40 + Math.floor(rnd() * 15), highMrrCents: 380_000 + Math.floor(rnd() * 90_000) },
+      atRisk: { total: 205 + Math.floor(rnd() * 40), high: 6 + Math.floor(rnd() * 8), highMrrCents: 90_000 + Math.floor(rnd() * 60_000) },
       url: "https://demo.openretain.example",
     });
     const slackDown = w === 5;

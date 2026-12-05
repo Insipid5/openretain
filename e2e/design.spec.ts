@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_URL } from "../playwright.config";
 
-/** Design checks from review round 2: tooltips that escape their card, the Pulse trace, read-only views, tables that fit. */
+/** Design checks from review rounds 2 and 3: tooltips that escape their card, the Pulse trace, read-only views, tables that fit. */
 const THEMES = ["stamp", "harbor", "pulse"] as const;
 
 async function useTheme(page: Page, theme: string, mode = "light") {
@@ -63,10 +63,10 @@ test("the flow editor's language tabs and JSON view work read-only in the demo",
   await expect(page.getByRole("button", { name: "Apply JSON" })).toHaveCount(0);
 });
 
-for (const width of [1024, 390]) {
+for (const width of [1280, 1024, 390]) {
   test(`tables keep money and status in view without a sideways scroll at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ["/", "/recovery", "/customers", "/customers?view=at-risk", "/flows", "/team"]) {
+    for (const path of ["/", "/recovery", "/customers", "/customers?view=at-risk", "/flows", "/team", "/data-health", "/alerts", "/developers"]) {
       await page.goto(path, { waitUntil: "networkidle" });
       const over = await page.evaluate(() =>
         [...document.querySelectorAll("table")].map((t) => {
@@ -78,3 +78,28 @@ for (const width of [1024, 390]) {
     }
   });
 }
+
+test("the digest preview fits its column and endpoint paths stay on one line", async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/alerts", { waitUntil: "networkidle" });
+    const slip = page.getByTestId("digest-preview");
+    await expect(slip).toContainText("At risk now");
+    const fit = await slip.evaluate((el) => ({ w: el.scrollWidth, box: el.clientWidth }));
+    expect(fit.w).toBeLessThanOrEqual(fit.box + 1);
+    await page.goto("/developers", { waitUntil: "networkidle" });
+    const paths = page.getByTestId("endpoints").locator("code");
+    for (const c of await paths.all()) {
+      const h = await c.evaluate((el) => el.getBoundingClientRect().height);
+      expect(h).toBeLessThan(24);
+    }
+  }
+});
+
+test("read-only checkboxes: a checked box keeps its ink fill", async ({ page }) => {
+  await page.goto("/alerts", { waitUntil: "networkidle" });
+  const box = page.getByRole("checkbox", { name: /^High-MRR customer cancelled/ });
+  await expect(box).toBeChecked();
+  const bg = await box.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(bg).not.toBe("rgba(0, 0, 0, 0)");
+});

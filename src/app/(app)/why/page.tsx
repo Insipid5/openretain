@@ -41,6 +41,7 @@ export default async function WhyPage({ searchParams }: { searchParams: Promise<
   const rel = (a: number, b: number) => (hasPrevious ? relChange(a, b) : null);
   const max = Math.max(1, ...drivers.map((d) => Math.abs(d.impactCents)));
   const signed = (c: number) => `${c > 0 ? "+" : c < 0 ? "−" : ""}${money(Math.abs(Math.round(c)), cur)}`;
+  // Effect on MRR kept (positive is good); the receipt prints it as the change in churn, so its lines add up.
   const change = receipt.nowCents - receipt.beforeCents;
 
   return (
@@ -58,14 +59,14 @@ export default async function WhyPage({ searchParams }: { searchParams: Promise<
             to={range.toDay}
             prevFrom={iso(range.prevFrom)}
             prevTo={iso(new Date(range.prevTo.getTime() - 1))}
-            lines={receipt.lines.map((l) => ({ key: l.key, group: l.group, label: l.label, before: money(l.beforeCents, cur), now: money(l.nowCents, cur), effect: signed(l.effectCents), effectCents: l.effectCents }))}
+            lines={receipt.lines.map((l) => ({ key: l.key, group: l.group, label: l.label, before: money(l.beforeCents, cur), now: money(l.nowCents, cur), effect: signed(-l.effectCents), effectCents: l.effectCents }))}
             before={(receipt.beforeCents > 0 ? "−" : "") + money(Math.abs(receipt.beforeCents), cur)}
             now={(receipt.nowCents > 0 ? "−" : "") + money(Math.abs(receipt.nowCents), cur)}
-            change={signed(change)}
+            change={signed(-change)}
             changeAbs={money(Math.abs(change), cur)}
             changeCents={change}
-            kept={signed(receipt.keptCents)}
-            cost={signed(receipt.costCents)}
+            kept={signed(-receipt.keptCents)}
+            cost={signed(-receipt.costCents)}
           />
         ) : (
           <Panel>

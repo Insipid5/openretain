@@ -4,7 +4,7 @@ import type { WhyReceiptProps } from "./slot-types";
 /**
  * The rows of the "what moved churn" receipt, shared by every theme's WhyReceipt slot: net before, one line
  * per offer kind and survey answer, net now. Each theme passes its own classes for muted text, rules and
- * the kept/cost colours. Below ~450px the Before column folds under the label as "was …".
+ * the kept/cost colours. Effects are printed as changes in churn, so before + effects = now reads as printed. Below ~450px the Before column folds under the label as "was …".
  */
 export function ReceiptRows({
   p,
@@ -31,7 +31,7 @@ export function ReceiptRows({
         <span />
         <span className="hidden text-right @md:block">Before</span>
         <span className="text-right">Now</span>
-        <span className="text-right">Effect / mo</span>
+        <span className="text-right">Churn ± / mo</span>
       </div>
       <dl className="grid">
         <div className={cn(cols, "py-1 font-bold")}>

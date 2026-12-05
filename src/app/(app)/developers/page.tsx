@@ -92,17 +92,26 @@ curl -H "Authorization: Bearer ${token}" \\
             testId="token-table"
             empty={{ title: "No tokens yet", children: v.canEdit ? "Create one above for each script or assistant, so you can revoke them one by one." : "Owners and admins create tokens.", icon: <KeyRound /> }}
             columns={[
-              { key: "name", label: "Name", width: "24%" },
-              { key: "prefix", label: "Token", width: "15%" },
-              { key: "by", label: "Created by", hideOnMobile: true },
-              { key: "created", label: "Created", hideOnMobile: true, align: "right" },
+              { key: "name", label: "Name", width: "24%", wrap: true },
+              { key: "prefix", label: "Token", width: "15%", hideOnMobile: true },
+              { key: "by", label: "Created by", hideBelow: "2xl" },
+              { key: "created", label: "Created", hideBelow: "xl", align: "right" },
               { key: "used", label: "Last used", align: "right" },
               { key: "state", label: "", sortable: false, align: "right", width: "120px" },
             ]}
             rows={tokens.map((t) => ({
               id: t.id,
               cells: {
-                name: { node: <span className="font-medium text-fg">{t.name}</span>, sort: t.name.toLowerCase() },
+                name: {
+                  node: (
+                    <span className="grid min-w-0">
+                      <span className="font-medium text-fg [overflow-wrap:anywhere]">{t.name}</span>
+                      {/* On phones the Token column is hidden; its prefix goes under the name. */}
+                      <code className="justify-self-start text-[11.5px] text-muted sm:hidden">{t.prefix}…</code>
+                    </span>
+                  ),
+                  sort: t.name.toLowerCase(),
+                },
                 prefix: <code className="text-[12px] text-fg-2">{t.prefix}…</code>,
                 by: <span className="text-fg-2">{t.createdBy ?? "–"}</span>,
                 created: { node: <span className="text-muted">{fmtDateTime(t.createdAt, now)}</span>, sort: t.createdAt.getTime() },
@@ -121,24 +130,26 @@ curl -H "Authorization: Bearer ${token}" \\
           />
         </Panel>
 
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <Panel>
             <PanelHeader
               title="REST endpoints"
               description="Send Authorization: Bearer or_… . Ranges: ?range=7|30|90|365 or ?from=YYYY-MM-DD&to=YYYY-MM-DD. Lists take ?page= and ?limit= (up to 200). Money is in cents with its currency. Errors are JSON with an error field."
             />
-            <DataTable
-              caption="API endpoints"
-              initialSort={null}
-              columns={[
-                { key: "path", label: "Endpoint", width: "42%", sortable: false },
-                { key: "what", label: "Returns", wrap: true, sortable: false },
-              ]}
-              rows={ENDPOINTS.map(([path, what]) => ({
-                id: path,
-                cells: { path: <code className="text-[12px] whitespace-normal text-fg [overflow-wrap:anywhere]">{path}</code>, what: <span className="text-fg-2">{what}</span> },
-              }))}
-            />
+            {/* A list rather than a table: a path never breaks inside a word, and on phones the description goes under it. */}
+            <ul className="grid border-t border-border" aria-label="API endpoints" data-testid="endpoints">
+              {ENDPOINTS.map(([path, what]) => {
+                const [method, url] = path.split(" ");
+                return (
+                  <li key={path} className="grid gap-x-5 gap-y-0.5 border-b border-dashed border-border px-5 py-2.5 text-[13px] last:border-b-0 sm:grid-cols-[17rem_minmax(0,1fr)] max-sm:px-4">
+                    <code className="self-start justify-self-start text-[12px] whitespace-nowrap text-fg">
+                      <span className="inline-block w-10 font-semibold text-muted">{method}</span> {url}
+                    </code>
+                    <span className="text-fg-2">{what}</span>
+                  </li>
+                );
+              })}
+            </ul>
             <PanelBody className="grid gap-3 pt-4">
               <CodeBox code={curl} label="curl examples" lang="curl" testId="curl-example" />
               <p className="text-[12.5px] text-muted">
@@ -162,11 +173,11 @@ curl -H "Authorization: Bearer ${token}" \\
                         <p className="text-[13px] text-fg-2">
                           The bridge in <code>bin/openretain-mcp.mjs</code> (no dependencies) forwards each message to this server. Add it to <code>claude_desktop_config.json</code>:
                         </p>
-                        <CodeBox code={desktop} label="Claude Desktop config" lang="JSON" />
+                        <CodeBox code={desktop} label="Claude Desktop config" lang="JSON" wrap={false} />
                       </>
                     ),
                   },
-                  { title: "Cursor, Windsurf and clients with remote servers", body: <CodeBox code={remote} label="Remote MCP config" lang="JSON" /> },
+                  { title: "Cursor, Windsurf and clients with remote servers", body: <CodeBox code={remote} label="Remote MCP config" lang="JSON" wrap={false} /> },
                   { title: "Check it by hand", body: <CodeBox code={mcpCurl} label="MCP tools/list" lang="curl" /> },
                 ]}
               />

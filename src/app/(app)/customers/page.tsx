@@ -216,7 +216,12 @@ async function AtRisk({ page: pageArg, level }: { page: number; level: string })
                     <Link href={`/customers/${c.id}`} className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
                       {c.name || c.email || c.stripeId}
                     </Link>
-                    <span className="block max-w-[40vw] truncate text-[12px] text-muted @xl:hidden">{risk.reasons.map((r) => r.label).join(" · ")}</span>
+                    {risk.reasons[0] ? (
+                      <span className="block text-[12px] leading-snug text-muted @xl:hidden" title={risk.reasons.map((r) => r.label).join(" · ")}>
+                        {risk.reasons[0].label}
+                        {risk.reasons.length > 1 ? <span className="ml-1 whitespace-nowrap text-fg-2 num">+{risk.reasons.length - 1}</span> : null}
+                      </span>
+                    ) : null}
                   </span>
                 ),
                 sort: (c.name || c.email || c.stripeId).toLowerCase(),
