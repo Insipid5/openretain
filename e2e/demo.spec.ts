@@ -44,7 +44,7 @@ test("the demo is read-only and reports in one currency", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText(/last 30 days, in USD/)).toBeVisible();
   await expect(page.getByText(/Add a rate for/)).toHaveCount(0);
-  await expect(page.getByTestId("saved-mrr")).toHaveText(/\$\d/);
+  await expect(page.getByTestId("mrr-per-save")).toHaveText(/\$\d/);
 });
 
 test("the install page never shows a real embed secret in the demo", async ({ page }) => {
@@ -71,7 +71,7 @@ test("at-risk customers are listed with scores and reasons, and the customer pag
 test("an adaptive answer shows its candidates' numbers on the flow page", async ({ page }) => {
   await page.goto("/flows/1");
   await expect(page.getByTestId("adaptive-stats")).toContainText("It is too expensive");
-  await expect(page.getByTestId("adaptive-stats")).toContainText("P(best)");
+  await expect(page.getByTestId("adaptive-stats")).toContainText("Chance it is best");
   await expect(page.getByTestId("adaptive-candidates")).toBeVisible();
 });
 
