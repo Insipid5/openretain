@@ -48,7 +48,7 @@ test("the scheduled job needs CRON_SECRET and runs every job with it", async ({ 
   expect((await request.post("/api/cron", { headers: { authorization: "Bearer wrong-secret-0123456789" } })).status()).toBe(401);
   const ok = await request.post("/api/cron", { headers: { authorization: `Bearer ${CRON}` } });
   expect(ok.status()).toBe(200);
-  expect((await ok.json()).ran).toEqual(["stripe-sync", "dunning", "lifecycle", "digest", "alerts"]);
+  expect((await ok.json()).ran).toEqual(["stripe-sync", "dunning", "lifecycle", "digest", "alerts", "webhook-retries"]);
 });
 
 test("the owner signs in with ADMIN_PASSWORD, and pages need a session", async ({ page, request }) => {
