@@ -23,6 +23,8 @@ test.beforeAll(async () => {
   server = spawn("npx", ["next", "start", "-H", "127.0.0.1", "-p", String(port)], {
     env: { ...process.env, DATA_DIR: dataDir, SETUP_TOKEN: TOKEN, APP_SECRET: "e2e-setup-app-secret-0123456789abcdefghij", ADMIN_PASSWORD: "", DATABASE_URL: "", NEXT_TELEMETRY_DISABLED: "1" },
     stdio: "ignore",
+    // Its own process group: npx starts next-server as a child, and killing npx alone left that server on the port.
+    detached: true,
   });
   for (let i = 0; i < 120; i++) {
     const ok = await fetch(`${URL_}/api/health`).then((r) => r.ok).catch(() => false);
@@ -33,7 +35,13 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(() => {
-  server?.kill();
+  if (server?.pid) {
+    try {
+      process.kill(-server.pid, "SIGTERM");
+    } catch {
+      server.kill();
+    }
+  }
 });
 
 test("a fresh install asks for the setup token, creates the owner once, then only signs in", async ({ page }) => {
