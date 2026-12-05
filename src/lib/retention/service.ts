@@ -9,7 +9,7 @@ import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
 import { enqueueWebhook } from "@/lib/notify/webhooks";
-import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
+import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo, type WriteOpts } from "@/lib/stripe";
 import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
@@ -409,6 +409,9 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
     await unclaim(sessionId);
     throw new FlowError("This offer was already used. You can still keep your plan or cancel.", 409);
   }
+  // Every Stripe write of this decision carries the same action id (idempotency keys, see WriteOpts): a retry after a
+  // timeout or a crash is answered from Stripe's record of the first request instead of being applied twice.
+  const w = actionOf(session);
   // MRR saved: what stays billed after the offer. Pauses and trials resume at full price; a "talk to us" click changes nothing in Stripe, so it adds no MRR.
   let kept = offer.kind === "contact" ? 0 : session.mrrCents;
   if (!isPreview(sessionId)) try {
@@ -417,26 +420,26 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
     const sub = session.subscriptionId!;
     switch (offer.kind) {
       case "discount":
-        await stripe.applyDiscount(sub, clamp(offer.percentOff ?? 20, 1, 100), clamp(offer.durationMonths ?? 1, 1, 36));
+        await stripe.applyDiscount(sub, clamp(offer.percentOff ?? 20, 1, 100), clamp(offer.durationMonths ?? 1, 1, 36), w);
         kept = Math.round(session.mrrCents * (1 - clamp(offer.percentOff ?? 20, 1, 100) / 100));
         // Known now, without waiting for customer.discount.created: the at-risk score watches discounts that run out.
         if (session.customerId) await (await getDb()).update(customers).set({ discountEndsAt: addMonthsUtc(new Date(), clamp(offer.durationMonths ?? 1, 1, 36)), updatedAt: new Date() }).where(eq(customers.id, session.customerId));
         break;
       case "pause":
-        await stripe.pause(sub, clamp(offer.pauseMonths ?? 1, 1, 12));
+        await stripe.pause(sub, clamp(offer.pauseMonths ?? 1, 1, 12), w);
         break;
       case "switch_plan": {
         if (!offer.priceId) throw new FlowError("This offer has no plan to switch to.");
         const info = await stripe.customer((await stripeCustomerOf(session.customerId))!);
         const item = info.subscriptions.find((s) => s.id === sub)?.itemId;
         if (!item) throw new FlowError("The subscription was not found in Stripe.", 404);
-        await stripe.switchPlan(sub, item, offer.priceId);
+        await stripe.switchPlan(sub, item, offer.priceId, w);
         const after = await stripe.customer((await stripeCustomerOf(session.customerId))!).catch(() => null);
         kept = after?.subscriptions.find((s) => s.id === sub)?.mrrCents ?? kept;
         break;
       }
       case "extend_trial":
-        await stripe.extendTrial(sub, clamp(offer.trialDays ?? 14, 1, 90));
+        await stripe.extendTrial(sub, clamp(offer.trialDays ?? 14, 1, 90), w);
         break;
       case "contact":
         break;
@@ -474,8 +477,9 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
     // A schedule's next phase would restart the subscription: release it first (the current period is kept).
-    if (session.subscriptionScheduleId) await stripe.releaseSchedule(session.subscriptionScheduleId);
-    endsAt = await stripe.cancelAtPeriodEnd(session.subscriptionId!);
+    const w = actionOf(session);
+    if (session.subscriptionScheduleId) await stripe.releaseSchedule(session.subscriptionScheduleId, w);
+    endsAt = await stripe.cancelAtPeriodEnd(session.subscriptionId!, w);
   } catch (err) {
     await unclaim(sessionId);
     throw err;
@@ -492,6 +496,14 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
     });
   }
   return endsAt;
+}
+
+/**
+ * The action id of a cancel session's Stripe writes: a hash of the session id (the session id itself is the flow
+ * page's credential and never leaves the server), and the session's start as the decision time.
+ */
+export function actionOf(session: { id: string; startedAt: Date }): WriteOpts {
+  return { actionId: `cs_${sha256(session.id).slice(0, 32)}`, at: session.startedAt };
 }
 
 /**
@@ -727,7 +739,8 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       // A send_invoice invoice is paid by the customer on the invoice itself: a new card on file never charges it.
       const retry = open.filter((fp) => fp.collectionMethod !== "send_invoice");
       let paid = 0;
-      for (const fp of retry) if (await stripe.payInvoice(fp.invoiceId).catch(() => false)) paid++;
+      // One payment attempt per invoice per card event: a re-delivered or replayed event is not charged twice.
+      for (const fp of retry) if (await stripe.payInvoice(fp.invoiceId, { actionId: `pm_${ev.id}` }).catch(() => false)) paid++;
       return retry.length < open.length ? `retried ${retry.length}, paid ${paid}; ${open.length - retry.length} send_invoice left to the customer` : `retried ${open.length}, paid ${paid}`;
     }
     case "invoice.voided":
@@ -1372,7 +1385,8 @@ export async function comebackUrl(token: string, returnUrl: string, cancelUrl = 
     .limit(1);
   if (!recent) await addEvent(c.workspaceId, c.id, "winback_opened", "Opened the comeback link");
   const w = (u: string) => `${u}${u.includes("?") ? "&" : "?"}w=${encodeURIComponent(settings.publicId)}`;
-  const { url, couponId } = await stripe.comebackCheckout({
+  const { url, couponId } = await stripe.comebackCheckout(
+    {
     customerId: c.stripeId,
     priceId: c.priceId,
     quantity: c.quantity,
@@ -1381,7 +1395,10 @@ export async function comebackUrl(token: string, returnUrl: string, cancelUrl = 
     couponId: c.winbackCouponId,
     successUrl: w(returnUrl),
     cancelUrl: w(cancelUrl),
-  });
+    },
+    // One comeback coupon per win-back email, also when two opens race.
+    { actionId: `wb_${c.id}_${c.winbackSentAt.getTime()}` },
+  );
   if (couponId && couponId !== c.winbackCouponId) await db2.update(customers).set({ winbackCouponId: couponId }).where(eq(customers.id, c.id));
   return url;
 }

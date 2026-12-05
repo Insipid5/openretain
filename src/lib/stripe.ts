@@ -105,6 +105,26 @@ export interface ComebackInput {
   cancelUrl: string;
 }
 
+/**
+ * What makes a write safe to retry. `actionId` names the decision the write belongs to (one cancel session, one failed
+ * invoice's card update, one win-back): every request of that decision carries an Idempotency-Key derived from it, so
+ * a retry after a timeout or a crash is answered by Stripe from its record of the first request instead of being
+ * applied twice. `at` is when the decision was made: dates computed from it (a pause's end) are the same on every
+ * retry, so the retried request has the same parameters (Stripe refuses a key reused with different ones).
+ */
+export interface WriteOpts {
+  actionId?: string;
+  at?: Date;
+}
+
+/** The Idempotency-Key of one step of an action: deterministic, so the same step of the same action reuses it. */
+export function idempotencyKey(actionId: string | undefined, step: string): string | undefined {
+  return actionId ? `openretain:${actionId}:${step}` : undefined;
+}
+
+/** Subscription metadata key that records the last OpenRetain action applied, so a retry after Stripe's 24-hour key window is still skipped. */
+export const ACTION_METADATA_KEY = "openretain_action";
+
 export interface ListOptions {
   lean?: boolean;
   /** Timeout of the list call (ms). */
@@ -128,18 +148,19 @@ export interface StripeApi {
    * the customers then come without `card`, and their card expiry stays as it was.
    */
   listCustomers(startingAfter: string | null, limit?: number, products?: Map<string, string>, opts?: ListOptions): Promise<CustomerPage>;
-  applyDiscount(subId: string, percentOff: number, months: number): Promise<void>;
-  pause(subId: string, months: number): Promise<void>;
-  switchPlan(subId: string, itemId: string, priceId: string): Promise<void>;
-  extendTrial(subId: string, days: number): Promise<void>;
+  // Every write takes WriteOpts: with an actionId, a retry of the same action is never applied twice.
+  applyDiscount(subId: string, percentOff: number, months: number, o?: WriteOpts): Promise<void>;
+  pause(subId: string, months: number, o?: WriteOpts): Promise<void>;
+  switchPlan(subId: string, itemId: string, priceId: string, o?: WriteOpts): Promise<void>;
+  extendTrial(subId: string, days: number, o?: WriteOpts): Promise<void>;
   /** Cancels at the end of the paid period; returns when that is (null when Stripe does not say). */
-  cancelAtPeriodEnd(subId: string): Promise<Date | null>;
+  cancelAtPeriodEnd(subId: string, o?: WriteOpts): Promise<Date | null>;
   /** Releases a subscription schedule: the subscription keeps its current settings and no later phase starts. */
-  releaseSchedule(scheduleId: string): Promise<void>;
+  releaseSchedule(scheduleId: string, o?: WriteOpts): Promise<void>;
   /** A Stripe-hosted page where the customer updates their card. */
   updateCardUrl(customerId: string, returnUrl: string): Promise<string>;
   /** Retries an open invoice now (after the card was updated). */
-  payInvoice(invoiceId: string): Promise<boolean>;
+  payInvoice(invoiceId: string, o?: WriteOpts): Promise<boolean>;
   /** The invoice's status now: draft, open, paid, uncollectible or void. */
   invoiceStatus(invoiceId: string): Promise<string>;
   /** Why the invoice's last payment failed ("Your card was declined."), from its payment intent; null when unknown. */
@@ -148,7 +169,7 @@ export interface StripeApi {
    * Win-back: a Stripe Checkout page that restarts the old price and quantity, with a one-customer coupon when
    * percentOff > 0. `couponId` reuses the coupon made for an earlier open of the same link; the one used is returned.
    */
-  comebackCheckout(o: ComebackInput): Promise<{ url: string; couponId: string | null }>;
+  comebackCheckout(o: ComebackInput, w?: WriteOpts): Promise<{ url: string; couponId: string | null }>;
 }
 
 interface RawSub {
@@ -161,6 +182,7 @@ interface RawSub {
   /** The managing subscription schedule: an id, or the object when expanded. */
   schedule?: string | { id: string } | null;
   collection_method?: string | null;
+  metadata?: Record<string, string> | null;
   /** Expanded in customer(): a PaymentMethod object (or an id when not expanded). */
   default_payment_method?: string | RawPaymentMethod | null;
   /** API 2025-03-31.basil removed the singular `discount`; `discounts` holds ids, or Discount objects when expanded. */
@@ -331,51 +353,77 @@ export class RestStripe implements StripeApi {
     };
   }
 
-  async applyDiscount(subId: string, percentOff: number, months: number) {
-    const coupon = await this.call<{ id: string }>("POST", "/coupons", {
-      percent_off: percentOff,
-      duration: "repeating",
-      duration_in_months: months,
-      name: `OpenRetain save offer ${percentOff}% x ${months}mo`,
-      max_redemptions: 1,
-    });
+  async applyDiscount(subId: string, percentOff: number, months: number, o: WriteOpts = {}) {
+    const coupon = await this.call<{ id: string }>(
+      "POST",
+      "/coupons",
+      { percent_off: percentOff, duration: "repeating", duration_in_months: months, name: `OpenRetain save offer ${percentOff}% x ${months}mo`, max_redemptions: 1 },
+      idempotencyKey(o.actionId, "coupon"),
+    );
     // `discounts` replaces the whole list, so keep the discounts the subscription already has.
-    const sub = await this.call<{ discounts?: (string | { id: string })[] }>("GET", `/subscriptions/${encodeURIComponent(subId)}`);
+    const sub = await this.call<{ discounts?: (string | { id: string })[]; metadata?: Record<string, string> | null }>("GET", `/subscriptions/${encodeURIComponent(subId)}`);
+    // A retry of an action that already went through (the answer was lost): the coupon is on the subscription already,
+    // and the update that put it there recorded the action in the same request.
+    if (o.actionId && sub.metadata?.[ACTION_METADATA_KEY] === o.actionId) return;
     const keep = (sub.discounts ?? []).map((d) => ({ discount: typeof d === "string" ? d : d.id }));
-    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { discounts: [...keep, { coupon: coupon.id }] });
+    await this.call(
+      "POST",
+      `/subscriptions/${encodeURIComponent(subId)}`,
+      { discounts: [...keep, { coupon: coupon.id }], ...(o.actionId ? { metadata: { [ACTION_METADATA_KEY]: o.actionId } } : {}) },
+      idempotencyKey(o.actionId, "discount"),
+    );
   }
 
-  async pause(subId: string, months: number) {
-    const resumesAt = Math.floor(addMonths(this.now(), months).getTime() / 1000);
-    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { pause_collection: { behavior: "void", resumes_at: resumesAt } });
+  async pause(subId: string, months: number, o: WriteOpts = {}) {
+    // From the moment of the decision, not of this request: a retry sends the same resumes_at.
+    const resumesAt = Math.floor(addMonths(o.at ?? this.now(), months).getTime() / 1000);
+    await this.call(
+      "POST",
+      `/subscriptions/${encodeURIComponent(subId)}`,
+      { pause_collection: { behavior: "void", resumes_at: resumesAt }, ...(o.actionId ? { metadata: { [ACTION_METADATA_KEY]: o.actionId } } : {}) },
+      idempotencyKey(o.actionId, "pause"),
+    );
   }
 
-  async switchPlan(subId: string, itemId: string, priceId: string) {
-    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, {
-      items: [{ id: itemId, price: priceId }],
-      proration_behavior: "create_prorations",
-    });
+  async switchPlan(subId: string, itemId: string, priceId: string, o: WriteOpts = {}) {
+    await this.call(
+      "POST",
+      `/subscriptions/${encodeURIComponent(subId)}`,
+      { items: [{ id: itemId, price: priceId }], proration_behavior: "create_prorations", ...(o.actionId ? { metadata: { [ACTION_METADATA_KEY]: o.actionId } } : {}) },
+      idempotencyKey(o.actionId, "switch"),
+    );
   }
 
-  async extendTrial(subId: string, days: number) {
-    const sub = toSubscriptionInfo(await this.call<RawSub>("GET", `/subscriptions/${encodeURIComponent(subId)}`));
-    const from = sub.trialEnd && sub.trialEnd > this.now() ? sub.trialEnd : this.now();
+  async extendTrial(subId: string, days: number, o: WriteOpts = {}) {
+    const raw = await this.call<RawSub>("GET", `/subscriptions/${encodeURIComponent(subId)}`);
+    // Already extended by this action (a retry after a lost answer): extending again would add the days twice.
+    if (o.actionId && raw.metadata?.[ACTION_METADATA_KEY] === o.actionId) return;
+    const sub = toSubscriptionInfo(raw);
+    const now = o.at ?? this.now();
+    const from = sub.trialEnd && sub.trialEnd > now ? sub.trialEnd : now;
     const trialEnd = Math.floor(from.getTime() / 1000) + days * 86400;
-    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { trial_end: trialEnd, proration_behavior: "none" });
+    await this.call(
+      "POST",
+      `/subscriptions/${encodeURIComponent(subId)}`,
+      { trial_end: trialEnd, proration_behavior: "none", ...(o.actionId ? { metadata: { [ACTION_METADATA_KEY]: o.actionId } } : {}) },
+      idempotencyKey(o.actionId, "trial"),
+    );
   }
 
-  async cancelAtPeriodEnd(subId: string) {
-    const s = await this.call<{ current_period_end?: number | null; cancel_at?: number | null; items?: { data?: { current_period_end?: number | null }[] } }>("POST", `/subscriptions/${encodeURIComponent(subId)}`, {
-      cancel_at_period_end: true,
-      cancellation_details: { comment: "Cancelled in the OpenRetain cancel flow" },
-    });
+  async cancelAtPeriodEnd(subId: string, o: WriteOpts = {}) {
+    const s = await this.call<{ current_period_end?: number | null; cancel_at?: number | null; items?: { data?: { current_period_end?: number | null }[] } }>(
+      "POST",
+      `/subscriptions/${encodeURIComponent(subId)}`,
+      { cancel_at_period_end: true, cancellation_details: { comment: "Cancelled in the OpenRetain cancel flow" } },
+      idempotencyKey(o.actionId, "cancel"),
+    );
     // API 2025-03-31.basil moved current_period_end onto the items; cancel_at is set once cancelled at period end.
     const end = s?.cancel_at ?? s?.current_period_end ?? s?.items?.data?.[0]?.current_period_end ?? null;
     return typeof end === "number" ? new Date(end * 1000) : null;
   }
 
-  async releaseSchedule(scheduleId: string) {
-    await this.call("POST", `/subscription_schedules/${encodeURIComponent(scheduleId)}/release`, { preserve_cancel_date: true });
+  async releaseSchedule(scheduleId: string, o: WriteOpts = {}) {
+    await this.call("POST", `/subscription_schedules/${encodeURIComponent(scheduleId)}/release`, { preserve_cancel_date: true }, idempotencyKey(o.actionId, "release"));
   }
 
   async updateCardUrl(customerId: string, returnUrl: string) {
@@ -407,19 +455,18 @@ export class RestStripe implements StripeApi {
     return msg(inv.payment_intent) ?? inv.last_finalization_error?.message ?? null;
   }
 
-  async comebackCheckout(o: ComebackInput) {
+  async comebackCheckout(o: ComebackInput, w: WriteOpts = {}) {
     let couponId: string | null = null;
     if (o.percentOff > 0) {
       // One coupon per customer: every open of the link (mail scanners included) reuses it instead of making another.
       couponId = o.couponId ?? null;
       if (!couponId) {
-        const coupon = await this.call<{ id: string }>("POST", "/coupons", {
-          percent_off: o.percentOff,
-          duration: "repeating",
-          duration_in_months: o.months,
-          name: `OpenRetain comeback ${o.percentOff}% x ${o.months}mo`,
-          max_redemptions: 1,
-        });
+        const coupon = await this.call<{ id: string }>(
+          "POST",
+          "/coupons",
+          { percent_off: o.percentOff, duration: "repeating", duration_in_months: o.months, name: `OpenRetain comeback ${o.percentOff}% x ${o.months}mo`, max_redemptions: 1 },
+          idempotencyKey(w.actionId, "comeback-coupon"),
+        );
         couponId = coupon.id;
       }
     }
@@ -453,9 +500,11 @@ export class RestStripe implements StripeApi {
     return out;
   }
 
-  async payInvoice(invoiceId: string) {
+  async payInvoice(invoiceId: string, o: WriteOpts = {}) {
     try {
-      const inv = await this.call<{ status: string }>("POST", `/invoices/${encodeURIComponent(invoiceId)}/pay`, {}, `openretain-pay-${invoiceId}-${Math.floor(this.now().getTime() / 60000)}`);
+      // One payment attempt per action (the card update that triggered it); without one, at most one a minute.
+      const key = idempotencyKey(o.actionId, `pay:${invoiceId}`) ?? `openretain-pay-${invoiceId}-${Math.floor(this.now().getTime() / 60000)}`;
+      const inv = await this.call<{ status: string }>("POST", `/invoices/${encodeURIComponent(invoiceId)}/pay`, {}, key);
       return inv.status === "paid";
     } catch (err) {
       if (err instanceof StripeError && err.status === 402) return false; // card declined again
@@ -468,6 +517,11 @@ export class RestStripe implements StripeApi {
 export class DemoStripe implements StripeApi {
   readonly mode = "demo" as const;
   readonly calls: string[] = [];
+  /** The action id each write carried (tests check that every write has one). */
+  readonly actions: (string | undefined)[] = [];
+  protected record(o?: WriteOpts) {
+    this.actions.push(o?.actionId);
+  }
   async customer(id: string): Promise<CustomerInfo> {
     this.calls.push(`customer ${id}`);
     const created = new Date(Date.now() - 200 * 86400000);
@@ -501,23 +555,29 @@ export class DemoStripe implements StripeApi {
     this.calls.push("list customers");
     return { customers: [], hasMore: false, lastId: null };
   }
-  async applyDiscount(subId: string, p: number, m: number) {
+  async applyDiscount(subId: string, p: number, m: number, o?: WriteOpts) {
+    this.record(o);
     this.calls.push(`discount ${subId} ${p}% ${m}mo`);
   }
-  async pause(subId: string, m: number) {
+  async pause(subId: string, m: number, o?: WriteOpts) {
+    this.record(o);
     this.calls.push(`pause ${subId} ${m}mo`);
   }
-  async switchPlan(subId: string, _item: string, price: string) {
+  async switchPlan(subId: string, _item: string, price: string, o?: WriteOpts) {
+    this.record(o);
     this.calls.push(`switch ${subId} ${price}`);
   }
-  async extendTrial(subId: string, d: number) {
+  async extendTrial(subId: string, d: number, o?: WriteOpts) {
+    this.record(o);
     this.calls.push(`trial ${subId} +${d}d`);
   }
-  async cancelAtPeriodEnd(subId: string) {
+  async cancelAtPeriodEnd(subId: string, o?: WriteOpts) {
+    this.record(o);
     this.calls.push(`cancel ${subId}`);
     return addMonths(new Date(), 1);
   }
-  async releaseSchedule(scheduleId: string) {
+  async releaseSchedule(scheduleId: string, o?: WriteOpts) {
+    this.record(o);
     this.calls.push(`release ${scheduleId}`);
   }
   async updateCardUrl(_c: string, returnUrl: string) {
@@ -532,7 +592,8 @@ export class DemoStripe implements StripeApi {
   async paymentFailureReason(_invoiceId: string): Promise<string | null> {
     return null;
   }
-  async comebackCheckout(o: ComebackInput) {
+  async comebackCheckout(o: ComebackInput, w?: WriteOpts) {
+    this.record(w);
     this.calls.push(`comeback ${o.customerId} ${o.priceId} x${o.quantity} ${o.percentOff}% ${o.months}mo`);
     return { url: o.successUrl, couponId: o.couponId ?? (o.percentOff > 0 ? "co_demo" : null) };
   }

@@ -134,7 +134,8 @@ function lazyObject(objs: Schema[], at: string, expand: Set<string>) {
       get(_t, key) {
         if (typeof key === "symbol" || PROBES.has(key)) return undefined;
         if (!props.has(key)) {
-          unknownReads.add(`${titleKey(objs) ?? nameOf(objs, at)}.${key}`);
+          // A map (metadata): any key may be read, and an unset one is undefined.
+          if (!objs.some((o) => o.additionalProperties && typeof o.additionalProperties === "object")) unknownReads.add(`${titleKey(objs) ?? nameOf(objs, at)}.${key}`);
           return undefined;
         }
         const sub = first.properties?.[key];
@@ -313,6 +314,13 @@ describe(`Stripe contract (${spec.info.version})`, () => {
     await stripe.switchPlan("sub_c", "si_c", "price_c");
     await stripe.extendTrial("sub_c", 14);
     await stripe.cancelAtPeriodEnd("sub_c");
+    // The same writes with an action id: the idempotency marker in the subscription's metadata is a known parameter.
+    const w = { actionId: "cs_contract", at: new Date("2026-06-15T12:00:00Z") };
+    await stripe.applyDiscount("sub_c", 25, 3, w);
+    await stripe.pause("sub_c", 2, w);
+    await stripe.switchPlan("sub_c", "si_c", "price_c", w);
+    await stripe.extendTrial("sub_c", 14, w);
+    await stripe.cancelAtPeriodEnd("sub_c", w);
     await stripe.updateCardUrl("cus_c", "https://retain.example.com/back");
     await stripe.invoiceStatus("in_c");
     await stripe.paymentFailureReason("in_c");

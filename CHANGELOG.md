@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Production safety:
+- **Idempotent Stripe writes.** Every write (coupon, discount, pause, plan switch, trial, cancel at period end,
+  schedule release, invoice retry, comeback coupon) carries an `Idempotency-Key` derived from the action it belongs to
+  (a hash of the cancel session, the card event, the win-back email), and dates in it (a pause's end) come from the
+  moment of the decision, so a retry after a timeout or a lost answer is answered from Stripe's record instead of being
+  applied twice. Subscription updates also record the action in the subscription's metadata (`openretain_action`), so a
+  retry after Stripe's 24-hour key window is still skipped.
+
 Recovery:
 - **Recoveries counted by cause.** Every recovered payment records why it came back: after an OpenRetain email or card
   update (the update-card link opened, or a new card added before the payment), by Stripe's retry alone, or other
