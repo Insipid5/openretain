@@ -175,7 +175,7 @@ function SecretInput({ field, saved, readOnly, mask }: { field: ProviderField; s
     <div className="field">
       <label htmlFor={id}>{field.label}</label>
       {changing ? (
-        <input id={id} name={field.name} type="password" placeholder={field.placeholder} autoComplete="off" required={!saved} disabled={readOnly} />
+        <input id={id} name={field.name} type="password" placeholder={field.placeholder} autoComplete="off" required={!saved && !field.optional} disabled={readOnly} />
       ) : (
         <div className="flex min-h-9 items-center justify-between gap-2 rounded-[var(--radius-control)] border border-dashed border-border-strong bg-surface-2 px-3 py-1.5 font-mono text-[12.5px] text-muted">
           <span data-saved-secret={field.name} className="min-w-0 truncate">

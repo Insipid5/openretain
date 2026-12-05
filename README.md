@@ -214,6 +214,17 @@ In Stripe, create a **restricted key** with exactly these permissions (Developer
 | PaymentMethods | Read | the default card's expiry (card-expiry emails and the at-risk score) |
 | PaymentIntents | Read | the bank's decline message of a failed payment |
 
+**Least privilege, per feature.** You can also save a second, **read-only restricted key** (Read on Customers, Subscriptions, Coupons, Invoices, Products, PaymentMethods and PaymentIntents, nothing else). The import, dashboards, webhook processing and the reconciliation report then use it, and the write key is used only by the features that change something in Stripe. Save only the read-only key and OpenRetain runs read-only: the write features stay off, and Connections, Safety and Data health say so.
+
+| Feature | Key | Permissions |
+|:---|:---|:---|
+| Customer import, dashboards and the at-risk score | Read-only key | Read: Customers, Subscriptions, Coupons, Products, PaymentMethods |
+| Webhook events (statuses, failed payments, decline reasons) | Read-only key | Read: Customers, Subscriptions, Invoices, PaymentIntents |
+| Reconciliation report | Read-only key | Read: Customers, Subscriptions |
+| Cancel flow and save offers (discount, pause, plan switch, trial, cancel at period end) | Write key | Write: Subscriptions, Coupons; Read: Customers, Products |
+| Recovery emails, the payment banner, the update-card page and the retry after a new card | Write key | Write: Invoices, Customer portal; Read: PaymentIntents |
+| Card-expiry and pause-ending emails, win-back comeback checkout | Write key | Write: Customer portal, Checkout Sessions, Coupons |
+
 Then add a **webhook endpoint** at `<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 14 events, and paste its signing secret in Connections:
 
 `invoice.payment_failed`, `invoice.paid`, `invoice.voided`, `invoice.marked_uncollectible`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.discount.created`, `customer.discount.updated`, `customer.discount.deleted`, `payment_method.attached`, `payment_method.updated`, `payment_method.automatically_updated`, `charge.refunded`.

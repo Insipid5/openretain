@@ -19,7 +19,8 @@ import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSum
 import { tagFeedback } from "./themes";
 import { sessionRef, stayFactors } from "./facts";
 import { attributeRecovery, causeOf, RECOVERY_CAUSE_LABELS } from "./recovery";
-import { safetyOf } from "./safety";
+import { NO_WRITE_KEY, safetyOf, withKeyAccess, type Safety } from "./safety";
+import { keyAccess, type KeyAccess } from "@/lib/stripe-requirements";
 import { cooldownDays, DEFAULT_COOLDOWN_DAYS, guardrailBlock } from "./guardrails";
 import { inHoldout, liftOf, RECOVERY_WINDOW_DAYS, type Lift } from "./holdout";
 import { outcomeOf } from "./metrics";
@@ -147,11 +148,35 @@ export function setStripeForTests(f: ((workspaceId: number) => StripeApi | null)
   stripeOverride = f;
 }
 
-export async function stripeFor(workspaceId: number): Promise<StripeApi | null> {
-  if (stripeOverride) return stripeOverride(workspaceId);
+let accessOverride: KeyAccess | null = null;
+/** Tests only: answer stripeAccess with this (a read-only connection) while setStripeForTests serves the client. */
+export function setKeyAccessForTests(a: KeyAccess | null) {
+  accessOverride = a;
+}
+
+/**
+ * The Stripe client of a workspace, least privilege. `need: "read"` (the import, webhook processing, checks before an
+ * email, the reconciliation report) uses the read-only key when one is saved, else the write key. `need: "write"`
+ * (offers, cancelling, card-update pages, retries, comeback checkouts) uses only the write key: null without one.
+ */
+export async function stripeFor(workspaceId: number, need: "read" | "write" = "write"): Promise<StripeApi | null> {
+  if (stripeOverride) return need === "write" && accessOverride === "read" ? null : stripeOverride(workspaceId);
   if (env.demo) return new DemoStripe();
   const s = await connectionSecrets(workspaceId, "stripe");
-  return s.secretKey ? new RestStripe(s.secretKey) : null;
+  const key = need === "read" ? (s.readKey ?? s.secretKey) : s.secretKey;
+  return key ? new RestStripe(key) : null;
+}
+
+/** Which Stripe keys the workspace has saved: "write", "read" (only the read-only key) or "none". */
+export async function stripeAccess(workspaceId: number): Promise<KeyAccess> {
+  if (accessOverride) return accessOverride;
+  if (stripeOverride || env.demo) return "write";
+  return keyAccess(Object.keys(await connectionSecrets(workspaceId, "stripe")));
+}
+
+/** safetyOf plus what the saved keys allow: with only a read-only key, the write features are off. */
+export async function safetyFor(settings: Parameters<typeof safetyOf>[0] & { workspaceId: number }): Promise<Safety> {
+  return withKeyAccess(safetyOf(settings), await stripeAccess(settings.workspaceId));
 }
 
 /* ----------------------------------------------------------------------------------------------- customers */
@@ -286,7 +311,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   if (!settings) throw new FlowError("Unknown workspace. Check the data-workspace value of the embed script.", 404);
   if (!STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) throw new FlowError("Pass the Stripe customer id (cus_...).");
   if (input.subscription && (!STRIPE_ID.test(input.subscription) || !input.subscription.startsWith("sub_"))) throw new FlowError("Pass a Stripe subscription id (sub_...).");
-  const safety = safetyOf(settings);
+  const safety = await safetyFor(settings);
   if (safety.off.cancelFlow) {
     throw new FlowError(
       safety.fallbackUrl ? "Cancelling here is paused right now. You can cancel in the billing portal instead." : `Cancelling here is paused right now.${settings.supportEmail ? ` Write to ${settings.supportEmail} and we will cancel for you.` : " Please contact support to cancel."}`,
@@ -303,7 +328,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
     const resumed = await sessionForNonce(ws, signed.nonce);
     if (resumed) return resumed;
   }
-  const stripe = await stripeFor(ws);
+  const stripe = await stripeFor(ws, "read");
   if (!stripe) throw new FlowError("Stripe is not connected for this workspace yet.", 503);
   const info = await stripe.customer(input.customer);
   const subscription = signed.subscription;
@@ -420,7 +445,7 @@ export async function loadSession(sessionId: string) {
   const settings = await getSettings(s.workspaceId);
   const content = flow ? localize(flow, s.locale) : localize({ texts: (await import("./texts")).DEFAULT_TEXTS, reasons: [], offers: [], translations: {} }, "en");
   const expired = Date.now() - s.startedAt.getTime() > SESSION_TTL_MS;
-  return { session: s, flow, content, settings, expired, safety: safetyOf(settings) };
+  return { session: s, flow, content, settings, expired, safety: await safetyFor(settings) };
 }
 
 async function openSession(sessionId: string) {
@@ -902,7 +927,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
         .onConflictDoNothing()
         .returning({ id: failedPayments.id });
       if (inserted.length && !fromPayload) {
-        const stripe = await stripeFor(workspaceId).catch(() => null);
+        const stripe = await stripeFor(workspaceId, "read").catch(() => null);
         const reason = stripe ? await stripe.paymentFailureReason(str(o.id)!).catch(() => null) : null;
         if (reason) await db.update(failedPayments).set({ failureReason: reason.slice(0, 500) }).where(eq(failedPayments.id, inserted[0]!.id));
       }
@@ -981,7 +1006,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
           ),
         );
       const stripe = await stripeFor(workspaceId);
-      if (!stripe) return "stripe not connected";
+      if (!stripe) return (await stripeAccess(workspaceId)) === "read" ? "no Stripe write key: open invoices are not retried (Stripe's own retries continue)" : "stripe not connected";
       if (safetyOf(await getSettings(workspaceId)).shadow) {
         await addEvent(workspaceId, cid, "card_updated", `New payment method; shadow mode: would have retried ${open.length} open invoice${open.length === 1 ? "" : "s"}`);
         return `shadow mode: would retry ${open.length}`;
@@ -1031,7 +1056,7 @@ async function failedPaymentCustomer(workspaceId: number, customerStripe: string
   const [row] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
   // A first invoice is about one new subscription: a customer live on another one says nothing about it, so Stripe is asked.
   if (!firstInvoice && row && LIVE_STATUSES.includes(row.status)) return row.id;
-  const stripe = await stripeFor(workspaceId);
+  const stripe = await stripeFor(workspaceId, "read");
   if (!stripe) return firstInvoice ? FIRST : row ? "ignored: the customer has no live subscription" : "ignored: unknown customer";
   // Errors propagate: the event is logged as failed and Stripe retries it.
   const info = await customerOrGone(stripe, customerStripe);
@@ -1076,7 +1101,7 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   const neverStarted = NEVER_STARTED.includes(payloadStatus);
   const payloadEnded = !neverStarted && (ev.type === "customer.subscription.deleted" || ENDED_STATUSES.includes(payloadStatus));
   const ended = payloadEnded ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
-  const stripe = await stripeFor(workspaceId);
+  const stripe = await stripeFor(workspaceId, "read");
   if (stripe) {
     // Errors propagate: the event is logged as failed and Stripe retries it.
     const readAt = new Date();
@@ -1225,16 +1250,20 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
     .leftJoin(customers, eq(customers.id, failedPayments.customerId))
     .where(and(eq(failedPayments.status, "open"), lte(failedPayments.failedAt, now)));
   const settingsCache = new Map<number, Awaited<ReturnType<typeof getSettings>>>();
+  const safetyCache = new Map<number, Safety>();
   // Addresses that bounced hard or complained get no more email (docs/email-deliverability.md).
   const suppressed = await suppressedAmong(open.map((o) => o.email));
   for (const { fp, email, name } of open) {
     const settings = settingsCache.get(fp.workspaceId) ?? (await getSettings(fp.workspaceId));
     settingsCache.set(fp.workspaceId, settings);
     if (!settings.dunningEnabled) continue;
-    const safety = safetyOf(settings);
+    const safety = safetyCache.get(fp.workspaceId) ?? (await safetyFor(settings));
+    safetyCache.set(fp.workspaceId, safety);
     if (fp.holdout || safety.shadow || safety.off.recoveryEmails) {
       if (dueStep(settings.dunningSteps, Math.floor((now.getTime() - fp.failedAt.getTime()) / DAY), fp.emailsSent, fp.lastEmailAt ? (now.getTime() - fp.lastEmailAt.getTime()) / DAY : null) !== null)
-        result.skipped.push(`${fp.invoiceId}: ${fp.holdout ? "holdout group: no OpenRetain email" : safety.shadow ? "shadow mode: would send a recovery email" : "recovery emails are switched off"}`);
+        result.skipped.push(
+          `${fp.invoiceId}: ${fp.holdout ? "holdout group: no OpenRetain email" : safety.shadow ? "shadow mode: would send a recovery email" : safety.keyOff.includes("recoveryEmails") ? `recovery emails are off: ${NO_WRITE_KEY}` : "recovery emails are switched off"}`,
+        );
       continue;
     }
     if (!email) {
@@ -1252,7 +1281,7 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
     if (step === null) continue;
     const tpl = [...settings.dunningSteps].sort((a, b) => a.day - b.day)[step]!;
     // Stripe does not promise event order: ask for the invoice before emailing, and close rows that are settled.
-    const stripe = await stripeFor(fp.workspaceId);
+    const stripe = await stripeFor(fp.workspaceId, "read");
     if (!stripe) {
       result.skipped.push(`${fp.invoiceId}: Stripe is not connected, so the invoice cannot be checked before emailing`);
       continue;
@@ -1342,7 +1371,7 @@ export async function paymentStatus(input: { publicId: string; customer: string;
   if (!input.publicId || !STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) return NOT_FAILING;
   const settings = await settingsByPublicId(input.publicId);
   if (!settings || !(await checkSignature(settings, input.customer, null, input.hash, now)).ok) return NOT_FAILING;
-  const safety = safetyOf(settings);
+  const safety = await safetyFor(settings);
   if (safety.shadow || safety.off.paymentBanner) return NOT_FAILING;
   const db = await getDb();
   const [row] = await db
@@ -1504,9 +1533,11 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
   for (const settings of all) {
     const lc = lifecycleOf(settings.lifecycle);
     if (!lc.cardExpiry.enabled && !lc.pauseEnding.enabled && !lc.winback.enabled) continue;
-    const safety = safetyOf(settings);
+    const safety = await safetyFor(settings);
     if (safety.shadow || safety.off.lifecycleEmails) {
-      result.skipped.push(`workspace ${settings.publicId}: ${safety.shadow ? "shadow mode: lifecycle emails are not sent" : "lifecycle emails are switched off"}`);
+      result.skipped.push(
+        `workspace ${settings.publicId}: ${safety.shadow ? "shadow mode: lifecycle emails are not sent" : safety.keyOff.includes("lifecycleEmails") ? `lifecycle emails are off: ${NO_WRITE_KEY}` : "lifecycle emails are switched off"}`,
+      );
       continue;
     }
     const ws = settings.workspaceId;
@@ -1601,7 +1632,7 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
           result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the unsubscribe link of the win-back email cannot be built`);
           continue;
         }
-        const stripe = stripeCache.has(ws) ? stripeCache.get(ws)! : await stripeFor(ws);
+        const stripe = stripeCache.has(ws) ? stripeCache.get(ws)! : await stripeFor(ws, "read");
         stripeCache.set(ws, stripe);
         if (!stripe) {
           result.skipped.push(`${c.stripeId}: Stripe is not connected, so the win-back cannot be checked against Stripe`);

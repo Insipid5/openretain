@@ -30,7 +30,7 @@ import { getMailer, mailerLabel } from "@/lib/mail";
 import { deliveryLog } from "@/lib/notify/webhooks";
 import { digestInput, lastWebhookAt } from "@/lib/notify/send";
 import { buildDigest, lastWeek } from "@/lib/notify/digest";
-import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
+import { keyAccess, missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
 import { CRON_JOBS, JOB_LABELS, scheduledJobs, staleHours, type JobHealth } from "@/lib/jobs";
 
 /*
@@ -74,7 +74,7 @@ export const currencyStatus = cache(async () => {
 /** Connection status for every provider: values and NAMES of saved secrets only. */
 /** The public demo looks like a connected install: Stripe and Slack saved (masked), the generic webhook left for you. */
 const DEMO_CONNECTIONS: Record<string, Pick<ConnectionView, "savedSecrets" | "masks">> = {
-  stripe: { savedSecrets: ["secretKey", "webhookSecret"], masks: { secretKey: "rk_live_••••4f2a", webhookSecret: "whsec_••••9c1d" } },
+  stripe: { savedSecrets: ["readKey", "secretKey", "webhookSecret"], masks: { secretKey: "rk_live_••••4f2a", readKey: "rk_live_••••7b30", webhookSecret: "whsec_••••9c1d" } },
   slack: { savedSecrets: ["webhookUrl"], masks: { webhookUrl: "https://hooks.slack.com/services/T0••••/B0••••" } },
 };
 
@@ -596,7 +596,7 @@ export const installData = cache(async () => {
   const secret = v.kind === "demo" ? "sk_ret_demo_placeholder_not_a_real_secret" : v.canEdit ? secretFor(settings.publicId, settings.embedKeyVersion) : null;
   // The demo is shown as a connected install (see DEMO_CONNECTIONS).
   if (v.kind === "demo") return { settings, secret, stripeConnected: true, webhookConnected: true };
-  return { settings, secret, stripeConnected: stripe.savedSecrets.includes("secretKey"), webhookConnected: stripe.savedSecrets.includes("webhookSecret") };
+  return { settings, secret, stripeConnected: keyAccess(stripe.savedSecrets) !== "none", webhookConnected: stripe.savedSecrets.includes("webhookSecret") };
 });
 
 export const workspaceSettings = cache(async () => {
@@ -846,7 +846,8 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
     mail = { status: "bad", detail: err instanceof Error ? err.message : String(err) };
   }
   if (demo) mail = { status: "ok", detail: "Brevo sends as Acme Analytics <billing@acme-analytics.example>." };
-  const stripeKey = demo || stripe.savedSecrets.includes("secretKey");
+  const access = demo ? "write" : keyAccess(stripe.savedSecrets);
+  const stripeKey = access !== "none";
   const whsec = demo || stripe.savedSecrets.includes("webhookSecret");
   const ageH = last ? (Date.now() - last.getTime()) / 3_600_000 : null;
   const embedAt = embed?.at ? new Date(embed.at) : null;
@@ -878,11 +879,13 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
     {
       id: "stripe-key",
       label: "Stripe key",
-      status: stripeKey ? "ok" : "bad",
-      detail: stripeKey
-        ? "Saved (encrypted). Offers are applied and cancellations made in Stripe."
+      status: access === "write" ? "ok" : access === "read" ? "warn" : "bad",
+      detail: access === "write"
+        ? `Saved (encrypted)${stripe.savedSecrets.includes("readKey") ? ", with a separate read-only key for the import, webhooks and reports" : ""}. Offers are applied and cancellations made in Stripe.`
+        : access === "read"
+        ? "Read-only key only: the import, dashboards, webhooks and the reconciliation report work; the cancel flow, save offers, recovery and lifecycle emails and the payment banner are off until a write key is added."
         : "Not saved: cancel flows cannot open, and a customer OpenRetain does not know yet cannot be read from Stripe, so their failed payments and new subscriptions are ignored (no recovery email).",
-      fix: stripeKey ? undefined : { href: "/connections", label: "Connect Stripe" },
+      fix: access === "write" ? undefined : { href: "/connections", label: access === "read" ? "Add a write key" : "Connect Stripe" },
     },
     {
       id: "webhook-secret",
@@ -1010,7 +1013,7 @@ export const stripeImportData = cache(async () => {
   }
   const row = await stripeSyncState(v.workspaceId);
   return {
-    connected: stripe.savedSecrets.includes("secretKey"),
+    connected: keyAccess(stripe.savedSecrets) !== "none",
     lastFullAt: row?.lastFullAt ?? null,
     lastRunAt: row?.lastRunAt ?? null,
     inProgress: Boolean(row?.cursor),

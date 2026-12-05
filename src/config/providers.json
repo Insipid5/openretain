@@ -4,12 +4,12 @@
     {
       "id": "stripe",
       "name": "Stripe",
-      "description": "Reads the customer who clicks Cancel, applies the offer they accept (coupon, pause, plan switch, trial), cancels at period end, and receives failed-payment webhooks.",
+      "description": "Reads the customer who clicks Cancel, applies the offer they accept (coupon, pause, plan switch, trial), cancels at period end, and receives failed-payment webhooks. Least privilege: an optional read-only key serves the import, webhooks and reports, and the write key is only needed by the features that change something in Stripe.",
       "allowHostSuffixes": [],
       "fields": [
         {
           "name": "secretKey",
-          "label": "Restricted API key",
+          "label": "Restricted API key (write)",
           "kind": "secret",
           "placeholder": "rk_live_... or rk_test_...",
           "help": [
@@ -22,10 +22,32 @@
               "text": "Give it {stripePermissions}. Leave everything else at None."
             },
             {
-              "text": "Copy the key (it starts with rk_). Use a test-mode key (rk_test_) first: every flow then runs against test data."
+              "text": "Copy the key (it starts with rk_). Use a test-mode key (rk_test_) first: every flow then runs against test data. Without a write key, the cancel flow, save offers, recovery and lifecycle emails and the payment banner stay off."
             }
           ],
-          "pattern": "^(rk|sk)_(live|test)_[A-Za-z0-9]{10,}$"
+          "pattern": "^(rk|sk)_(live|test)_[A-Za-z0-9]{10,}$",
+          "optional": true
+        },
+        {
+          "name": "readKey",
+          "label": "Read-only restricted key (optional)",
+          "kind": "secret",
+          "optional": true,
+          "placeholder": "rk_live_... or rk_test_...",
+          "help": [
+            {
+              "text": "In Stripe, open Developers › API keys and click Create restricted key.",
+              "href": "https://dashboard.stripe.com/apikeys/create",
+              "linkText": "Create restricted key"
+            },
+            {
+              "text": "Give it {stripeReadPermissions}. Leave everything else at None."
+            },
+            {
+              "text": "Copy the key (it starts with rk_, from the same mode as the write key). The customer import, dashboards, webhook processing and the reconciliation report then use it, and the write key is used only to change something in Stripe. Alone, it runs OpenRetain read-only."
+            }
+          ],
+          "pattern": "^rk_(live|test)_[A-Za-z0-9]{10,}$"
         },
         {
           "name": "webhookSecret",
@@ -47,6 +69,10 @@
           ],
           "pattern": "^whsec_[A-Za-z0-9+/=]{10,}$"
         }
+      ],
+      "needsOneOf": [
+        "secretKey",
+        "readKey"
       ]
     },
     {

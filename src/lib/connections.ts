@@ -91,7 +91,13 @@ export async function connectionView(workspaceId: number, providerId: string): P
 }
 
 /** Validates the form against the provider's fields. Pure, so it is unit-tested. */
-export function validateConnectionInput(provider: Provider, form: Record<string, string>, saved: string[]): { values: Record<string, string>; secrets: Record<string, string> } {
+export function validateConnectionInput(
+  provider: Provider,
+  form: Record<string, string>,
+  saved: string[],
+  /** The saved secrets themselves (server side only), for checks across fields such as the Stripe keys' mode. */
+  savedSecret?: Record<string, string>,
+): { values: Record<string, string>; secrets: Record<string, string> } {
   const values: Record<string, string> = {};
   const secrets: Record<string, string> = {};
   for (const f of provider.fields) {
@@ -99,12 +105,23 @@ export function validateConnectionInput(provider: Provider, form: Record<string,
     if (f.kind === "secret") {
       if (raw && f.pattern && !new RegExp(f.pattern).test(raw)) throw new ConnectionInputError(`${f.label} does not look right. "Where do I find this?" shows where to copy it from.`);
       if (raw) secrets[f.name] = raw;
-      else if (!saved.includes(f.name)) throw new ConnectionInputError(`Paste the ${f.label}.`);
+      else if (!saved.includes(f.name) && !f.optional) throw new ConnectionInputError(`Paste the ${f.label}.`);
       continue;
     }
     if (!raw) throw new ConnectionInputError(`Fill in ${f.label}.`);
     if (f.pattern && !new RegExp(f.pattern).test(raw)) throw new ConnectionInputError(`${f.label} does not look right. "Where do I find this?" shows where to copy it from.`);
     values[f.name] = f.kind === "url" ? parseSafeUrl(raw, provider.allowHostSuffixes).origin : raw;
+  }
+  if (provider.needsOneOf?.length && !provider.needsOneOf.some((n) => secrets[n] || saved.includes(n))) {
+    const labels = provider.needsOneOf.map((n) => provider.fields.find((f) => f.name === n)?.label.replace(/ \(optional\)$/, "") ?? n);
+    throw new ConnectionInputError(`Paste the ${labels[0]}${labels.length > 1 ? ` or the ${labels.slice(1).join(" or the ")}` : ""}.`);
+  }
+  // Stripe: a read-only key and a write key of different modes would read one account's data and write to another's.
+  if (provider.id === "stripe" && (secrets.secretKey || secrets.readKey)) {
+    const mode = (k: string | undefined) => (k ? (k.includes("_live_") ? "live" : "test") : null);
+    const w = mode(secrets.secretKey ?? savedSecret?.secretKey);
+    const r = mode(secrets.readKey ?? savedSecret?.readKey);
+    if (w && r && w !== r) throw new ConnectionInputError("The read-only key and the write key must both be live keys or both be test keys.");
   }
   return { values, secrets };
 }
@@ -115,7 +132,7 @@ export async function saveConnection(workspaceId: number, providerId: string, fo
   const db = await getDb();
   const [row] = await db.select().from(connections).where(and(eq(connections.workspaceId, workspaceId), eq(connections.provider, providerId)));
   const old = decodeSecrets(row?.secretsEncrypted ?? null);
-  const { values, secrets } = validateConnectionInput(provider, form, Object.keys(old));
+  const { values, secrets } = validateConnectionInput(provider, form, Object.keys(old), old);
   const merged = { ...old, ...secrets };
   const data = { values, secretsEncrypted: encrypt(JSON.stringify(merged), appSecret()), status: "saved", updatedAt: new Date() };
   if (row) await db.update(connections).set(data).where(eq(connections.id, row.id));

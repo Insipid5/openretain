@@ -70,3 +70,73 @@ export function eventSentence(types: readonly string[] = WEBHOOK_EVENT_TYPES): s
 export function missingEventTypes(seen: readonly string[]): string[] {
   return WEBHOOK_EVENT_TYPES.filter((t) => !seen.includes(t));
 }
+
+/* ------------------------------------------------------------------------------------- least-privilege keys */
+
+/**
+ * Two keys, least privilege: an optional read-only restricted key (`readKey`) for the import, analytics, webhook
+ * processing and the reconciliation report, and the write key (`secretKey`) that only the features that change
+ * something in Stripe need. With only a read-only key saved, those write features are switched off (see
+ * `featuresOffWithoutWriteKey`) and the Connections and Safety pages say why.
+ */
+export type KeyAccess = "none" | "read" | "write";
+
+/** What the saved secrets allow: "write" with a write key (which reads too), "read" with only the read-only key. */
+export function keyAccess(savedSecrets: readonly string[]): KeyAccess {
+  if (savedSecrets.includes("secretKey")) return "write";
+  if (savedSecrets.includes("readKey")) return "read";
+  return "none";
+}
+
+/** Every permission the read-only key needs: Read on each resource OpenRetain reads, nothing else. */
+export const READ_KEY_PERMISSIONS: readonly KeyPermission[] = [
+  { resource: "Customers", access: "Read", why: "the customer import and the customer who clicks Cancel", probe: "/customers?limit=1" },
+  { resource: "Subscriptions", access: "Read", why: "status, plan, pause and MRR of every subscription", probe: "/subscriptions?limit=1" },
+  { resource: "Coupons", access: "Read", why: "the discounts on each subscription (MRR and when a discount ends)", probe: "/coupons?limit=1" },
+  { resource: "Invoices", access: "Read", why: "failed payments and checking an invoice before each recovery email", probe: "/invoices?limit=1" },
+  { resource: "Products", access: "Read", why: "plan names", probe: "/products?limit=1" },
+  { resource: "PaymentMethods", access: "Read", why: "the default card's expiry (the at-risk score)", probe: "/payment_methods?limit=1" },
+  { resource: "PaymentIntents", access: "Read", why: "the bank's decline message of a failed payment", probe: "/payment_intents?limit=1" },
+];
+
+/** Kill switch names (src/db/schema.ts KILL_SWITCHES), as strings so this file stays free of server imports. */
+type Switch = "cancelFlow" | "cancelOffers" | "recoveryEmails" | "paymentBanner" | "lifecycleEmails";
+
+export interface StripeFeature {
+  id: string;
+  name: string;
+  /** The key the feature uses. */
+  key: "read" | "write";
+  /** The permissions it needs, as Stripe's "Create restricted key" page names them. */
+  permissions: readonly { resource: string; access: "Read" | "Write" }[];
+  /** The kill switches that are forced off when this write feature has no write key. */
+  switches: readonly Switch[];
+}
+
+const R = (resource: string) => ({ resource, access: "Read" as const });
+const W = (resource: string) => ({ resource, access: "Write" as const });
+
+/** Every feature that talks to Stripe, and what it needs (Connections page, README "Connect Stripe"). */
+export const STRIPE_FEATURES: readonly StripeFeature[] = [
+  { id: "import", name: "Customer import, dashboards and the at-risk score", key: "read", permissions: [R("Customers"), R("Subscriptions"), R("Coupons"), R("Products"), R("PaymentMethods")], switches: [] },
+  { id: "webhooks", name: "Webhook events (statuses, failed payments, decline reasons)", key: "read", permissions: [R("Customers"), R("Subscriptions"), R("Invoices"), R("PaymentIntents")], switches: [] },
+  { id: "reconcile", name: "Reconciliation report", key: "read", permissions: [R("Customers"), R("Subscriptions")], switches: [] },
+  { id: "cancel", name: "Cancel flow and save offers (discount, pause, plan switch, trial, cancel at period end)", key: "write", permissions: [W("Subscriptions"), W("Coupons"), R("Customers"), R("Products")], switches: ["cancelFlow", "cancelOffers"] },
+  { id: "recovery", name: "Recovery emails, the payment banner, the update-card page and the retry after a new card", key: "write", permissions: [W("Invoices"), W("Customer portal"), R("PaymentIntents")], switches: ["recoveryEmails", "paymentBanner"] },
+  { id: "lifecycle", name: "Card-expiry and pause-ending emails, win-back comeback checkout", key: "write", permissions: [W("Customer portal"), W("Checkout Sessions"), W("Coupons")], switches: ["lifecycleEmails"] },
+];
+
+/**
+ * The kill switches forced off by the keys saved: with only a read-only key, every write feature. With no key at all
+ * nothing is forced (the features then say "Stripe is not connected" on their own), and a write key allows everything.
+ */
+export function featuresOffWithoutWriteKey(access: KeyAccess): Switch[] {
+  if (access !== "read") return [];
+  return [...new Set(STRIPE_FEATURES.flatMap((f) => f.switches))];
+}
+
+/** "Write: Subscriptions, Coupons; Read: Customers" of one feature. */
+export function featurePermissionText(f: StripeFeature): string {
+  const of = (a: "Read" | "Write") => f.permissions.filter((p) => p.access === a).map((p) => p.resource);
+  return [of("Write").length ? `Write: ${of("Write").join(", ")}` : "", of("Read").length ? `Read: ${of("Read").join(", ")}` : ""].filter(Boolean).join("; ");
+}

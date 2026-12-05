@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { GuardrailsForm, HoldoutForm, HorizonForm, SafetyForm } from "@/components/safety-forms";
 import { horizonOf } from "@/lib/retention/bandit";
@@ -5,9 +6,9 @@ import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { brand } from "@/config/brand";
 import { KILL_SWITCHES } from "@/db/schema";
 import { requireViewer } from "@/lib/auth";
-import { getSettings } from "@/lib/retention/service";
+import { getSettings, safetyFor } from "@/lib/retention/service";
 import { cooldownDays, describeGuardrails } from "@/lib/retention/guardrails";
-import { KILL_LABELS, safetyOf } from "@/lib/retention/safety";
+import { KILL_LABELS } from "@/lib/retention/safety";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Safety" };
@@ -15,7 +16,7 @@ export const metadata = { title: "Safety" };
 export default async function SafetyPage() {
   const v = await requireViewer();
   const settings = await getSettings(v.workspaceId);
-  const safety = safetyOf(settings);
+  const safety = await safetyFor(settings);
   const stored = settings.safety ?? {};
   const offNow = KILL_SWITCHES.filter((k) => safety.off[k]);
   const g = stored.guardrails;
@@ -31,6 +32,12 @@ export default async function SafetyPage() {
         <Notice tone="warn" role="status" className="mb-5" data-testid="safety-status">
           {safety.shadow ? "Shadow mode is on: nothing is written to Stripe and no customer email is sent. " : ""}
           {offNow.length ? `Switched off: ${offNow.map((k) => KILL_LABELS[k].label.toLowerCase()).join(", ")}.` : ""}
+          {safety.keyOff.length ? (
+            <span data-testid="safety-key-off">
+              {" "}
+              Only a read-only Stripe key is saved, so {safety.keyOff.map((k) => KILL_LABELS[k].label.toLowerCase()).join(", ")} stay off until a write key is added under <Link href="/connections">Connections</Link>.
+            </span>
+          ) : null}
         </Notice>
       ) : null}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">

@@ -24,6 +24,11 @@ else stays at None). **Data health › Check the key** tells you which read perm
 | PaymentMethods | Read | the default card's expiry (card-expiry emails and the at-risk score) |
 | PaymentIntents | Read | the bank's decline message of a failed payment |
 
+Optionally, save a second **read-only restricted key** (Read on Customers, Subscriptions, Coupons, Invoices, Products,
+PaymentMethods and PaymentIntents) under Connections. The import, webhook processing and the reconciliation report then
+use it, and the key above is only used to write. With the read-only key alone, the cancel flow, save offers, recovery
+and lifecycle emails and the payment banner stay off. The per-feature table is in the README, "Connect Stripe".
+
 ### The webhook endpoint
 
 The **Install** page shows your endpoint, which looks like:

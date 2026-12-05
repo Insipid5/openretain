@@ -111,7 +111,7 @@ export async function syncStripeCustomers(workspaceId: number, opts: SyncOptions
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const deadline = clock() + (opts.budgetMs ?? RUN_BUDGET_MS);
   const maxPages = opts.maxPages ?? Number.POSITIVE_INFINITY;
-  const stripe = opts.stripe !== undefined ? opts.stripe : await stripeFor(workspaceId);
+  const stripe = opts.stripe !== undefined ? opts.stripe : await stripeFor(workspaceId, "read");
   if (!stripe || stripe.mode === "demo") return { status: "skipped", written: 0, pages: 0, message: "Stripe is not connected." };
   const db = await getDb();
   const row = await ensureRow(workspaceId);

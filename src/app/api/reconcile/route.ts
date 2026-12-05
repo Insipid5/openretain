@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Unauthorized" }, { status: 403 });
   }
-  const stripe = await stripeFor(viewer.workspaceId);
+  const stripe = await stripeFor(viewer.workspaceId, "read");
   if (!stripe || stripe.mode === "demo") return NextResponse.json({ error: "Connect a Stripe key first (Connections): there is nothing to compare with." }, { status: 409 });
   const limit = Number(req.nextUrl.searchParams.get("limit") ?? "") || undefined;
   const report = await reconcileWorkspace(viewer.workspaceId, stripe, { limit });

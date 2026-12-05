@@ -17,6 +17,7 @@ import { replayStripeEvent, ReplayError } from "@/lib/retention/webhook-log";
 import { requestStripeSync, syncStripeCustomers } from "@/lib/retention/sync";
 import { connectionSecrets } from "@/lib/connections";
 import { RestStripe } from "@/lib/stripe";
+import { READ_KEY_PERMISSIONS, STRIPE_KEY_PERMISSIONS } from "@/lib/stripe-requirements";
 import type { ActionState } from "./actions";
 
 function fail(err: unknown): ActionState {
@@ -175,19 +176,33 @@ export async function syncStripeNowAction(): Promise<ActionState> {
   }
 }
 
-/** Data health > Check the key: one cheap read per permission the restricted key needs; names the missing ones. */
+/**
+ * Data health > Check the key: one cheap read per permission each saved restricted key needs (the write key, and the
+ * read-only key when there is one); names the missing ones. Admins only.
+ */
 export async function checkStripeKeyAction(): Promise<ActionState> {
   try {
     const v = await requireAdmin();
-    const key = (await connectionSecrets(v.workspaceId, "stripe")).secretKey;
-    if (!key) return { error: "No Stripe key is saved yet. Add one under Connections." };
-    const checks = await new RestStripe(key).checkPermissions();
-    const missing = checks.filter((c) => c.ok === false).map((c) => `${c.resource} (${c.access})`);
-    const unknown = checks.filter((c) => c.ok === null).map((c) => c.resource);
-    if (missing.length) return { error: `The key is missing: ${missing.join(", ")}. Edit the restricted key in Stripe and add them.${unknown.length ? ` Could not check: ${unknown.join(", ")}.` : ""}` };
+    const s = await connectionSecrets(v.workspaceId, "stripe");
+    if (!s.secretKey && !s.readKey) return { error: "No Stripe key is saved yet. Add one under Connections." };
+    const missing: string[] = [];
+    const unknown: string[] = [];
+    for (const [label, key, perms] of [
+      ["write key", s.secretKey, STRIPE_KEY_PERMISSIONS],
+      ["read-only key", s.readKey, READ_KEY_PERMISSIONS],
+    ] as const) {
+      if (!key) continue;
+      const checks = await new RestStripe(key).checkPermissions(perms);
+      missing.push(...checks.filter((c) => c.ok === false).map((c) => `${c.resource} (${c.access}, ${label})`));
+      unknown.push(...checks.filter((c) => c.ok === null).map((c) => `${c.resource} (${label})`));
+    }
+    if (missing.length) return { error: `Missing: ${missing.join(", ")}. Edit the restricted key in Stripe and add them.${unknown.length ? ` Could not check: ${unknown.join(", ")}.` : ""}` };
+    const which = s.secretKey && s.readKey ? "Both keys can" : s.readKey ? "The read-only key can" : "The key can";
     return {
       ok: true,
-      message: `The key can read everything OpenRetain needs${unknown.length ? ` (could not check ${unknown.join(", ")})` : ""}. Write access is checked by Stripe the first time an offer or link uses it.`,
+      message: `${which} read everything OpenRetain needs${unknown.length ? ` (could not check ${unknown.join(", ")})` : ""}. ${
+        s.secretKey ? "Write access is checked by Stripe the first time an offer or link uses it." : "No write key is saved: the cancel flow, save offers, recovery and lifecycle emails and the payment banner are off."
+      }`,
     };
   } catch (err) {
     return fail(err);
