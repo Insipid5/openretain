@@ -34,6 +34,16 @@ Security and fixes:
   API rate limits per token; one Stripe requirement list (`src/lib/stripe-requirements.ts`) drives the Connections
   help, the Install page, Data health and `docs/webhooks.md`.
 - A failed payment's reason comes from the payment intent's last payment error.
+- Stripe events are ordered per customer by their own time, so a late or replayed event never undoes newer state; the
+  customer import backs off on rate limits, shrinks its page on slow answers and works within a time budget per run.
+
+Upgrading from 0.1.0:
+- **Lifecycle emails start off.** Turn card-expiry and pause-ending emails on under Emails; nothing is mailed before
+  that. The first Stripe import marks emails that were already due as handled, so connecting Stripe never mails your
+  whole customer base at once.
+- **Win-back emails need your postal address** (`{address}` placeholder) and an `{unsubscribe}` link before they can be
+  turned on.
+- The alert key format changed: a flow cancellation alerted in the 48 hours before the upgrade may be alerted once more.
 
 Docs: README, landing page and every screenshot, banner, social preview and demo GIF regenerated for 0.2.0.
 
