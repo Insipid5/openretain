@@ -8,7 +8,7 @@ import {
   saveCurrencyAction,
   type ActionState,
 } from "@/app/actions";
-import { acceptInviteAction, loginAction, verifySecondFactorAction } from "@/app/auth-actions";
+import { acceptInviteAction, loginAction, setupAction, verifySecondFactorAction } from "@/app/auth-actions";
 import { changePasswordAction, changeRoleAction, confirmTotpAction, disableTotpAction, inviteAction, removeMemberAction, startTotpAction } from "@/app/team-actions";
 import type { Provider, ProviderField } from "@/config/providers";
 import { pendingDraft } from "@/lib/form-draft";
@@ -57,6 +57,34 @@ export function LoginForm({ bootstrap }: { bootstrap: boolean }) {
       </label>
       <Button type="submit" size="lg" disabled={pending}>
         Sign in
+      </Button>
+    </form>
+  );
+}
+
+/** First-owner setup with the setup token from the server log (or SETUP_TOKEN). Shown only while no account exists. */
+export function SetupForm() {
+  const [state, action, pending] = useActionState<ActionState, FormData>(setupAction, {});
+  return (
+    <form className="stack" action={action} data-form="setup">
+      <p className="hint">
+        This server has no accounts yet. Enter the one-time setup token from the server log (or the SETUP_TOKEN you set) to create the owner account. Setup closes once the owner exists.
+      </p>
+      <FormMessage state={state} />
+      <label>
+        Setup token <input name="token" autoComplete="off" required />
+      </label>
+      <label>
+        Your name <input name="name" autoComplete="name" />
+      </label>
+      <label>
+        Email <input name="email" type="email" autoComplete="username" required />
+      </label>
+      <label>
+        New password <input name="password" type="password" autoComplete="new-password" required minLength={12} />
+      </label>
+      <Button type="submit" size="lg" disabled={pending}>
+        Create the owner account
       </Button>
     </form>
   );

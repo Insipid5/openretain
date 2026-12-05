@@ -4,12 +4,11 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
-import { apiTokens, invites, memberships, users } from "@/db/schema";
+import { invites, memberships, users } from "@/db/schema";
 import type { ActionState } from "@/app/actions";
 import { audit } from "@/lib/audit";
 import {
   endSession,
-  ensureWorkspace,
   hashToken,
   markUsersExist,
   pendingSecondFactorUser,
@@ -20,6 +19,7 @@ import {
 import { decryptAny, safeEqual } from "@/lib/crypto";
 import { appSecrets, env } from "@/lib/env";
 import { clientKey, LoginThrottle } from "@/lib/login-throttle";
+import { BootstrapError, createFirstOwner, setupOwner } from "@/lib/bootstrap";
 import { dummyHash, hashPassword, passwordProblem, verifyPassword } from "@/lib/password";
 import { consumeRecoveryCode, verifyTotp } from "@/lib/totp";
 
@@ -63,17 +63,16 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
         fail();
         return { error: "That email or password is not correct." } as ActionState;
       }
-      const ws = await ensureWorkspace();
-      const [owner] = await db
-        .insert(users)
-        .values({ email, name: email.split("@")[0]!, passwordHash: await hashPassword(password) })
-        .returning({ id: users.id });
-      await db.insert(memberships).values({ userId: owner!.id, workspaceId: ws.id, role: "owner" });
-      markUsersExist();
-      // API tokens made before there were accounts have no creator to check: they end with that mode (v2 review P2 20).
-      await db.update(apiTokens).set({ revokedAt: new Date() }).where(and(isNull(apiTokens.createdBy), isNull(apiTokens.revokedAt)));
-      await audit({ user: { id: owner!.id, email, name: email, totpEnabled: false }, workspaceId: ws.id }, "owner.created");
-      return { userId: owner!.id, totp: false };
+      let owner: { id: number; workspaceId: number };
+      try {
+        // Atomic: a second first sign-in at the same moment finds the owner and goes on as a normal sign-in.
+        owner = await createFirstOwner(email, email.split("@")[0]!, password);
+      } catch (err) {
+        if (err instanceof BootstrapError) return { error: err.message } as ActionState;
+        throw err;
+      }
+      await audit({ user: { id: owner.id, email, name: email, totpEnabled: false }, workspaceId: owner.workspaceId }, "owner.created");
+      return { userId: owner.id, totp: false };
     }
     const [user] = await db.select().from(users).where(eq(users.email, email));
     const ok = user ? await verifyPassword(password, user.passwordHash) : (await verifyPassword(password, await dummyHash()), false);
@@ -91,6 +90,34 @@ export async function loginAction(_: ActionState, form: FormData): Promise<Actio
     redirect("/login/verify");
   }
   await startSession(userId);
+  redirect("/");
+}
+
+/**
+ * Private first-owner setup without ADMIN_PASSWORD: the setup token (SETUP_TOKEN, or the one-time token the server
+ * printed to its log), an email and a new password create the owner. Closed once any account exists.
+ */
+export async function setupAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  const name = String(form.get("name") ?? "").trim().slice(0, 80);
+  const password = String(form.get("password") ?? "");
+  const token = String(form.get("token") ?? "");
+  if (!EMAIL_RE.test(email)) return { error: "Enter your email address." };
+  const result = await throttled(async (fail) => {
+    try {
+      const owner = await setupOwner({ token, email, name, password });
+      await audit({ user: { id: owner.id, email, name: name || email, totpEnabled: false }, workspaceId: owner.workspaceId }, "owner.created", "setup token");
+      return { userId: owner.id };
+    } catch (err) {
+      if (err instanceof BootstrapError) {
+        fail();
+        return { error: err.message };
+      }
+      throw err;
+    }
+  });
+  if ("error" in result) return { error: result.error };
+  await startSession(result.userId);
   redirect("/");
 }
 

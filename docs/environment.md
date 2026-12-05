@@ -3,7 +3,10 @@
 | Variable | Needed | What it does |
 |---|---|---|
 | `APP_SECRET` | production | Encrypts stored secrets (AES-256-GCM) and signs the 2FA step. Generate with `openssl rand -base64 32` and keep it: if it changes, stored secrets become unreadable. A production server refuses to start without it. |
-| `ADMIN_PASSWORD` | first start | The first sign-in with any email and this password creates the owner account and the first workspace. Afterwards accounts sign in with their own passwords; owners invite the rest of the team. At least 12 characters. |
+| `ADMIN_PASSWORD` | first start (or the setup token) | The first sign-in with any email and this password creates the owner account and the first workspace. Afterwards it is ignored: accounts sign in with their own passwords and owners invite the rest of the team. At least 12 characters. |
+| `SETUP_TOKEN` | optional | Another private way to create the owner: the login page of a server without accounts asks for this token, an email and a new password. Without `ADMIN_PASSWORD` and `SETUP_TOKEN`, a production server prints a one-time setup token to its log at startup instead (it changes on every restart; set `SETUP_TOKEN` when several instances share one database). Ignored once the owner exists. At least 16 characters. |
+| `APP_SECRET_PREVIOUS` | during a rotation | The previous `APP_SECRET` while you rotate it: stored secrets encrypted with it are still read and the scheduled job re-encrypts them with the new one; links signed with it still work. Remove it once the rotation is done ([operations.md](operations.md#rotating-secrets)). |
+| `LEGACY_LINK_HASHES` | optional | `off` refuses legacy customer hashes (an HMAC of the customer id alone) in every workspace; only link tokens open the cancel flow and the banner. |
 | `DATABASE_URL` | optional | Postgres connection string. Empty = embedded database (PGlite) in `DATA_DIR`. |
 | `DATA_DIR` | optional | Where the embedded database lives (default `./data`, `/data` in Docker). |
 | `WORKSPACES` | optional | `multi` lets owners add workspaces (one per store, client or team), each with its own members, currency and connections. |

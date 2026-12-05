@@ -3,6 +3,11 @@
 ## Unreleased
 
 Production safety:
+- **Private first-owner setup, closed afterwards.** Next to `ADMIN_PASSWORD`, a server without accounts accepts a
+  setup token: `SETUP_TOKEN`, or a one-time token it prints to its log at startup when neither is set (production used
+  to refuse every sign-in until `ADMIN_PASSWORD` was set). The owner is created under a database lock, so two first
+  sign-ins at once create one owner. Once the owner exists, `ADMIN_PASSWORD` and `SETUP_TOKEN` are ignored and the
+  generated token is forgotten; new people join by invitation only.
 - **Expiring, scoped, single-session customer links.** The `hash` that opens the cancel flow and the payment banner
   can now be a link token, `t1.<claims>.<signature>`: it names the customer and optionally one subscription, expires
   (at most 7 days ahead) and carries a nonce. One token opens one cancel session: opened again it resumes that session

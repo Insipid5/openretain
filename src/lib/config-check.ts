@@ -24,6 +24,9 @@ export function productionConfigErrors(e: Record<string, string | undefined> = p
   if (e.ADMIN_PASSWORD && e.ADMIN_PASSWORD.length < MIN_PASSWORD_LENGTH) {
     errors.push(`ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
+  if (e.SETUP_TOKEN && e.SETUP_TOKEN.length < 16) {
+    errors.push("SETUP_TOKEN must be at least 16 characters (it creates the owner account). Leave it unset to get a one-time token in the server log.");
+  }
   return errors;
 }
 

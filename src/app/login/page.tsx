@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { LoginForm } from "@/components/forms";
+import { LoginForm, SetupForm } from "@/components/forms";
 import { brand } from "@/config/brand";
 import { authMode, isSignedIn, usersExist } from "@/lib/auth";
 import { themeSlots } from "@/themes/slots";
@@ -15,7 +15,7 @@ export default async function LoginPage() {
     <main>
       <LoginFrame title={`Sign in to ${brand.name}`}>
         {mode === "locked" ? (
-          <p className="text-fg-2">This server has no accounts yet. Set ADMIN_PASSWORD and restart, then sign in to create the owner.</p>
+          <SetupForm />
         ) : (
           <LoginForm bootstrap={!(await usersExist())} />
         )}

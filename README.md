@@ -175,7 +175,7 @@ Docker Compose runs the app with Postgres. It needs three settings, in a `.env` 
 | Variable | Value |
 |:---|:---|
 | `APP_SECRET` | Encrypts the stored Stripe keys and secrets (AES-256-GCM). Make it with `openssl rand -base64 32` and keep it: if it changes, the stored keys become unreadable. |
-| `ADMIN_PASSWORD` | 12 or more characters. The first sign-in with any email and this password creates the owner account. |
+| `ADMIN_PASSWORD` | 12 or more characters. The first sign-in with any email and this password creates the owner account; afterwards it is ignored. Leave it out to use a one-time setup token from the server log instead (or set `SETUP_TOKEN`). |
 | `PUBLIC_URL` | The https:// address your customers and Stripe reach the app at, e.g. `https://retain.your-app.com`. Update-card, comeback and unsubscribe links in emails are built from it, and the Install page prints your snippets with it. |
 
 ```bash
@@ -184,7 +184,7 @@ git clone https://github.com/Insipid5/openretain.git && cd openretain
 docker compose up -d
 ```
 
-Put the app (port 3000) behind HTTPS (Caddy, nginx or your host's proxy) and set `TRUST_PROXY=1`, so rate limits see the real client address. Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
+Put the app (port 3000) behind HTTPS (Caddy, nginx or your host's proxy) and set `TRUST_PROXY=1`, so rate limits see the real client address. Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team. Owner setup closes once the owner exists: new people join only by invitation.
 
 Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md).
 

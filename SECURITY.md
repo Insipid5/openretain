@@ -73,6 +73,9 @@ It has no access to charges, refunds, payouts, balances, transfers, Connect or a
 - Outgoing requests to user-supplied URLs (webhooks, Slack) go through one client that allows only `https`, follows no
   redirects, caps time and size, and checks every address the host resolves to, so private networks and cloud metadata
   addresses cannot be reached.
+- The first owner is created only with a secret the operator has (`ADMIN_PASSWORD`, `SETUP_TOKEN` or a one-time token
+  printed to the server log), under a database lock, and owner setup closes for good once an account exists: there is
+  no public sign-up.
 - Sign-in is throttled per client address (and across all addresses under a flood); 2FA (TOTP) with one-time recovery
   codes; a session cookie holds a random token whose hash alone is stored.
 - The read API and MCP server are rate limited per token and per address and cannot change anything.

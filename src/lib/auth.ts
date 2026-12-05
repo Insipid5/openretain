@@ -30,7 +30,8 @@ const TOUCH_MS = 5 * 60 * 1000;
  * demo:     public, read-only
  * password: accounts exist, or ADMIN_PASSWORD is set so the first sign-in can create the owner
  * open:     local development without accounts or password (acts as the owner)
- * locked:   production without accounts and without ADMIN_PASSWORD: nothing is served
+ * locked:   production without accounts and without ADMIN_PASSWORD: nothing is served except /login, which asks for the
+ *           setup token (SETUP_TOKEN, or the one-time token printed to the log; src/lib/bootstrap.ts)
  */
 export type AuthMode = "demo" | "password" | "open" | "locked";
 

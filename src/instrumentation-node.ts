@@ -27,6 +27,8 @@ export async function warmUp() {
   try {
     const { getDb } = await import("@/db");
     await getDb();
+    // No accounts and no ADMIN_PASSWORD / SETUP_TOKEN: print the one-time setup token for the owner (src/lib/bootstrap.ts).
+    if (process.env.NODE_ENV === "production") await (await import("@/lib/bootstrap")).announceSetup();
   } catch (err) {
     console.error("[db] not ready at startup; the next request retries:", err instanceof Error ? err.message : err);
   }
