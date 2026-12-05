@@ -23,7 +23,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Dependency audit (fails on high or critical)
+      - name: Dependency audit, production dependencies (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit, all dependencies (fails on high or critical)
         run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run typecheck

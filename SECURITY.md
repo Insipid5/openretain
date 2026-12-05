@@ -117,8 +117,11 @@ to do. Database migrations run on startup and, so far, only add tables and colum
 - A fix for a reported vulnerability ships as a patch release of the latest minor version, with a CHANGELOG entry and,
   for anything that could have exposed data or credentials, a GitHub security advisory saying who is affected and
   what to do (for example, which secret to rotate).
-- Dependencies: CI fails on any high or critical `npm audit` finding, so a release does not ship with a known one;
-  dependencies are updated in regular releases.
+- Dependencies: CI fails on any high or critical `npm audit` finding (production dependencies and all dependencies are
+  two separate steps), so a release does not ship with a known one. Dependabot (`.github/dependabot.yml`) opens weekly
+  update pull requests for npm, the GitHub Actions in the workflows and the Docker base image, and CodeQL
+  (`.github/workflows/codeql.yml`, javascript-typescript) scans every push and pull request once the repository is
+  public.
 - Runtime: Node.js 20.9 or newer (the Docker image uses Node 22); PostgreSQL 16 and 17 run in CI and the bundled
   compose file, and the embedded database needs nothing.
 - Stripe: requests are pinned to one Stripe API version (`STRIPE_API_VERSION` in `src/lib/stripe.ts`), checked

@@ -133,7 +133,11 @@ Tests: `e2e/auth.spec.ts` ("responses carry security headers"), `tests/platform.
 
 ### Dependencies and supply chain
 
-CI fails on high or critical `npm audit` findings; third-party licences are listed in `THIRD_PARTY_LICENSES`.
+CI fails on high or critical `npm audit` findings, in production dependencies (`--omit=dev`) and in all of them, as two
+steps. Dependabot (`.github/dependabot.yml`) checks npm, GitHub Actions and the Docker base image weekly. CodeQL
+(`.github/workflows/codeql.yml`, javascript-typescript, `security-extended` queries) runs on pushes and pull requests;
+the job skips itself while the repository is private, where code scanning needs GitHub Advanced Security. Third-party
+licences are listed in `THIRD_PARTY_LICENSES`.
 
 ## Choices to know about
 
