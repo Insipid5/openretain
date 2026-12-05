@@ -6,6 +6,7 @@ import { runDunning, runLifecycle } from "@/lib/retention/service";
 import { pruneDeliveries, runWebhookRetries } from "@/lib/notify/webhooks";
 import { runStripeSyncs } from "@/lib/retention/sync";
 import { reencryptSecrets } from "@/lib/connections";
+import { pruneMailEvents } from "@/lib/suppressions";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ async function handle(req: NextRequest) {
   const secrets = process.env.APP_SECRET_PREVIOUS ? await reencryptSecrets() : undefined;
   await pruneLogs();
   await pruneDeliveries();
+  await pruneMailEvents();
   return NextResponse.json({ ok: true, ran: ["stripe-sync", "dunning", "lifecycle", "digest", "alerts", "webhook-retries"], sync, dunning, lifecycle, digest, alerts, webhooks, ...(secrets ? { secrets } : {}) });
 }
 

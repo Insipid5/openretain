@@ -23,6 +23,7 @@ import { safetyOf } from "./safety";
 import { cooldownDays, DEFAULT_COOLDOWN_DAYS, guardrailBlock } from "./guardrails";
 import { inHoldout, liftOf, RECOVERY_WINDOW_DAYS, type Lift } from "./holdout";
 import { outcomeOf } from "./metrics";
+import { suppressedAmong } from "@/lib/suppressions";
 
 export class FlowError extends Error {
   constructor(
@@ -1151,6 +1152,8 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
     .leftJoin(customers, eq(customers.id, failedPayments.customerId))
     .where(and(eq(failedPayments.status, "open"), lte(failedPayments.failedAt, now)));
   const settingsCache = new Map<number, Awaited<ReturnType<typeof getSettings>>>();
+  // Addresses that bounced hard or complained get no more email (docs/email-deliverability.md).
+  const suppressed = await suppressedAmong(open.map((o) => o.email));
   for (const { fp, email, name } of open) {
     const settings = settingsCache.get(fp.workspaceId) ?? (await getSettings(fp.workspaceId));
     settingsCache.set(fp.workspaceId, settings);
@@ -1163,6 +1166,11 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
     }
     if (!email) {
       result.skipped.push(`${fp.invoiceId}: customer has no email`);
+      continue;
+    }
+    const blocked = suppressed.get(email.toLowerCase());
+    if (blocked) {
+      result.skipped.push(`${fp.invoiceId}: ${blocked === "bounce" ? "the address bounced" : "the customer marked an email as spam"}, so it is suppressed`);
       continue;
     }
     const days = Math.floor((now.getTime() - fp.failedAt.getTime()) / DAY);
@@ -1443,9 +1451,17 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
     };
     const optedOut = lc.winback.enabled ? await optedOutEmails(ws) : new Set<string>();
     const days = { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days };
+    const suppressed = await suppressedAmong(rows.map((r) => r.email));
     for (const c of rows) {
       const name = c.name || "there";
       const due = lifecycleDue(c, days, now, optedOut);
+      const blocked = suppressed.get(c.email!.toLowerCase());
+      if (blocked) {
+        if ((lc.cardExpiry.enabled && due.card) || (lc.pauseEnding.enabled && due.pause) || (lc.winback.enabled && due.winback)) {
+          result.skipped.push(`${c.stripeId}: ${blocked === "bounce" ? "the address bounced" : "the customer marked an email as spam"}, so it is suppressed`);
+        }
+        continue;
+      }
       // Card expiry: N days before the card stops working.
       const key = lc.cardExpiry.enabled ? due.card : null;
       if (key) {

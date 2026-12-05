@@ -477,6 +477,16 @@ features:
     tests:
       - {path: e2e/theme.spec.ts, pattern: "persists"}
       - {path: e2e/a11y.spec.ts, pattern: "no serious or critical violation"}
+  - id: email-suppression
+    title: Bounce and complaint handling
+    claim: hard bounces and spam complaints reported by Resend, Brevo or any sender suppress the address for recovery and lifecycle emails; the Emails page shows deliverability
+    status: shipped
+    evidence:
+      - {path: src/lib/mail-events.ts, pattern: "export function verifySvix"}
+      - {path: src/lib/retention/service.ts, pattern: "suppressedAmong"}
+    tests:
+      - {path: tests/mail-events.integration.test.ts, pattern: "skip a suppressed address"}
+      - {path: e2e/mail.spec.ts, pattern: "suppresses the address"}
 never_say:
   - "AI-powered"
   - "guaranteed"

@@ -12,6 +12,10 @@ export const env = {
   dataDir: path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR || "./data"),
   adminPassword: process.env.ADMIN_PASSWORD || undefined,
   cronSecret: process.env.CRON_SECRET || undefined,
+  /** Resend's webhook signing secret (whsec_...), for bounce and complaint reports. */
+  resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET || undefined,
+  /** Bearer token for the Brevo and generic bounce webhooks. */
+  mailWebhookSecret: process.env.MAIL_WEBHOOK_SECRET || undefined,
   production: process.env.NODE_ENV === "production",
   /** "multi": the owner can add workspaces (one per store, client or team). Default: one workspace. */
   multiWorkspace: (process.env.WORKSPACES ?? "").toLowerCase() === "multi",

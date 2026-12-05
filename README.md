@@ -61,6 +61,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 - **Payment-failed banner in your app**: the embed script or `<PaymentBanner>` shows a dismissible notice with the update-card link while a signed customer has a failed payment that is still open; any unsigned or wrongly signed id gets the same empty answer.
 - **Update-card link and instant retry**: the email link opens Stripe's card form; a new card retries the open invoices at once.
 - **Card-expiry, pause-ending and win-back emails**: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline. All three are off until you turn each on under Emails, and the win-back email also needs your postal address.
+- **Bounce and complaint handling**: Resend, Brevo and any other sender (a JSON webhook) report hard bounces and spam complaints; the address goes on a suppression list and gets no more recovery or lifecycle email. The Emails page shows sent, bounces, complaints and their rates for the last 30 days; an admin can email an address again. Under Failed payments you choose who emails customers, OpenRetain or Stripe, so nobody gets two ([docs/email-deliverability.md](docs/email-deliverability.md)).
 - **Retention metrics**: MRR saved (what stays billed after the offer, discounts at the discounted price), save rate, recovered payments and at-risk revenue, by week, reason and offer.
 - **Feedback themes**: free-text answers are tagged into themes by keyword and exported as CSV.
 - **Customer timelines**: every cancel attempt, offer, failed payment and email per customer on one page.
@@ -272,6 +273,7 @@ Set one of `BREVO_API_KEY`, `RESEND_API_KEY` or `SMTP_URL` (Amazon SES, Postmark
 
 - sends the **failed-payment** recovery emails that are due (up to six, on the days you choose, each with Stripe's update-card link); a card added in the meantime retries the open invoices at once;
 - sends **card-expiry**, **pause-ending** and **win-back** emails, each once per customer and only once you turn it on under Emails (all three start off); win-back goes out only after Stripe confirms no live subscription, with your link or a Stripe Checkout comeback discount, a one-click unsubscribe and your postal address (required: without it nothing is sent);
+- skips addresses that bounced or marked an email as spam (reported by your mail provider's webhook, [docs/email-deliverability.md](docs/email-deliverability.md)), and prunes delivery reports older than 90 days;
 - sends the **weekly digest** to members who opted in, by email and to Slack;
 - checks the **alert rules** (a high-MRR customer cancelled, the save rate dropped, a failed-payment spike, Stripe webhooks gone quiet, a webhook event failed) and sends each alert once;
 - imports Stripe customers for the at-risk list (a full pass daily, in batches);

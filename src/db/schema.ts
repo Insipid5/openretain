@@ -323,6 +323,35 @@ export const cancelSessions = pgTable(
 );
 
 /**
+ * Addresses OpenRetain no longer emails (install-wide, like the mail sender): a hard bounce or a spam complaint reported
+ * by the mail provider's webhook (src/lib/mail-events.ts). Recovery and lifecycle emails skip them.
+ */
+export const emailSuppressions = pgTable("email_suppressions", {
+  id: serial("id").primaryKey(),
+  /** Lower case. */
+  email: text("email").notNull().unique(),
+  reason: text("reason", { enum: ["bounce", "complaint"] }).notNull(),
+  provider: text("provider").notNull(),
+  detail: text("detail"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Delivery reports from the mail provider (delivered, bounced, complained), kept 90 days for the deliverability figures. */
+export const mailEvents = pgTable(
+  "mail_events",
+  {
+    id: serial("id").primaryKey(),
+    provider: text("provider").notNull(),
+    type: text("type", { enum: ["delivered", "bounce", "soft_bounce", "complaint"] }).notNull(),
+    email: text("email").notNull(),
+    /** The provider's id of the report, so a resent webhook counts once. */
+    providerId: text("provider_id"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("mail_events_provider_id_idx").on(t.provider, t.providerId), index("mail_events_at_idx").on(t.at)],
+);
+
+/**
  * Money Stripe collected from or returned to a customer: paid invoices (invoice.paid, amount_paid) and refunds
  * (charge.refunded, the charge's amount_refunded so far). Feeds the realized revenue of saves (realized.ts).
  */

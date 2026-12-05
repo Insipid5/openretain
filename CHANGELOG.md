@@ -11,6 +11,15 @@ Measurement:
   The Cancel flows and Failed payments pages compare each holdout with everyone else: both rates, the lift and its 95%
   interval (Newcombe), from the first holdout item on ([docs/experiments.md](docs/experiments.md#holdout-groups)).
 
+Email deliverability:
+- **Bounce and complaint reports** (`/api/mail/webhook/resend`, `/brevo`, `/generic`): a hard bounce or spam complaint
+  puts the address on an install-wide suppression list, and recovery and lifecycle emails skip it. Resend requests are
+  checked with its signature (`RESEND_WEBHOOK_SECRET`); Brevo and any other sender use `MAIL_WEBHOOK_SECRET`. The Emails
+  page shows sent, bounces, soft bounces, complaints and deliveries for 30 days, the bounce and complaint rates, and the
+  latest suppressed addresses; an admin can email an address again (audited).
+- **Who emails customers** (Failed payments): OpenRetain or Stripe, with the Stripe settings to turn off so customers
+  never get two ([docs/email-deliverability.md](docs/email-deliverability.md)).
+
 Production safety:
 - **Offer guardrails** (Safety page): days between offers of one kind per customer (replaces the fixed year; 0 turns
   it off), minimum customer age, eligible plans or prices, minimum MRR, and the largest discount percent and length.

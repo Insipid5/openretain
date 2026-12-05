@@ -13,7 +13,7 @@ happens after the last retry). Set them the same way in test mode and in live mo
 | Stripe setting | Set it to | Why |
 |:---|:---|:---|
 | Smart Retries | **On** (Stripe's recommended schedule is fine) | Stripe charges the card again at the times it is most likely to go through. OpenRetain does not run a retry schedule of its own. |
-| Customer emails for failed card payments | **Off** | OpenRetain sends the recovery emails (Failed payments › Email schedule). With both on, customers get two sets of emails. |
+| Customer emails for failed card payments | **Off** | OpenRetain sends the recovery emails (Failed payments › Email schedule). With both on, customers get two sets of emails. If you prefer Stripe's emails, choose **Stripe sends its own emails** under Failed payments instead ([email-deliverability.md](email-deliverability.md#one-sender-per-email-not-two)). |
 | Emails about expiring cards | **Off** if you turn on OpenRetain's card-expiry email (Emails page), otherwise leave as you like | Same reason: one reminder, not two. |
 | After all retries fail | **Cancel the subscription** (or mark it unpaid, see below) | OpenRetain closes the failure as lost when the subscription ends, and the win-back email can follow. |
 | Invoice after all retries fail | Leave it **past due**, or **mark it uncollectible** | Both work: an uncollectible or voided invoice closes the failure as lost and stops OpenRetain's emails. |

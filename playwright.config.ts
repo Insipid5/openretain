@@ -18,6 +18,7 @@ export const AUTH_URL = `http://127.0.0.1:${port + 1}`;
 export const AUTH_PASSWORD = "e2e-password-long-enough";
 export const OWNER_EMAIL = "owner@e2e.test";
 export const CRON_SECRET = "e2e-cron-secret-0123456789";
+export const MAIL_WEBHOOK_SECRET = "e2e-mail-webhook-secret-0123456789";
 
 const db = (name: string): Record<string, string> => (pg ? { DATABASE_URL: `${pg}/${slug}_e2e_${name}` } : {});
 
@@ -53,6 +54,7 @@ export default defineConfig({
         ADMIN_PASSWORD: AUTH_PASSWORD,
         APP_SECRET: "e2e-app-secret-0123456789abcdefghijklmnopqrstuvwxyz",
         CRON_SECRET,
+        MAIL_WEBHOOK_SECRET,
         WORKSPACES: "multi",
         NEXT_TELEMETRY_DISABLED: "1",
         ...db("auth"),

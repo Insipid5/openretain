@@ -17,6 +17,7 @@ import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { realized } from "@/lib/retention/realized";
+import { deliverability } from "@/lib/suppressions";
 import { getSettings, holdoutReport, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
 import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
@@ -267,6 +268,12 @@ export const realizedData = cache(async () => {
     },
   );
   return { since, fx, result };
+});
+
+/** Bounces, complaints and the suppression list (Emails page): reports are install-wide, sends are this workspace's. */
+export const deliverabilityData = cache(async () => {
+  const v = await requireViewer();
+  return { ...(await deliverability(v.workspaceId)), webhookReady: Boolean(env.resendWebhookSecret || env.mailWebhookSecret) };
 });
 
 /** Holdout groups: cancel sessions shown no offer and failed payments left to Stripe, against the rest. */

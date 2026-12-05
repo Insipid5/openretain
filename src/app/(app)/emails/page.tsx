@@ -1,12 +1,14 @@
 import { Info, Mail, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { LifecycleEditor } from "@/components/lifecycle-editor";
+import { brand } from "@/config/brand";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
-import { Notice, Panel, PanelHeader } from "@/components/ui/panel";
+import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { lifecycleData } from "@/lib/data";
+import { UnsuppressButton } from "@/components/deliverability";
+import { deliverabilityData, lifecycleData } from "@/lib/data";
 import { fmtDateTime } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +22,8 @@ const TYPE: Record<string, { label: string; tone: "accent" | "warn" | "good" }> 
 
 export default async function EmailsPage() {
   const v = await requireViewer();
-  const { lifecycle, recent, counts, setup, due, importing } = await lifecycleData();
+  const [{ lifecycle, recent, counts, setup, due, importing }, mail] = await Promise.all([lifecycleData(), deliverabilityData()]);
+  const rate = (x: number | null) => (x === null ? "–" : `${(Math.round(x * 1000) / 10).toFixed(1)}%`);
   const anyOn = lifecycle.cardExpiry.enabled || lifecycle.pauseEnding.enabled || lifecycle.winback.enabled;
   return (
     <>
@@ -66,6 +69,57 @@ export default async function EmailsPage() {
         your terms and local law allow it (in the EU and UK, usually to customers who did not object when they signed up). Every win-back email carries a one-click
         unsubscribe link, List-Unsubscribe headers and your postal address; an address that used the link is never sent one again.
       </p>
+      <Panel className="mt-6" data-testid="deliverability">
+        <PanelHeader
+          title="Deliverability"
+          description={`Recovery and lifecycle emails of the last ${mail.days} days. An address that bounces or marks an email as spam is suppressed: OpenRetain sends it nothing more.`}
+          actions={
+            <a href={`${brand.repo}/blob/main/docs/email-deliverability.md`} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+              Set up bounce reports ↗
+            </a>
+          }
+        />
+        <PanelBody className="grid gap-4">
+          {mail.connected ? null : (
+            <p className="text-[13px] text-fg-2" data-testid="deliverability-off">
+              {mail.webhookReady
+                ? "No bounce or complaint report has arrived yet. Point your mail provider's webhook at /api/mail/webhook/resend, /brevo or /generic."
+                : "Bounce and complaint reports are off: set RESEND_WEBHOOK_SECRET (Resend) or MAIL_WEBHOOK_SECRET (Brevo, or any other sender) and add the webhook at your mail provider."}
+            </p>
+          )}
+          <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            {[
+              { label: "Sent", value: mail.sent.toLocaleString("en-US"), sub: "by this workspace" },
+              { label: "Bounced", value: mail.bounced.toLocaleString("en-US"), sub: `${rate(mail.bounceRate)} of sent; ${mail.softBounced} soft` },
+              { label: "Spam complaints", value: mail.complaints.toLocaleString("en-US"), sub: `${rate(mail.complaintRate)} of sent` },
+              { label: "Delivered", value: mail.delivered.toLocaleString("en-US"), sub: "reported by the provider" },
+              { label: "Suppressed", value: mail.suppressedTotal.toLocaleString("en-US"), sub: "addresses, in total" },
+            ].map((x) => (
+              <div key={x.label}>
+                <dt className="text-[12.5px] text-muted">{x.label}</dt>
+                <dd className="text-[20px] font-semibold tabular-nums text-fg">{x.value}</dd>
+                <dd className="text-[12.5px] text-muted">{x.sub}</dd>
+              </div>
+            ))}
+          </dl>
+          {mail.recentSuppressions.length ? (
+            <ul className="grid gap-2" data-testid="suppressions">
+              {mail.recentSuppressions.map((r) => (
+                <li key={r.email} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[13px]">
+                  <span className="min-w-0 break-all text-fg">{r.email}</span>
+                  <span className="text-muted">
+                    {r.reason === "bounce" ? "bounced" : "spam complaint"} · {r.provider} · {fmtDateTime(r.createdAt)}
+                  </span>
+                  {v.canEdit ? <UnsuppressButton email={r.email} /> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="text-[12.5px] text-muted">
+            Reports cover every workspace of this install (they share the sender); &ldquo;Sent&rdquo; counts this workspace&rsquo;s emails. Gmail asks senders to keep spam complaints under 0.3%.
+          </p>
+        </PanelBody>
+      </Panel>
       <Panel className="mt-6">
         <PanelHeader title="Recently sent" description="The latest lifecycle emails, newest first. Each also shows on the customer's timeline." />
         <DataTable

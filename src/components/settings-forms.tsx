@@ -1,5 +1,6 @@
 "use client";
 
+import { brand } from "@/config/brand";
 import { SubjectField } from "@/components/lifecycle-editor";
 import { Mail, Plus, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
@@ -20,10 +21,25 @@ export function DunningEditor({ enabled: e0, steps: s0, readOnly }: { enabled: b
       <input type="hidden" name="payload" value={JSON.stringify({ enabled, steps })} />
       <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
         <legend className="sr-only">Recovery emails</legend>
-        <label className="check">
-          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-          Send recovery emails
-        </label>
+        <div role="radiogroup" aria-labelledby="who-emails" className="grid gap-1.5" data-testid="who-emails">
+          <p id="who-emails" className="text-[13px] font-semibold text-fg">
+            Who emails customers about a failed payment
+          </p>
+          <label className="check">
+            <input type="radio" name="whoEmails" value="openretain" checked={enabled} onChange={() => setEnabled(true)} />
+            OpenRetain sends the emails below. Turn off Stripe&rsquo;s own failed-payment emails, or customers get both.
+          </label>
+          <label className="check">
+            <input type="radio" name="whoEmails" value="stripe" checked={!enabled} onChange={() => setEnabled(false)} />
+            Stripe sends its own emails; OpenRetain sends none (the banner and the card-update retry still work).
+          </label>
+          <p className="ml-7 text-[12.5px] text-muted">
+            Which Stripe settings to change:{" "}
+            <a href={`${brand.repo}/blob/main/docs/stripe-dunning.md`} target="_blank" rel="noreferrer" className="underline underline-offset-[3px]">
+              Running alongside Stripe&rsquo;s dunning ↗
+            </a>
+          </p>
+        </div>
         <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {steps.map((s, i) => (
             <li key={i} className="grid min-w-0 content-start gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/50 p-4" data-testid="dunning-step">
