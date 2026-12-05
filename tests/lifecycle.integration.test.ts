@@ -418,6 +418,29 @@ describe("lifecycle emails", () => {
     expect(f.sent.map((m) => m.to).filter((x) => /declined|retry|nokey|legacy/.test(x))).toEqual([]);
   });
 
+  it("a late real cancellation is dated by its own event, not by an earlier expiry of an abandoned checkout (v2 review round 4, P2 6)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers, events } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const row = async () => (await db.select().from(customers).where(eq(customers.stripeId, "cus_lc_late")))[0]!;
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_lc_late", name: "Late Delete", email: "late@lifecycle.test", status: "active", mrrCents: 9900, priceId: "price_team_m", plan: "Team" });
+    const t1 = Math.floor(now.getTime() / 1000) - 3 * 86_400;
+    const t2 = t1 + 20 * 3600;
+    // The paid subscription ended at t1 (its deleted event is late); an abandoned second checkout expires at t2.
+    fake.live.set("cus_lc_late", [sub("sub_late_abandoned", { status: "incomplete_expired" })]);
+    const expired = { id: "evt_late_exp", type: "customer.subscription.updated", created: t2, data: { object: { id: "sub_late_abandoned", customer: "cus_lc_late", status: "incomplete_expired" } } };
+    expect(await svc.handleStripeEvent(1, expired)).toBe("subscription ended");
+    expect(await row()).toMatchObject({ status: "canceled", canceledAt: null });
+    const deleted = { id: "evt_late_del", type: "customer.subscription.deleted", created: t1, data: { object: { id: "sub_late_paid", customer: "cus_lc_late", status: "canceled", ended_at: t1 } } };
+    expect(await svc.handleStripeEvent(1, deleted)).toBe("cancellation date recorded");
+    const r = await row();
+    expect(r.canceledAt?.getTime()).toBe(t1 * 1000);
+    expect(r.endedSubscriptionId).toBe("sub_late_paid");
+    expect((await db.select().from(events).where(eq(events.customerId, r.id))).filter((e) => e.type === "subscription_ended")).toHaveLength(1);
+    fake.live.delete("cus_lc_late");
+  });
+
   it("a saved win-back template without {unsubscribe} still gets the link", () => {
     expect(svc.withUnsubscribe("Hi {name}\n{link}").endsWith("Unsubscribe from these emails: {unsubscribe}")).toBe(true);
     expect(svc.withUnsubscribe("Bye {unsubscribe}")).toBe("Bye {unsubscribe}");

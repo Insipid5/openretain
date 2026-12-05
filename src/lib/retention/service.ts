@@ -743,13 +743,12 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
   const payloadStatus = str(o.status) ?? "";
   // An abandoned checkout (incomplete, then incomplete_expired) never started: it is not a customer, and its expiry
-  // dates no cancellation. Only a row that was live before can be ended by it (with a key, when Stripe has no live
-  // subscription left); without a key the payload of a subscription that never started changes nothing.
+  // dates no cancellation. With a key, a customer that Stripe holds no live subscription for is still marked canceled
+  // (by the read), but without a date: when it was live before, its real subscription ended too, and that one's own
+  // customer.subscription.deleted dates the cancellation, also when it comes after the expiry. Without a key the
+  // payload of a subscription that never started changes nothing.
   const neverStarted = NEVER_STARTED.includes(payloadStatus);
-  // A row counts as live only when a subscription wrote it (it has a price): 0.2.0 wrote rows from an invoice alone.
-  const wasLive = Boolean(cust && LIVE_STATUSES.includes(cust.status) && cust.priceId);
-  const payloadEnded =
-    (ev.type === "customer.subscription.deleted" && (!neverStarted || wasLive)) || ENDED_STATUSES.includes(payloadStatus) || (payloadStatus === "incomplete_expired" && wasLive);
+  const payloadEnded = !neverStarted && (ev.type === "customer.subscription.deleted" || ENDED_STATUSES.includes(payloadStatus));
   const ended = payloadEnded ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
   const stripe = await stripeFor(workspaceId);
   if (stripe) {
