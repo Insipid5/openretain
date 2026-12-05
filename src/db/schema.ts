@@ -261,10 +261,16 @@ export const customers = pgTable(
     /** The subscription whose end made this customer canceled (customer.subscription.deleted). */
     endedSubscriptionId: text("ended_subscription_id"),
     /**
-     * Time of the Stripe state this row reflects: the `created` time of the last applied event, or when it was read from
-     * the API (cancel flow, sync). An older event or a sync page read before it never overwrites the row.
+     * When this row was last read from the Stripe API (cancel flow, webhook re-read, import): a slower read made before it
+     * never overwrites it. Event times are kept apart, in stripeEventAt.
      */
     stripeStateAt: timestamp("stripe_state_at", { withTimezone: true }),
+    /**
+     * The `created` time (Unix seconds) of the last Stripe event applied per kind of fact: "sub" (subscription events),
+     * "card" (payment-method events), "discount" (discount events). An event is stale only when it is older than the
+     * last one of its own kind, in whole seconds (an event of the same second is applied).
+     */
+    stripeEventAt: jsonb("stripe_event_at").$type<Record<string, number>>().notNull().default({}),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("customers_ws_stripe_idx").on(t.workspaceId, t.stripeId)],
@@ -347,6 +353,11 @@ export const events = pgTable(
 /** One lifecycle email: on/off, how many days before (card expiry, pause end) or after (cancellation), and its template. */
 export interface LifecycleEmail {
   enabled: boolean;
+  /**
+   * When an admin turned this email on (ISO time). Card-expiry and pause emails only go out with it: an install that
+   * never chose them (new, or upgraded from 0.1.0, where they defaulted to on) keeps them off.
+   */
+  turnedOnAt?: string;
   days: number;
   subject: string;
   body: string;
@@ -356,7 +367,7 @@ export interface LifecycleSettings {
   cardExpiry: LifecycleEmail;
   pauseEnding: LifecycleEmail;
   /** Win-back: {link} is `url` when set, else a signed link to a Stripe Checkout for the old price with `percentOff` off. */
-  winback: LifecycleEmail & { url?: string; percentOff?: number; durationMonths?: number };
+  winback: LifecycleEmail & { url?: string; percentOff?: number; durationMonths?: number; /** The sender's postal address, required in marketing email (CAN-SPAM). */ address?: string };
 }
 
 export interface DunningStep {
@@ -515,4 +526,8 @@ export const stripeSync = pgTable("stripe_sync", {
   customersSynced: integer("customers_synced").notNull().default(0),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
   lastError: text("last_error"),
+  /** The page size that works for this account: halved after a timeout or a 5xx, back to 100 after a full pass. */
+  pageSize: integer("page_size").notNull().default(100),
+  /** Pages without the card expansions (the slowest part), after a timeout at the smallest page size. */
+  lean: boolean("lean").notNull().default(false),
 });
