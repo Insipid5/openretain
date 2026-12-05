@@ -64,7 +64,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
             {checks.map((c) => {
               const I = ICON[c.status];
               return (
-                <li key={c.id} className="flex min-w-0 gap-3 border-b border-border px-5 py-3.5 md:odd:border-r" data-check={c.id} data-status={c.status}>
+                <li key={c.id} className="flex min-w-0 gap-3 border-b border-border px-5 py-3.5 md:odd:border-r md:odd:last:col-span-2 md:odd:last:border-r-0" data-check={c.id} data-status={c.status}>
                   <I.icon className={cn("mt-0.5 size-[18px] shrink-0", I.cls)} aria-label={I.label} />
                   <div className="min-w-0 flex-1">
                     <p className="text-[14px] font-semibold text-fg">{c.label}</p>
@@ -144,30 +144,13 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                   }
             }
             columns={[
-              {
-                key: "at",
-                label: "Received",
-                width: "13%",
-                hideOnMobile: true,
-              },
-              { key: "type", label: "Event", width: "31%" },
-              { key: "status", label: "Status", width: "12%" },
-              { key: "result", label: "Result", hideOnMobile: true },
-              {
-                key: "tries",
-                label: "Tries",
-                numeric: true,
-                hideOnMobile: true,
-                width: "64px",
-              },
-              {
-                key: "action",
-                label: "",
-                sortable: false,
-                align: "right",
-                width: "130px",
-                hideOnMobile: true,
-              },
+              // Below a 896px box the date moves under the event, so Event, Status, Result, Tries and Replay fit.
+              { key: "at", label: "Received", width: "12%", hideBelow: "4xl" },
+              { key: "type", label: "Event", width: "30%" },
+              { key: "status", label: "Status", width: "120px" },
+              { key: "result", label: "Result", hideOnMobile: true, wrap: true },
+              { key: "tries", label: "Tries", numeric: true, hideOnMobile: true, width: "64px" },
+              { key: "action", label: "", sortable: false, align: "right", width: "120px", hideOnMobile: true },
             ]}
             rows={log.rows.map((e) => ({
               id: e.id,
@@ -178,10 +161,27 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                 },
                 type: {
                   node: (
-                    <span className="grid min-w-0">
-                      <code className="truncate text-[12.5px] text-fg">{e.type}</code>
-                      <span className="truncate text-[11.5px] text-muted">{e.eventId}</span>
-                      <span className="text-[11.5px] text-muted sm:hidden">{fmtDateTime(e.receivedAt, now)}</span>
+                    <span className="grid min-w-[11rem] justify-items-start @lg:min-w-[13.75rem]">
+                      {/* Breaks only after a dot, never inside a word. */}
+                      <code className="text-[12px] whitespace-normal text-fg">
+                        {e.type.split(".").map((part, i, all) => (
+                          <span key={i}>
+                            {part}
+                            {i < all.length - 1 ? (
+                              <>
+                                .<wbr />
+                              </>
+                            ) : null}
+                          </span>
+                        ))}
+                      </code>
+                      <span className="max-w-full truncate text-[11.5px] text-muted" title={e.eventId}>
+                        {e.eventId}
+                      </span>
+                      <span className="text-[11.5px] text-muted @4xl:hidden">{fmtDateTime(e.receivedAt, now)}</span>
+                      {e.error || e.result ? (
+                        <span className={cn("mt-0.5 text-[12px] leading-snug whitespace-normal sm:hidden", e.error ? "text-bad" : "text-fg-2")}>{e.error ?? e.result}</span>
+                      ) : null}
                     </span>
                   ),
                   sort: e.type,
@@ -202,7 +202,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                   sort: e.status,
                 },
                 result: (
-                  <span className={cn("block max-w-[52ch] truncate", e.error ? "text-bad" : "text-fg-2")} title={e.error ?? e.result ?? undefined}>
+                  <span className={cn("line-clamp-3 min-w-[6.5rem] leading-snug [overflow-wrap:anywhere]", e.error ? "text-bad" : "text-fg-2")} title={e.error ?? e.result ?? undefined}>
                     {e.error ?? e.result ?? "–"}
                     {e.replayStatus ? <span className="text-muted"> · replayed {e.replayStatus === "ok" ? "OK" : "and failed"}</span> : null}
                   </span>
