@@ -418,6 +418,41 @@ describe("lifecycle emails", () => {
     expect(f.sent.map((m) => m.to).filter((x) => /declined|retry|nokey|legacy/.test(x))).toEqual([]);
   });
 
+  it("a failed first invoice counts when Stripe already holds that subscription as live, and only then (v2 review round 5, P2 3)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers, failedPayments } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const t = Math.floor(now.getTime() / 1000) - 2 * 86_400;
+    const firstFailed = (invoice: string, customer: string, subscription: string) => ({
+      id: `evt_first_${invoice}`,
+      type: "invoice.payment_failed",
+      created: t,
+      data: { object: { id: invoice, customer, amount_due: 9900, currency: "usd", billing_reason: "subscription_create", parent: { subscription_details: { subscription } } } },
+    });
+    const failed = async (invoice: string) => db.select().from(failedPayments).where(eq(failedPayments.invoiceId, invoice));
+    // send_invoice or a schedule: the subscription is active before its first invoice is paid, and that invoice fails.
+    fake.live.set("cus_lc_sendinv", [sub("sub_sendinv", { status: "active" })]);
+    expect(await svc.handleStripeEvent(1, firstFailed("in_first_1", "cus_lc_sendinv", "sub_sendinv"))).toBe("failed payment recorded");
+    expect(await failed("in_first_1")).toHaveLength(1);
+    expect((await db.select().from(customers).where(eq(customers.stripeId, "cus_lc_sendinv")))[0]).toMatchObject({ status: "active" });
+    // A customer live on one subscription signs up for a second one whose payment form is declined: still ignored.
+    fake.live.set("cus_lc_second", [sub("sub_second_paid"), sub("sub_second_new", { status: "incomplete" })]);
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_lc_second", name: "Second Sub", email: "second@lifecycle.test", status: "active", mrrCents: 9900, priceId: "price_team_m" });
+    expect(await svc.handleStripeEvent(1, firstFailed("in_first_2", "cus_lc_second", "sub_second_new"))).toBe("ignored: first payment of a new subscription");
+    expect(await failed("in_first_2")).toEqual([]);
+    // Without a key nothing can be asked: a first invoice stays ignored.
+    svc.setStripeForTests(() => null);
+    try {
+      expect(await svc.handleStripeEvent(1, firstFailed("in_first_3", "cus_lc_sendinv", "sub_sendinv"))).toBe("ignored: first payment of a new subscription");
+    } finally {
+      svc.setStripeForTests(() => fake);
+    }
+    expect(await failed("in_first_3")).toEqual([]);
+    fake.live.delete("cus_lc_sendinv");
+    fake.live.delete("cus_lc_second");
+  });
+
   it("a late real cancellation is dated by its own event, not by an earlier expiry of an abandoned checkout (v2 review round 4, P2 6)", async () => {
     const { getDb } = await import("@/db");
     const { customers, events } = await import("@/db/schema");

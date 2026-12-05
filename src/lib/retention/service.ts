@@ -608,10 +608,12 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       const parent = o.parent as { subscription_details?: { subscription?: string } } | undefined;
       const subscriptionId = str(o.subscription) ?? parent?.subscription_details?.subscription ?? null;
       if (!subscriptionId) return "ignored: not a subscription invoice";
-      // The first invoice of a new subscription (a payment form, a Checkout with default_incomplete): the subscription
-      // stays incomplete and expires after 23 hours. Nobody is a customer yet, so this is no failed payment to recover.
-      if (str(o.billing_reason) === "subscription_create") return "ignored: first payment of a new subscription";
-      const customerId = await failedPaymentCustomer(workspaceId, customerStripe, subscriptionId);
+      // The first invoice of a new subscription. From a payment form or a Checkout (default_incomplete) the subscription
+      // stays incomplete and expires after 23 hours: nobody is a customer yet, so this is no failed payment to recover.
+      // A subscription Stripe starts as active before its first invoice is paid (send_invoice, a schedule) is a live
+      // customer whose first invoice can fail: with a key Stripe is asked, and only a live subscription counts.
+      const firstInvoice = str(o.billing_reason) === "subscription_create";
+      const customerId = await failedPaymentCustomer(workspaceId, customerStripe, subscriptionId, firstInvoice);
       if (typeof customerId === "string") return customerId;
       const amount = num(o.amount_due);
       const currency = (str(o.currency) ?? "usd").toUpperCase();
@@ -703,15 +705,17 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
  * Stripe holds as live writes the customer, as Stripe describes them. Without a key an unknown (or ended) customer is
  * ignored: the payload cannot tell a declined sign-up from a paying customer.
  */
-async function failedPaymentCustomer(workspaceId: number, customerStripe: string, subscriptionId: string): Promise<number | string> {
+async function failedPaymentCustomer(workspaceId: number, customerStripe: string, subscriptionId: string, firstInvoice = false): Promise<number | string> {
+  const FIRST = "ignored: first payment of a new subscription";
   const db = await getDb();
   const [row] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
-  if (row && LIVE_STATUSES.includes(row.status)) return row.id;
+  // A first invoice is about one new subscription: a customer live on another one says nothing about it, so Stripe is asked.
+  if (!firstInvoice && row && LIVE_STATUSES.includes(row.status)) return row.id;
   const stripe = await stripeFor(workspaceId);
-  if (!stripe) return row ? "ignored: the customer has no live subscription" : "ignored: unknown customer";
+  if (!stripe) return firstInvoice ? FIRST : row ? "ignored: the customer has no live subscription" : "ignored: unknown customer";
   // Errors propagate: the event is logged as failed and Stripe retries it.
   const info = await customerOrGone(stripe, customerStripe);
-  if (!info.subscriptions.some((x) => x.id === subscriptionId && LIVE_STATUSES.includes(x.status))) return "ignored: the subscription is not live (first payment not completed)";
+  if (!info.subscriptions.some((x) => x.id === subscriptionId && LIVE_STATUSES.includes(x.status))) return firstInvoice ? FIRST : "ignored: the subscription is not live (first payment not completed)";
   const r = await applyFreshCustomer(workspaceId, info, new Date());
   if (r.kind === "live") return r.id;
   return r.kind === "stale" && row ? row.id : "ignored: the subscription is not live (first payment not completed)";
