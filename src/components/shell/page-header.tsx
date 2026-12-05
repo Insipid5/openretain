@@ -65,7 +65,7 @@ export async function PageHeader({
           {description ? <p className="mt-2 max-w-[72ch] text-[14px] leading-snug text-muted">{description}</p> : null}
         </div>
         {range || exportHref || actions ? (
-          <div className="flex flex-wrap items-center justify-start gap-2.5 xl:justify-end">
+          <div className="flex flex-wrap items-center justify-start gap-2.5 xl:flex-nowrap xl:justify-end">
             {range ? (
               <Suspense>
                 <DateRangePicker from={range.fromDay} to={range.toDay} preset={range.preset} today={new Date().toISOString().slice(0, 10)} />

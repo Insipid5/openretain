@@ -58,7 +58,7 @@ export function DateRangePicker({ from, to, preset, today }: { from: string; to:
   const seg = "h-8 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg sm:px-3";
   const on = "bg-primary text-on-primary hover:bg-primary hover:text-on-primary";
   return (
-    <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2" ref={ref}>
+    <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2 xl:flex-nowrap" ref={ref}>
       <span className="hidden text-[13px] whitespace-nowrap text-muted num min-[1400px]:inline">
         {shortDay(from, !sameYear)} – {shortDay(to, true)}
       </span>

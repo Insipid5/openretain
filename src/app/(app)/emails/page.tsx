@@ -75,7 +75,7 @@ export default async function EmailsPage() {
                   {e.detail ?? "–"}
                 </span>
               ),
-              when: { node: <span className="text-muted">{fmtDateTime(e.at)}</span>, sort: e.at.getTime() },
+              when: { node: <span className="text-muted num">{fmtDateTime(e.at)}</span>, sort: e.at.getTime() },
             },
           }))}
         />

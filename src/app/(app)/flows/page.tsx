@@ -128,11 +128,11 @@ export default async function FlowsPage() {
           caption="Cancel flows"
           empty={{ title: "No flows yet", children: "Without an active flow, customers see a plain cancel confirmation." }}
           columns={[
-            { key: "name", label: "Flow" },
+            { key: "name", label: "Flow", wrap: true },
             { key: "status", label: "Status" },
-            { key: "who", label: "Who sees it", hideOnMobile: true, wrap: true },
-            { key: "weight", label: "Weight", numeric: true, hideOnMobile: true },
-            { key: "visits", label: "Visits (90d)", numeric: true, hideOnMobile: true },
+            { key: "who", label: "Who sees it", hideBelow: "4xl", wrap: true },
+            { key: "weight", label: "Weight", numeric: true, hideBelow: "3xl" },
+            { key: "visits", label: "Visits (90d)", numeric: true, hideBelow: "lg" },
             { key: "rate", label: "Save rate", numeric: true },
             { key: "preview", label: "", sortable: false },
           ]}
@@ -160,7 +160,7 @@ export default async function FlowsPage() {
                   <form action={previewFlowAction} className="flex justify-end">
                     <input type="hidden" name="flowId" value={f.id} />
                     <Button type="submit" variant="quiet" size="sm">
-                      <Eye aria-hidden /> Preview
+                      <Eye aria-hidden /> <span className="@max-lg:sr-only">Preview</span>
                     </Button>
                   </form>
                 ),
