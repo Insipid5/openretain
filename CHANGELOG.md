@@ -15,7 +15,7 @@ Fixes:
 - Recovery emails keep their spacing when the scheduled job catches up after a gap: the reminder no longer follows
   the first email in the next hourly run (or the same minute when two runs overlap).
 - A malformed webhook payload can no longer store a negative or NaN amount, a negative MRR or a downgrade to $0, or a
-  card expiry month outside 1-12.
+  card expiry month outside 1-12, and a subscription event without a subscription id no longer cancels a customer.
 - The scheduled Stripe import takes turns one page at a time across workspaces, so every workspace mid-import gets an
   equal share and time left by finished imports goes to the others.
 

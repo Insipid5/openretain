@@ -743,6 +743,8 @@ async function customerOrGone(stripe: StripeApi, id: string): Promise<CustomerIn
  */
 async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerStripe: string | null): Promise<string> {
   if (!customerStripe) return "ignored";
+  // A payload without a subscription id is malformed: it must not end (or start) anything, least of all without a key.
+  if (!str(ev.data.object.id)) return "ignored: no subscription id";
   const db = await getDb();
   const o = ev.data.object;
   const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
