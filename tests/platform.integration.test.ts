@@ -937,6 +937,40 @@ describe("Stripe customer import under trouble (v2 review round 2, P1 2)", () =>
     expect(await count(big)).toBeGreaterThan(before);
   });
 
+  it("the cron step gives every workspace mid-import an equal number of pages and uses the whole budget (v2 review round 5, P2 5)", async () => {
+    const names = ["Equal A", "Equal B", "Equal C"];
+    const ids: number[] = [];
+    const apis = new Map<number, InstanceType<typeof FakeStripeApi>>();
+    for (const n of names) {
+      const w = await workspace(n);
+      ids.push(w);
+      await db.insert(S.connections).values({ workspaceId: w, provider: "stripe", secretsEncrypted: null });
+      const api = new FakeStripeApi();
+      api.customers = make(n.replace(" ", "").toLowerCase(), 1500);
+      api.msPerCall = 1_500;
+      apis.set(w, api);
+    }
+    // One clock for all accounts: every page takes 1.5 s of the shared 20 s, so 7 pages start with a page timeout left.
+    const clock = () => [...apis.values()].reduce((t, a) => t + a.now, 0);
+    const stripes = new Map([...apis].map(([w, a]) => [w, new RestStripe("rk_test_abcdefghijkl", a.fetch)]));
+    const stripeFor = async (w: number) => stripes.get(w) ?? null;
+    const total = new Map(ids.map((w) => [w, 0]));
+    for (let run = 0; run < 3; run++) {
+      const r = await sync.runStripeSyncs(new Date(), 20_000, { clock, stripeFor, sleep: noSleep });
+      const pages = ids.map((w) => r[w]!.pages);
+      expect(pages.reduce((a, b) => a + b, 0)).toBe(7);
+      expect(Math.max(...pages) - Math.min(...pages)).toBeLessThanOrEqual(1);
+      for (const w of ids) total.set(w, total.get(w)! + r[w]!.pages);
+    }
+    // Over three runs the turns rotate: 21 pages, 7 each.
+    expect([...total.values()]).toEqual([7, 7, 7]);
+    // One import finishes: its time goes to the others in the same run.
+    apis.get(ids[0]!)!.customers = apis.get(ids[0]!)!.customers.slice(0, 800);
+    const r = await sync.runStripeSyncs(new Date(), 20_000, { clock, stripeFor, sleep: noSleep });
+    expect(r[ids[0]!]).toMatchObject({ status: "done", pages: 1 });
+    expect(r[ids[1]!]!.pages + r[ids[2]!]!.pages).toBe(6);
+  });
+
   it("while a pass runs without card expansions, the sync state says so (Data health shows it, round 3, P2 8)", async () => {
     const w = await workspace("Lean Mid Co");
     const api = new FakeStripeApi();

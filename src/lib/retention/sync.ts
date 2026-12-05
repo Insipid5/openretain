@@ -21,8 +21,8 @@ import { applyFreshCustomer, baselineLifecycle, stripeFor } from "./service";
  *   no longer knows (the customer was deleted between two runs) restarts the pass instead of failing every run;
  * - race-safe: a lease (claim id + expiry) lets one runner work per workspace; a page read before a newer read never
  *   overwrites it (customers.stripe_state_at);
- * - fair: the cron step shares its budget among the connected workspaces, longest-waiting first, so a large import in
- *   one workspace never holds up the others (see runStripeSyncs);
+ * - fair: the cron step shares its budget among the connected workspaces, one page each in turn, longest-waiting
+ *   first, so a large import in one workspace never holds up the others (see runStripeSyncs);
  * - periodic: a new pass starts a day after the last one finished, or at once after "Sync now" on Data health;
  * - silent: it never starts a win-back (customers it finds without a live subscription keep their cancellation date),
  *   and in the first pass (before any full import) it marks the card-expiry and pause emails already due as handled,
@@ -224,9 +224,11 @@ export async function syncStripeCustomers(workspaceId: number, opts: SyncOptions
 
 /**
  * The cron step: every workspace with a saved Stripe connection, inside one shared time budget. One workspace's long
- * import must not starve the others, so the workspace that ran longest ago goes first (never run: before all), and each
- * gets an equal share of what is left (at least one page timeout, so it can always import a page); time a workspace
- * does not use (up to date, not connected) goes to the ones after it.
+ * import must not starve the others, so the workspaces take turns one page at a time (round robin, the one that ran
+ * longest ago first, never run before all) until the budget is spent or every import is done. Pages are shared
+ * equally, and time a workspace does not use (up to date, not connected, finished) goes to the ones still importing.
+ * Only a page that can finish inside the budget (one page timeout) is started. A turn that fails is retried inside a
+ * share of what is left, so one slow or rate-limited account cannot spend the others' time either.
  */
 export async function runStripeSyncs(
   now = new Date(),
@@ -244,16 +246,34 @@ export async function runStripeSyncs(
     .orderBy(sql`${stripeSync.lastRunAt} asc nulls first`, asc(connections.workspaceId));
   const out: Record<number, SyncResult> = {};
   const deadline = clock() + budgetMs;
-  for (const [i, { ws }] of list.entries()) {
-    const left = deadline - clock();
-    // Less than one page's timeout left: a first page could overrun the budget, so this workspace waits for the next run.
-    if (left < PAGE_TIMEOUT_MS) {
-      out[ws] = { status: "partial", written: 0, pages: 0, message: "Out of time in this run; the next scheduled run continues." };
-      continue;
+  const stripes = new Map<number, StripeApi | null>();
+  let active = list.map((r) => r.ws);
+  while (active.length) {
+    const next: number[] = [];
+    for (const [i, ws] of active.entries()) {
+      const left = deadline - clock();
+      // Less than one page's timeout left: a page could overrun the budget, so the rest waits for the next run.
+      if (left < PAGE_TIMEOUT_MS) {
+        for (const rest of active.slice(i)) out[rest] ??= { status: "partial", written: 0, pages: 0, message: "Out of time in this run; the next scheduled run continues." };
+        return out;
+      }
+      const share = Math.max(PAGE_TIMEOUT_MS, Math.floor(left / (active.length - i + next.length)));
+      if (opts.stripeFor && !stripes.has(ws)) stripes.set(ws, await opts.stripeFor(ws));
+      const r = await syncStripeCustomers(ws, {
+        now,
+        budgetMs: Math.min(left, share),
+        maxPages: 1,
+        clock,
+        ...(opts.stripeFor ? { stripe: stripes.get(ws) ?? null } : {}),
+        ...(opts.sleep ? { sleep: opts.sleep } : {}),
+      });
+      const before = out[ws];
+      // A workspace that had pages earlier in this run and is up to date now: the run finished its pass.
+      out[ws] = before ? { ...r, status: r.status === "idle" ? before.status : r.status, written: before.written + r.written, pages: before.pages + r.pages } : r;
+      // Another turn only after a page that leaves more to import.
+      if (r.status === "partial" && r.pages > 0) next.push(ws);
     }
-    const share = Math.max(PAGE_TIMEOUT_MS, Math.floor(left / (list.length - i)));
-    const stripe = opts.stripeFor ? await opts.stripeFor(ws) : undefined;
-    out[ws] = await syncStripeCustomers(ws, { now, budgetMs: Math.min(left, share), clock, ...(opts.stripeFor ? { stripe } : {}), ...(opts.sleep ? { sleep: opts.sleep } : {}) });
+    active = next;
   }
   return out;
 }

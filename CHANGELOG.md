@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Fixes:
+- A failed first invoice of a subscription Stripe already holds as live (`send_invoice`, a subscription schedule) is
+  now recorded and gets recovery emails; a declined sign-up on a payment form is still ignored.
+- With the webhook signing secret saved but no Stripe API key, Connections and Data health now say that failed
+  payments and new subscriptions of customers OpenRetain does not know yet are ignored.
+- The scheduled Stripe import takes turns one page at a time across workspaces, so every workspace mid-import gets an
+  equal share and time left by finished imports goes to the others.
+
 ## 0.2.0
 
 Retention:
