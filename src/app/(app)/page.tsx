@@ -12,7 +12,7 @@ import { MoneyCell } from "@/components/ui/money";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { ptsChange, relChange, retentionOverview, saveDurability } from "@/lib/data";
+import { ptsChange, realizedData, relChange, retentionOverview, saveDurability } from "@/lib/data";
 import { stillActive } from "@/components/durability";
 import { fmtDateTime, integer, money, moneyCell, kpiMoney } from "@/lib/format";
 import { resolveRange } from "@/lib/range";
@@ -29,11 +29,12 @@ const OFFER_LABEL: Record<string, string> = { discount: "Discount", pause: "Paus
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = resolveRange(await searchParams);
-  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }, durability] = await Promise.all([
+  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }, durability, real] = await Promise.all([
     retentionOverview(range),
     currentTheme(),
     themeSlots(),
     saveDurability(),
+    realizedData(),
   ]);
   const durable = stillActive(durability.overall, 90);
   const cur = fx.reporting;
@@ -202,6 +203,54 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     </Panel>
   );
 
+  const r = real.result;
+  const realizedPanel = (
+    <Panel data-testid="realized-revenue">
+      <PanelHeader
+        title="Revenue from saves, realized"
+        description={
+          real.since
+            ? `What Stripe collected from saved customers after the save, less refunds, until they cancelled. Every save since ${real.since.toISOString().slice(0, 10)}, whatever the range above.`
+            : "What Stripe collected from saved customers after the save, less refunds, until they cancelled. Starts with the first paid invoice OpenRetain receives (invoice.paid)."
+        }
+      />
+      <PanelBody>
+        {r && r.saves ? (
+          <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div>
+              <dt className="text-[12.5px] text-muted">Net per save</dt>
+              <dd className="text-[22px] font-semibold tabular-nums text-fg" data-testid="realized-per-save">
+                {money(r.perSaveCents ?? 0, cur)}
+              </dd>
+              <dd className="text-[12.5px] text-muted">
+                over {r.avgMonths === null ? "–" : r.avgMonths.toFixed(1)} months on average
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[12.5px] text-muted">Collected after saves</dt>
+              <dd className="text-[22px] font-semibold tabular-nums text-fg">{money(r.collectedCents, cur)}</dd>
+              <dd className="text-[12.5px] text-muted">paid invoices, at the discounted price where there was one</dd>
+            </div>
+            <div>
+              <dt className="text-[12.5px] text-muted">Refunded</dt>
+              <dd className="text-[22px] font-semibold tabular-nums text-fg">{money(r.refundedCents, cur)}</dd>
+              <dd className="text-[12.5px] text-muted">net {money(r.netCents, cur)}</dd>
+            </div>
+            <div>
+              <dt className="text-[12.5px] text-muted">Saves counted</dt>
+              <dd className="text-[22px] font-semibold tabular-nums text-fg">{integer(r.saves)}</dd>
+              <dd className="text-[12.5px] text-muted">
+                {integer(r.churned)} cancelled later; their revenue stops there
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p className="text-[13px] text-fg-2">No saves since payments began to be recorded.</p>
+        )}
+      </PanelBody>
+    </Panel>
+  );
+
   const latest = (
     <Panel>
       <PanelHeader title="Latest cancel flows" description="The eight most recent customers who clicked Cancel." />
@@ -318,6 +367,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             {why}
             {offerTable}
           </div>
+          <div className="mt-5 xl:mt-6">{realizedPanel}</div>
           <div className="mt-5 xl:mt-6">{latest}</div>
         </>
       )}

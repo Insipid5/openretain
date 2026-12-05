@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { ADAPTIVE, apiTokens, cancelSessions, customers, events, failedPayments, flows, instance, notifications, retentionSettings, stripeEvents, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
+import { ADAPTIVE, apiTokens, cancelSessions, customerPayments, customers, events, failedPayments, flows, instance, notifications, retentionSettings, stripeEvents, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
 import { chooseAdaptive, keptShare, seeded } from "@/lib/retention/bandit";
 import { cardExpiresAt, cardKey, lifecycleDue, longDate, winbackDue, type LifecycleCustomer } from "@/lib/retention/lifecycle";
 import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
@@ -24,7 +24,7 @@ export const DEMO_PUBLIC_ID = "ws_demo_acme";
  * The version of what this file seeds. A demo database seeded with another version (or by a release before this
  * existed) is wiped and seeded again on the next start, settings included. Change it whenever the demo data changes.
  */
-export const DEMO_SEED_VERSION = "0.3.0-2";
+export const DEMO_SEED_VERSION = "0.3.0-3";
 
 /** mulberry32: small, fast and without the serial correlation of a plain LCG (which skewed the A/B and bandit numbers). */
 /** The recorded cause of a demo recovery: "other" ones are marked paid outside Stripe. */
@@ -621,6 +621,45 @@ export function demoLifecycle(people: DemoPerson[], today: Date, days: { cardExp
   return extra;
 }
 
+/**
+ * Paid invoices and a few refunds after each demo save (realized revenue of saves): monthly or yearly by the customer's
+ * interval, at the discounted price while a discount runs, none while paused, until the customer cancelled or today.
+ * Each save owns the invoices up to the customer's next save. A generator of its own, so the rest of the demo stays.
+ */
+export function demoMoney(people: DemoPerson[], sessions: DemoSession[], today: Date) {
+  const fl = demoFlows();
+  const rnd = prng(777);
+  const rows: { person: number; kind: "paid" | "refund"; stripeId: string; amountCents: number; currency: string; at: Date }[] = [];
+  const saves = new Map<number, DemoSession[]>();
+  for (const s of sessions) if (s.outcome === "saved" && s.offerId) saves.set(s.person, [...(saves.get(s.person) ?? []), s]);
+  let n = 0;
+  for (const [person, list] of saves) {
+    const p = people[person]!;
+    list.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+    const yearly = p.interval === "year";
+    const step = yearly ? 12 : 1;
+    list.forEach((s, i) => {
+      const offer = fl[s.flow]!.offers.find((o) => o.id === s.offerId);
+      const done = new Date(s.startedAt.getTime() + 90_000);
+      const stop = Math.min(list[i + 1]?.startedAt.getTime() ?? Infinity, p.canceledAt && p.canceledAt > done ? p.canceledAt.getTime() : Infinity, today.getTime());
+      let first: (typeof rows)[number] | null = null;
+      for (let k = step; ; k += step) {
+        const at = addMonths(done, k);
+        if (at.getTime() > stop) break;
+        if (offer?.kind === "pause" && k <= (offer.pauseMonths ?? 1)) continue;
+        const full = yearly ? p.mrrCents * 12 : p.mrrCents;
+        const discounted = offer?.kind === "discount" && k <= (offer.durationMonths ?? 1);
+        const row = { person, kind: "paid" as const, stripeId: `in_demo_paid_${++n}`, amountCents: discounted ? Math.round(full * (1 - (offer!.percentOff ?? 0) / 100)) : full, currency: p.currency, at };
+        rows.push(row);
+        first ??= row;
+      }
+      // About one save in 25 asks for part of a payment back.
+      if (first && rnd() < 0.04) rows.push({ person, kind: "refund", stripeId: `ch_demo_refund_${n}`, amountCents: Math.round(first.amountCents / 2), currency: p.currency, at: new Date(first.at.getTime() + 3 * DAY) });
+    });
+  }
+  return rows;
+}
+
 async function wipe(db: Db, workspaceId: number) {
   await db.delete(stripeEvents).where(eq(stripeEvents.workspaceId, workspaceId));
   await db.delete(notifications).where(eq(notifications.workspaceId, workspaceId));
@@ -628,6 +667,7 @@ async function wipe(db: Db, workspaceId: number) {
   await db.delete(events).where(eq(events.workspaceId, workspaceId));
   await db.delete(cancelSessions).where(eq(cancelSessions.workspaceId, workspaceId));
   await db.delete(failedPayments).where(eq(failedPayments.workspaceId, workspaceId));
+  await db.delete(customerPayments).where(eq(customerPayments.workspaceId, workspaceId));
   await db.delete(customers).where(eq(customers.workspaceId, workspaceId));
   await db.delete(flows).where(eq(flows.workspaceId, workspaceId));
 }
@@ -813,6 +853,8 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     };
   });
   await insertAll(payRows, 800, (chunk) => db.insert(failedPayments).values(chunk));
+  const moneyRows = demoMoney(people, sessions, today).map(({ person, ...m }) => ({ ...m, workspaceId: wsId, customerId: custRows[person]!.id }));
+  await insertAll(moneyRows, 1000, (chunk) => db.insert(customerPayments).values(chunk));
   const eventRows = past.map(({ person, ...e }) => ({ ...e, workspaceId: wsId, customerId: custRows[person]!.id }));
   await insertAll(eventRows, 1500, (chunk) => db.insert(events).values(chunk));
   await seedPlatform(db, wsId, today, {

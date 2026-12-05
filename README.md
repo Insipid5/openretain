@@ -73,6 +73,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 - **Embed script and hosted link**: one script tag opens the cancel flow in a modal; the same signed link works without code.
 - **Native cancel fallback**: the cancel button is a link to your billing portal; if OpenRetain does not answer within a timeout (8 seconds by default) or embed.js cannot load, the customer is sent there, in the embed and in `<CancelButton fallbackUrl>`.
 - **Shadow mode and kill switches**: a Safety page (and environment variables) to run flows without writing to Stripe or emailing customers, and to switch off the cancel flow, save offers, recovery emails, the payment banner or lifecycle emails one by one.
+- **Realized revenue per save**: what Stripe collected from saved customers after the save, less refunds, until they cancelled, on the Overview (from `invoice.paid` and `charge.refunded`).
 - **Holdout groups**: a random share of cancel attempts sees no offer and a random share of failed payments gets no OpenRetain email, banner or retry; the Cancel flows and Failed payments pages show each group's rate, the lift and its 95% interval.
 - **Offer guardrails**: server-side limits, checked when an offer is chosen and again when it is accepted: days between offers of one kind per customer (a year by default), minimum customer age, eligible plans, minimum MRR, and the largest discount percent and months.
 - **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server.
@@ -208,9 +209,9 @@ In Stripe, create a **restricted key** with exactly these permissions (Developer
 | PaymentMethods | Read | the default card's expiry (card-expiry emails and the at-risk score) |
 | PaymentIntents | Read | the bank's decline message of a failed payment |
 
-Then add a **webhook endpoint** at `<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 13 events, and paste its signing secret in Connections:
+Then add a **webhook endpoint** at `<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 14 events, and paste its signing secret in Connections:
 
-`invoice.payment_failed`, `invoice.paid`, `invoice.voided`, `invoice.marked_uncollectible`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.discount.created`, `customer.discount.updated`, `customer.discount.deleted`, `payment_method.attached`, `payment_method.updated`, `payment_method.automatically_updated`.
+`invoice.payment_failed`, `invoice.paid`, `invoice.voided`, `invoice.marked_uncollectible`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.discount.created`, `customer.discount.updated`, `customer.discount.deleted`, `payment_method.attached`, `payment_method.updated`, `payment_method.automatically_updated`, `charge.refunded`.
 
 What each event does is in [docs/webhooks.md](docs/webhooks.md). **Data health** shows every event as it arrives, which event types have not been seen yet, and lets you replay a failed one.
 
@@ -280,7 +281,7 @@ The Failed payments, Lifecycle emails and Digest & alerts pages say what is miss
 
 ## Saves that last
 
-A save only counts if the customer stays. OpenRetain checks every accepted offer at 30, 90 and 180 days: still active, cancelled while the offer ran, or cancelled after it ended. The Overview shows "still active after 90 days", each flow shows it per offer, and once 20 saves of a kind of offer are 90 days old, what they kept replaces part of the 12-month assumption in the adaptive offers and the "MRR kept" figures. A/B tests, adaptive offers and how much traffic each needs, with worked numbers: [docs/experiments.md](docs/experiments.md).
+A save only counts if the customer stays. OpenRetain checks every accepted offer at 30, 90 and 180 days: still active, cancelled while the offer ran, or cancelled after it ended. The Overview shows "still active after 90 days", each flow shows it per offer, and once 20 saves of a kind of offer are 90 days old, what they kept replaces part of the 12-month assumption in the adaptive offers and the "MRR kept" figures. The Overview also shows the revenue saves really brought in: what Stripe collected from saved customers after the save (at the discounted price where there was one), less refunds, until they cancelled, per save. A/B tests, adaptive offers, holdout groups and how much traffic each needs, with worked numbers: [docs/experiments.md](docs/experiments.md).
 
 ## API and MCP server
 

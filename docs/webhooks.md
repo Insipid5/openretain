@@ -37,7 +37,7 @@ In Stripe, open **Developers › Webhooks › Add endpoint**, paste that URL and
 | Event | What OpenRetain does |
 | --- | --- |
 | `invoice.payment_failed` | Records a failed subscription payment (once per invoice) and starts the recovery emails. One-off invoices are ignored. The first payment of a new subscription counts only when Stripe already holds that subscription as live (`send_invoice`, a subscription schedule); a declined sign-up on a payment form is not a customer yet. A customer OpenRetain does not know yet is read from Stripe and counts only with a live subscription. Without a saved API key nothing can be read and such a payment is ignored, which is why Connections saves the signing secret only together with the key (Data health says what a missing key costs). |
-| `invoice.paid` | Marks a recorded failure as recovered, with its cause: after an OpenRetain email or card update, by Stripe's retry alone, or other (see [stripe-dunning.md](stripe-dunning.md#how-recoveries-are-counted)). |
+| `invoice.paid` | Marks a recorded failure as recovered, with its cause: after an OpenRetain email or card update, by Stripe's retry alone, or other (see [stripe-dunning.md](stripe-dunning.md#how-recoveries-are-counted)). Records the amount paid, for the realized revenue of saves on the Overview. |
 | `invoice.voided` | Marks a recorded failure as lost and stops its emails. |
 | `invoice.marked_uncollectible` | Marks a recorded failure as lost and stops its emails. |
 | `customer.subscription.created` | Reads the customer from Stripe again, so a new subscription (a comeback, a plan change) makes them active. |
@@ -49,6 +49,7 @@ In Stripe, open **Developers › Webhooks › Add endpoint**, paste that URL and
 | `payment_method.attached` | Retries every open failed invoice of that customer right away (on top of Stripe's Smart Retries) and records the card's expiry. A payment recovered this way counts as recovered by OpenRetain. |
 | `payment_method.updated` | Records the card's new expiry (no card-expiry email for a renewed card). |
 | `payment_method.automatically_updated` | Same, when the card network renews the card for you. |
+| `charge.refunded` | Records the amount refunded on the charge so far, taken off the realized revenue of saves. |
 
 Copy the endpoint's **Signing secret** (`whsec_...`) into **Connections › Stripe**. Requests without a valid `Stripe-Signature` header (or older than five minutes) are answered with `400` and nothing is stored. An unknown workspace id gets `404`.
 

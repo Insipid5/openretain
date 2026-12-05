@@ -82,6 +82,15 @@ wider gap between the offers is faster still. Fewer candidates learn faster: sta
 the answers most customers pick. Durability adds its own wait: the observed stay is used once 20 saves of a kind of offer
 are 90 days old.
 
+## Realized revenue per save
+
+"MRR saved" is what stays billed right after an offer. The Overview's **Revenue from saves, realized** panel shows what
+actually came in: every invoice Stripe reports paid (`invoice.paid`) for a saved customer after the save, less what
+was refunded (`charge.refunded`), until the customer cancelled. The discount's cost is already in it (the invoices were
+paid at the discounted price), and so is later churn (nothing counts after the cancellation). A customer saved twice
+splits their payments between the two saves. It counts saves from the first payment OpenRetain recorded, so the figure
+starts after you add the two events to the webhook endpoint, and it grows as saved customers keep paying.
+
 ## Holdout groups
 
 A/B tests and adaptive offers compare offers with each other. A holdout answers a different question: what do

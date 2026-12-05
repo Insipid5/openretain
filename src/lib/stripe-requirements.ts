@@ -14,7 +14,7 @@ export interface WebhookEventSpec {
 /** Every event the webhook handler (src/lib/retention/service.ts, handleStripeEvent) acts on. */
 export const STRIPE_WEBHOOK_EVENTS: readonly WebhookEventSpec[] = [
   { type: "invoice.payment_failed", does: "Records a failed subscription payment (once per invoice) and starts the recovery emails. One-off invoices are ignored." },
-  { type: "invoice.paid", does: "Marks a recorded failure as recovered." },
+  { type: "invoice.paid", does: "Marks a recorded failure as recovered, and records the amount paid (the realized revenue of saves)." },
   { type: "invoice.voided", does: "Marks a recorded failure as lost and stops its emails." },
   { type: "invoice.marked_uncollectible", does: "Marks a recorded failure as lost and stops its emails." },
   { type: "customer.subscription.created", does: "Reads the customer from Stripe again, so a new subscription (a comeback, a plan change) makes them active." },
@@ -26,6 +26,7 @@ export const STRIPE_WEBHOOK_EVENTS: readonly WebhookEventSpec[] = [
   { type: "payment_method.attached", does: "Retries every open failed invoice of that customer right away and records the card's expiry." },
   { type: "payment_method.updated", does: "Records the card's new expiry (no card-expiry email for a renewed card)." },
   { type: "payment_method.automatically_updated", does: "Same, when the card network renews the card for you." },
+  { type: "charge.refunded", does: "Records the amount refunded, taken off the realized revenue of saves." },
 ];
 
 export const WEBHOOK_EVENT_TYPES: readonly string[] = STRIPE_WEBHOOK_EVENTS.map((e) => e.type);

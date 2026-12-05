@@ -51,6 +51,14 @@ test("the demo is read-only and reports in one currency", async ({ page }) => {
   await expect(page.getByTestId("mrr-per-save")).toHaveText(/\$\d/);
 });
 
+test("the Overview shows the realized revenue of saves: collected after the save, less refunds, until cancellation", async ({ page }) => {
+  await page.goto("/");
+  const panel = page.getByTestId("realized-revenue");
+  await expect(panel).toContainText("Revenue from saves, realized");
+  await expect(page.getByTestId("realized-per-save")).toHaveText(/\$\d/);
+  await expect(panel).toContainText(/\d+ cancelled later; their revenue stops there/);
+});
+
 test("the install page never shows a real embed secret in the demo", async ({ page }) => {
   await page.goto("/install");
   await expect(page.getByText("ws_demo_acme").first()).toBeVisible();

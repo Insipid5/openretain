@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, notLike, or, 
 import { cache } from "react";
 import { requireViewer } from "@/lib/auth";
 import { getDb } from "@/db";
-import { ADAPTIVE, alertRules, apiTokens, auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, notifications, stripeEvents, users, workspaces } from "@/db/schema";
+import { ADAPTIVE, alertRules, apiTokens, auditLog, cancelSessions, connections, customerPayments, customers, events, failedPayments, flows, instance, invites, memberships, notifications, stripeEvents, users, workspaces } from "@/db/schema";
 import { brand } from "@/config/brand";
 import { relativeTime } from "@/lib/format";
 import { rulesWithDefaults } from "@/lib/notify/alerts";
@@ -16,6 +16,7 @@ import { convert, missingRates, type FxTable } from "@/lib/fx";
 import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
+import { realized } from "@/lib/retention/realized";
 import { getSettings, holdoutReport, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
 import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
@@ -234,6 +235,38 @@ export const listFlowsWithStats = cache(async () => {
   const now = new Date();
   const durable = (id: number) => durability(saves.filter((s) => s.flowId === id), now)[90];
   return { flows: list.map((f) => ({ ...f, stats: stats.get(f.id) ?? null, durable90: durable(f.id) })), groups: abGroups(list).map((g) => g.map((f) => f.id)), stats };
+});
+
+/**
+ * Realized revenue of saves (realized.ts): what Stripe collected from saved customers after the save, less refunds,
+ * until they cancelled. Counts saves made since OpenRetain began recording payments (the first one it recorded).
+ */
+export const realizedData = cache(async () => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const fx = await fxNow();
+  const [first] = await db.select({ at: sql<Date | string | null>`min(${customerPayments.at})` }).from(customerPayments).where(eq(customerPayments.workspaceId, v.workspaceId));
+  const since = first?.at ? new Date(first.at) : null;
+  if (!since) return { since: null, fx, result: null };
+  const [saves, money, gone] = await Promise.all([
+    db
+      .select({ customerId: cancelSessions.customerId, at: sql<Date | string>`coalesce(${cancelSessions.completedAt}, ${cancelSessions.startedAt})`, currency: cancelSessions.currency })
+      .from(cancelSessions)
+      .where(and(eq(cancelSessions.workspaceId, v.workspaceId), eq(cancelSessions.outcome, "saved"), eq(cancelSessions.shadow, false), notLike(cancelSessions.id, "pv_%"), gte(cancelSessions.startedAt, since))),
+    db.select().from(customerPayments).where(and(eq(customerPayments.workspaceId, v.workspaceId), gte(customerPayments.at, since))),
+    db.select({ id: customers.id, canceledAt: customers.canceledAt }).from(customers).where(and(eq(customers.workspaceId, v.workspaceId), sql`${customers.canceledAt} is not null`)),
+  ]);
+  const result = realized(
+    saves.filter((x) => x.customerId !== null).map((x) => ({ customerId: x.customerId!, at: new Date(x.at), currency: x.currency })),
+    money.filter((m) => m.customerId !== null).map((m) => ({ customerId: m.customerId!, kind: m.kind, amountCents: m.amountCents, currency: m.currency, at: m.at })),
+    new Map(gone.map((g) => [g.id, g.canceledAt])),
+    new Date(),
+    (cents, currency) => {
+      const x = convert(cents / 100, currency, fx.reporting, fx.table);
+      return x === null ? null : Math.round(x * 100);
+    },
+  );
+  return { since, fx, result };
 });
 
 /** Holdout groups: cancel sessions shown no offer and failed payments left to Stripe, against the rest. */

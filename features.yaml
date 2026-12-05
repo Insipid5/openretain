@@ -270,6 +270,17 @@ features:
       - {path: src/app/(app)/safety/page.tsx, pattern: "SafetyForm"}
     tests:
       - {path: tests/safety.integration.test.ts, pattern: "writes nothing to Stripe"}
+  - id: realized-revenue
+    title: Realized revenue per save
+    claim: "what Stripe collected from saved customers after the save, less refunds, until they cancelled, on the Overview (from `invoice.paid` and `charge.refunded`)"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/realized.ts, pattern: "export function realized"}
+      - {path: src/lib/retention/service.ts, pattern: "case \"charge.refunded\""}
+      - {path: src/app/(app)/page.tsx, pattern: "Revenue from saves, realized"}
+    tests:
+      - {path: tests/realized.integration.test.ts, pattern: "nothing after the cancellation"}
+      - {path: e2e/demo.spec.ts, pattern: "realized revenue of saves"}
   - id: holdouts
     title: Holdout groups
     claim: "a random share of cancel attempts sees no offer and a random share of failed payments gets no OpenRetain email, banner or retry; the Cancel flows and Failed payments pages show each group's rate, the lift and its 95% interval"

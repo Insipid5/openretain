@@ -78,6 +78,13 @@
       "when": 1796493172821,
       "tag": "0010_holdouts",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796493888404,
+      "tag": "0011_customer_payments",
+      "breakpoints": true
     }
   ]
 }

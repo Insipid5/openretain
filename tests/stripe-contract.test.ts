@@ -416,7 +416,8 @@ describe(`Stripe contract (${spec.info.version})`, () => {
     });
     const discount = { id: "di_1", object: "discount", customer: "cus_contract_wh", subscription: "sub_contract_wh", end: t + 90 * 86_400, start: t };
     const pm = { id: "pm_1", object: "payment_method", type: "card", customer: "cus_contract_wh", card: { exp_month: 4, exp_year: 2031, brand: "visa", last4: "4242" } };
-    const objectSchema: Record<string, string> = { invoice: "invoice", customer: "subscription", "customer.discount": "discount", payment_method: "payment_method" };
+    const objectSchema: Record<string, string> = { invoice: "invoice", customer: "subscription", "customer.discount": "discount", payment_method: "payment_method", charge: "charge" };
+    const charge = { id: "ch_1", object: "charge", customer: "cus_contract_wh", amount: 9900, amount_refunded: 2000, currency: "usd", refunded: false };
     let n = 0;
     const send = (type: string, object: Record<string, unknown>) => {
       const kind = type.startsWith("customer.discount") ? "customer.discount" : type.split(".")[0]!;
@@ -432,7 +433,8 @@ describe(`Stripe contract (${spec.info.version})`, () => {
       svc.setStripeForTests(() => (keyed ? fake : null));
       results.push(await send("invoice.payment_failed", invoice(`in_contract_${keyed}`)));
       results.push(await send("invoice.payment_failed", invoice(`in_contract_first_${keyed}`, { billing_reason: "subscription_create" })));
-      results.push(await send("invoice.paid", invoice(`in_contract_${keyed}`, { status: "paid" })));
+      results.push(await send("invoice.paid", invoice(`in_contract_${keyed}`, { status: "paid", amount_paid: 9900, status_transitions: { paid_at: t } })));
+      results.push(await send("charge.refunded", charge));
       results.push(await send("invoice.payment_failed", invoice(`in_contract_b_${keyed}`)));
       results.push(await send("invoice.voided", invoice(`in_contract_b_${keyed}`, { status: "void" })));
       results.push(await send("invoice.marked_uncollectible", invoice(`in_contract_b_${keyed}`, { status: "uncollectible" })));
@@ -450,7 +452,7 @@ describe(`Stripe contract (${spec.info.version})`, () => {
     }
     svc.setStripeForTests(() => fake);
     // The handlers really ran (not ignored at the first line).
-    expect(results).toEqual(expect.arrayContaining(["failed payment recorded", "recovered", "marked lost", "discount end recorded", "card expiry updated", "subscription ended", "downgrade recorded"]));
+    expect(results).toEqual(expect.arrayContaining(["failed payment recorded", "recovered", "refund recorded", "marked lost", "discount end recorded", "card expiry updated", "subscription ended", "downgrade recorded"]));
     expect((await db.select().from(failedPayments)).length).toBeGreaterThan(0);
     expect([...unknownReads].filter((r) => !OTHER_VERSIONS[r])).toEqual([]);
   });

@@ -3,6 +3,9 @@
 ## Unreleased
 
 Measurement:
+- **Realized revenue per save** (Overview): what Stripe collected from saved customers after the save, less refunds,
+  until they cancelled, per save. OpenRetain now records the amount of every paid invoice (`invoice.paid`) and handles
+  a new event, `charge.refunded`: **add it to your Stripe webhook endpoint** (Data health lists it until it arrives).
 - **Holdout groups** (Safety page, 0-50%): a random share of cancel attempts is shown no offer, and a random share of
   failed payments gets no recovery email, banner or card-update retry from OpenRetain (Stripe's retries continue).
   The Cancel flows and Failed payments pages compare each holdout with everyone else: both rates, the lift and its 95%

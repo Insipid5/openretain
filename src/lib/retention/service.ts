@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, ne, notLike, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer, type Reason } from "@/db/schema";
+import { ADAPTIVE, cancelSessions, customerPayments, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer, type Reason } from "@/db/schema";
 import { appSecret, appSecrets, env } from "@/lib/env";
 import { connectionSecrets } from "@/lib/connections";
 import { getMailer, type Mailer } from "@/lib/mail";
@@ -840,6 +840,14 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       if (!invoiceId) return "ignored";
       const transitions = o.status_transitions as { paid_at?: number | null } | null | undefined;
       const paidAt = typeof transitions?.paid_at === "number" ? new Date(transitions.paid_at * 1000) : (eventTime(ev) ?? new Date());
+      // What came in, for the realized revenue of saves (realized.ts). Customers OpenRetain does not know are skipped.
+      const paidCid = customerStripe && num(o.amount_paid) > 0 ? await customerIdByStripe(workspaceId, customerStripe) : null;
+      if (paidCid) {
+        await db
+          .insert(customerPayments)
+          .values({ workspaceId, customerId: paidCid, kind: "paid", stripeId: invoiceId, amountCents: num(o.amount_paid), currency: (str(o.currency) ?? "usd").toUpperCase(), at: paidAt })
+          .onConflictDoNothing();
+      }
       const fp = await settleFailedPayment(workspaceId, invoiceId, "recovered", paidAt, { paidOutOfBand: o.paid_out_of_band === true, collectionMethod: str(o.collection_method) });
       if (!fp) return "paid invoice (not a tracked failure)";
       await notify(workspaceId, "payment.recovered", {
@@ -911,6 +919,20 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       // One payment attempt per invoice per card event: a re-delivered or replayed event is not charged twice.
       for (const fp of retry) if (await stripe.payInvoice(fp.invoiceId, { actionId: `pm_${ev.id}` }).catch(() => false)) paid++;
       return retry.length < open.length ? `retried ${retry.length}, paid ${paid}; ${open.length - retry.length} send_invoice left to the customer` : `retried ${open.length}, paid ${paid}`;
+    }
+    case "charge.refunded": {
+      // amount_refunded is the charge's total refunded so far: a second partial refund raises it, a resend changes nothing.
+      const chargeId = str(o.id);
+      if (!chargeId || !customerStripe) return "ignored";
+      const cid = await customerIdByStripe(workspaceId, customerStripe);
+      if (!cid) return "unknown customer";
+      const refunded = num(o.amount_refunded);
+      if (!refunded) return "ignored: nothing refunded";
+      await db
+        .insert(customerPayments)
+        .values({ workspaceId, customerId: cid, kind: "refund", stripeId: chargeId, amountCents: refunded, currency: (str(o.currency) ?? "usd").toUpperCase(), at: eventTime(ev) ?? new Date() })
+        .onConflictDoUpdate({ target: [customerPayments.workspaceId, customerPayments.kind, customerPayments.stripeId], set: { amountCents: sql`greatest(${customerPayments.amountCents}, ${refunded})` } });
+      return "refund recorded";
     }
     case "invoice.voided":
     case "invoice.marked_uncollectible": {

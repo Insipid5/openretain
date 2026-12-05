@@ -322,6 +322,26 @@ export const cancelSessions = pgTable(
   (t) => [index("cancel_sessions_ws_idx").on(t.workspaceId, t.startedAt), uniqueIndex("cancel_sessions_nonce_idx").on(t.workspaceId, t.linkNonce)],
 );
 
+/**
+ * Money Stripe collected from or returned to a customer: paid invoices (invoice.paid, amount_paid) and refunds
+ * (charge.refunded, the charge's amount_refunded so far). Feeds the realized revenue of saves (realized.ts).
+ */
+export const customerPayments = pgTable(
+  "customer_payments",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["paid", "refund"] }).notNull(),
+    /** The invoice id (paid) or the charge id (refund). */
+    stripeId: text("stripe_id").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull().default("USD"),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (t) => [uniqueIndex("customer_payments_ws_kind_id_idx").on(t.workspaceId, t.kind, t.stripeId), index("customer_payments_customer_idx").on(t.customerId)],
+);
+
 /** Failed invoices and their recovery. */
 export const failedPayments = pgTable(
   "failed_payments",
