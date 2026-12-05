@@ -301,7 +301,7 @@ features:
       - {path: src/lib/notify/digest.ts, pattern: "export function buildDigest"}
       - {path: src/lib/notify/send.ts, pattern: "export async function runDigests"}
       - {path: src/app/api/cron/route.ts, pattern: "runDigests"}
-      - {path: "src/app/(app)/alerts/page.tsx", pattern: "digest-preview"}
+      - {path: src/themes/stamp/digest-slip.tsx, pattern: "digest-preview"}
     tests:
       - {path: tests/platform.integration.test.ts, pattern: "goes to opted-in members once per week"}
       - {path: tests/platform.test.ts, pattern: "digest"}
