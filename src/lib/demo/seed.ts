@@ -1,10 +1,11 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
-import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, instance, retentionSettings, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
+import { ADAPTIVE, apiTokens, cancelSessions, customers, events, failedPayments, flows, instance, notifications, retentionSettings, stripeEvents, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
 import { chooseAdaptive, seeded } from "@/lib/retention/bandit";
 import { cardExpiresAt, cardKey, longDate } from "@/lib/retention/lifecycle";
 import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
+import { seedPlatform } from "./platform-seed";
 
 /**
  * Demo-data-first: the app must look real with zero API keys (`npm run demo`), because every screenshot,
@@ -422,6 +423,9 @@ export function demoData(today: Date) {
 }
 
 async function wipe(db: Db, workspaceId: number) {
+  await db.delete(stripeEvents).where(eq(stripeEvents.workspaceId, workspaceId));
+  await db.delete(notifications).where(eq(notifications.workspaceId, workspaceId));
+  await db.delete(apiTokens).where(eq(apiTokens.workspaceId, workspaceId));
   await db.delete(events).where(eq(events.workspaceId, workspaceId));
   await db.delete(cancelSessions).where(eq(cancelSessions.workspaceId, workspaceId));
   await db.delete(failedPayments).where(eq(failedPayments.workspaceId, workspaceId));
@@ -593,9 +597,13 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     };
   });
   await insertAll(payRows, 800, (chunk) => db.insert(failedPayments).values(chunk));
-  await insertAll(
-    past.map(({ person, ...e }) => ({ ...e, workspaceId: wsId, customerId: custRows[person]!.id })),
-    1500,
-    (chunk) => db.insert(events).values(chunk),
-  );
+  const eventRows = past.map(({ person, ...e }) => ({ ...e, workspaceId: wsId, customerId: custRows[person]!.id }));
+  await insertAll(eventRows, 1500, (chunk) => db.insert(events).values(chunk));
+  await seedPlatform(db, wsId, today, {
+    sessions: sessionRows.map((s) => ({ ...s, customerId: s.customerId, themes: s.themes })),
+    payments: payRows.map((p) => ({ ...p, resolvedAt: p.resolvedAt ?? null })),
+    events: eventRows.map((e) => ({ type: e.type, at: e.at!, customerId: e.customerId, detail: e.detail })),
+    customers: people.map((p, i) => ({ id: custRows[i]!.id, stripeId: p.stripeId, name: p.name, email: p.email, mrrCents: p.mrrCents, currency: p.currency })),
+    rnd: prng(4242),
+  });
 }
