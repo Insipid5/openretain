@@ -83,7 +83,8 @@ export interface StripeApi {
   pause(subId: string, months: number): Promise<void>;
   switchPlan(subId: string, itemId: string, priceId: string): Promise<void>;
   extendTrial(subId: string, days: number): Promise<void>;
-  cancelAtPeriodEnd(subId: string): Promise<void>;
+  /** Cancels at the end of the paid period; returns when that is (null when Stripe does not say). */
+  cancelAtPeriodEnd(subId: string): Promise<Date | null>;
   /** A Stripe-hosted page where the customer updates their card. */
   updateCardUrl(customerId: string, returnUrl: string): Promise<string>;
   /** Retries an open invoice now (after the card was updated). */
@@ -235,7 +236,13 @@ export class RestStripe implements StripeApi {
   }
 
   async cancelAtPeriodEnd(subId: string) {
-    await this.call("POST", `/subscriptions/${encodeURIComponent(subId)}`, { cancel_at_period_end: true, cancellation_details: { comment: "Cancelled in the OpenRetain cancel flow" } });
+    const s = await this.call<{ current_period_end?: number | null; cancel_at?: number | null; items?: { data?: { current_period_end?: number | null }[] } }>("POST", `/subscriptions/${encodeURIComponent(subId)}`, {
+      cancel_at_period_end: true,
+      cancellation_details: { comment: "Cancelled in the OpenRetain cancel flow" },
+    });
+    // API 2025-03-31.basil moved current_period_end onto the items; cancel_at is set once cancelled at period end.
+    const end = s?.cancel_at ?? s?.current_period_end ?? s?.items?.data?.[0]?.current_period_end ?? null;
+    return typeof end === "number" ? new Date(end * 1000) : null;
   }
 
   async updateCardUrl(customerId: string, returnUrl: string) {
@@ -331,6 +338,7 @@ export class DemoStripe implements StripeApi {
   }
   async cancelAtPeriodEnd(subId: string) {
     this.calls.push(`cancel ${subId}`);
+    return addMonths(new Date(), 1);
   }
   async updateCardUrl(_c: string, returnUrl: string) {
     return returnUrl;

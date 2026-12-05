@@ -1,10 +1,10 @@
-import { CheckCircle2, CircleAlert, Clock } from "lucide-react";
+import { ResultCard, type ResultTone } from "@/components/result-card";
 import { brandFor } from "@/lib/retention/service";
 import { currentTheme } from "@/themes/server";
 
 export const metadata = { title: "Payment details", robots: { index: false, follow: false } };
 
-type Tone = "good" | "warn" | "bad";
+type Tone = ResultTone;
 const MESSAGES: Record<string, [string, string, Tone]> = {
   ok: ["Thank you!", "Your card is updated. We retry the open payment right away; you don't need to do anything else.", "good"],
   settled: ["All set", "This payment is already settled, or the link has expired. Nothing else to do.", "good"],
@@ -13,37 +13,11 @@ const MESSAGES: Record<string, [string, string, Tone]> = {
   busy: ["Too many tries", "Wait a minute and open the link again.", "warn"],
   error: ["Something went wrong", "We couldn't open the payment page. Please try again in a few minutes.", "bad"],
 };
-const ICON = { good: CheckCircle2, warn: Clock, bad: CircleAlert };
 
 /** Where Stripe sends the customer back after updating a card or restarting a subscription. */
 export default async function Done({ searchParams }: { searchParams: Promise<{ state?: string; w?: string }> }) {
   const q = await searchParams;
   const [title, body, tone] = MESSAGES[q.state ?? "ok"] ?? MESSAGES.ok!;
   const [{ theme }, brand] = await Promise.all([currentTheme(), q.w ? brandFor(String(q.w)) : null]);
-  const Icon = ICON[tone];
-  const style = brand?.accent ? ({ "--accent": brand.accent } as React.CSSProperties) : undefined;
-  return (
-    <main className="flow-page" data-theme={theme} data-mode="light" style={style}>
-      <section className="flow-card">
-        {brand?.brandName ? (
-          <header className="flow-head">
-            <span className="flow-brand">
-              <span className="flow-brand-dot" aria-hidden>
-                {brand.brandName.trim().slice(0, 1).toUpperCase()}
-              </span>
-              {brand.brandName}
-            </span>
-          </header>
-        ) : null}
-        <div className="flow-done">
-          <span className="flow-result-icon" data-tone={tone} aria-hidden>
-            <Icon />
-          </span>
-          <h1>{title}</h1>
-          <p className="flow-body">{body}</p>
-          <p className="flow-note">You can close this tab{brand?.brandName ? ` and go back to ${brand.brandName}` : ""}.</p>
-        </div>
-      </section>
-    </main>
-  );
+  return <ResultCard theme={theme} tone={tone} title={title} body={body} brandName={brand?.brandName} accent={brand?.accent} />;
 }

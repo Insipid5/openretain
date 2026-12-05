@@ -14,6 +14,8 @@ export interface FlowState {
   error?: string;
   offer?: Offer | null;
   done?: "saved" | "canceled";
+  /** When a cancelled subscription ends (ISO date). */
+  endsAt?: string;
   contactUrl?: string;
 }
 
@@ -40,7 +42,7 @@ export async function acceptAction(sessionId: string): Promise<FlowState> {
 
 export async function cancelAction(sessionId: string): Promise<FlowState> {
   return guard(sessionId, async () => {
-    await confirmCancel(String(sessionId));
-    return { done: "canceled" as const };
+    const endsAt = await confirmCancel(String(sessionId));
+    return { done: "canceled" as const, ...(endsAt ? { endsAt: endsAt.toISOString() } : {}) };
   });
 }

@@ -58,11 +58,14 @@ function offerPrice(offer: Offer, price: Props["price"]): ReactNode {
 function savedDetail(offer: Offer | null, price: Props["price"]): ReactNode {
   if (!offer) return null;
   if (offer.kind === "discount" && offer.percentOff) {
-    const line = offerPrice(offer, price);
+    const months = offer.durationMonths ?? 1;
+    const head = `${offer.percentOff}% off for ${plural(months, "month")}`;
+    if (!price || price.mrrCents <= 0) return head;
+    const full = price.interval === "year" ? price.mrrCents * 12 : price.mrrCents;
+    const off = Math.round(full * (1 - offer.percentOff / 100));
     return (
       <>
-        {offer.percentOff}% off for the next {plural(offer.durationMonths ?? 1, "month")}
-        {line ? <> · {line}</> : null}
+        {head} · <strong>{fmt(off, price.currency)}</strong> {price.interval === "year" ? "a year" : "a month"} instead of {fmt(full, price.currency)}
       </>
     );
   }
@@ -113,6 +116,7 @@ export function CancelFlow(p: Props) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const [error, setError] = useState<string | null>(p.expired ? "This cancel link has expired. Open it again from your account page." : null);
   const [contactUrl, setContactUrl] = useState<string | undefined>();
+  const [endsAt, setEndsAt] = useState<string | undefined>();
   const [pending, start] = useTransition();
   const t = p.texts;
   const picked = p.reasons.find((r) => r.id === reason);
@@ -145,7 +149,8 @@ export function CancelFlow(p: Props) {
   const cancel = () =>
     run(
       () => cancelAction(p.sessionId),
-      () => {
+      (s) => {
+        setEndsAt(s.endsAt);
         setStep("canceled");
         tellParent("canceled");
       },
@@ -212,7 +217,7 @@ export function CancelFlow(p: Props) {
           {picked?.followUp ? (
             <label className="flow-follow">
               {t.followUpLabel}
-              <textarea rows={3} maxLength={2000} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+              <textarea rows={3} className="min-h-[calc(3lh+16px)]" maxLength={2000} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
             </label>
           ) : null}
           <div className="flow-actions">
@@ -295,6 +300,11 @@ export function CancelFlow(p: Props) {
         <div className="flow-done">
           <h1>{splitMessage(t.canceledMessage)[0]}</h1>
           {splitMessage(t.canceledMessage)[1] ? <p className="flow-body">{splitMessage(t.canceledMessage)[1]}</p> : null}
+          {endsAt ? (
+            <p className="flow-price" data-testid="ends-at">
+              Active until <strong>{new Date(endsAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</strong>
+            </p>
+          ) : null}
           {p.supportEmail ? (
             <p className="flow-note">
               Questions? <a href={`mailto:${p.supportEmail}`}>{p.supportEmail}</a>
