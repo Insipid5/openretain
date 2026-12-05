@@ -10,6 +10,7 @@ import { requireViewer } from "@/lib/auth";
 import { installData } from "@/lib/data";
 import { publicOrigin } from "@/lib/public-url";
 import { cn } from "@/lib/utils";
+import { permissionSentence, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Install" };
@@ -68,9 +69,17 @@ window.addEventListener("openretain", (e) => {
                         Open Connections
                       </Link>
                     </div>
-                    <p className="text-[13.5px] text-fg-2">
-                      Add this webhook endpoint in Stripe with the events <code>invoice.payment_failed</code>, <code>invoice.paid</code>, <code>customer.subscription.updated</code>,{" "}
-                      <code>customer.subscription.deleted</code> and <code>payment_method.attached</code>:
+                    <p className="text-[13.5px] text-fg-2" data-testid="key-permissions">
+                      Make a restricted key with {permissionSentence()} (nothing else).
+                    </p>
+                    <p className="text-[13.5px] text-fg-2" data-testid="webhook-events">
+                      Add this webhook endpoint in Stripe with these {WEBHOOK_EVENT_TYPES.length} events:{" "}
+                      {WEBHOOK_EVENT_TYPES.map((t, i) => (
+                        <span key={t}>
+                          <code>{t}</code>
+                          {i < WEBHOOK_EVENT_TYPES.length - 2 ? ", " : i === WEBHOOK_EVENT_TYPES.length - 2 ? " and " : ":"}
+                        </span>
+                      ))}
                     </p>
                     <CodeBox code={`${base}/api/stripe/webhook/${ws}`} label="Stripe webhook endpoint" lang="Webhook endpoint" testId="webhook-url" />
                   </>

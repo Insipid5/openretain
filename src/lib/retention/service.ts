@@ -295,6 +295,8 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
       case "discount":
         await stripe.applyDiscount(sub, clamp(offer.percentOff ?? 20, 1, 100), clamp(offer.durationMonths ?? 1, 1, 36));
         kept = Math.round(session.mrrCents * (1 - clamp(offer.percentOff ?? 20, 1, 100) / 100));
+        // Known now, without waiting for customer.discount.created: the at-risk score watches discounts that run out.
+        if (session.customerId) await (await getDb()).update(customers).set({ discountEndsAt: addMonthsUtc(new Date(), clamp(offer.durationMonths ?? 1, 1, 36)), updatedAt: new Date() }).where(eq(customers.id, session.customerId));
         break;
       case "pause":
         await stripe.pause(sub, clamp(offer.pauseMonths ?? 1, 1, 12));
@@ -399,6 +401,12 @@ async function stripeCustomerOf(customerId: number | null): Promise<string | nul
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(n)));
 
+function addMonthsUtc(d: Date, months: number): Date {
+  const x = new Date(d);
+  x.setUTCMonth(x.getUTCMonth() + months);
+  return x;
+}
+
 /* ----------------------------------------------------------------------------------------------- notifications */
 
 export function signBody(secret: string, body: string): string {
@@ -497,6 +505,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       await addEvent(workspaceId, cid, "subscription_ended", lost.length ? "Ended after failed payments" : "Subscription ended");
       return "subscription ended";
     }
+    case "customer.subscription.created":
     case "customer.subscription.updated": {
       if (!customerStripe) return "ignored";
       const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));

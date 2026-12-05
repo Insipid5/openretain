@@ -7,21 +7,48 @@ OpenRetain talks to webhooks in two directions:
 
 ## 1. Stripe → OpenRetain
 
+### The restricted key
+
+In Stripe, open **Developers › API keys › Create restricted key** and give it exactly these permissions (everything
+else stays at None). **Data health › Check the key** tells you which read permissions a saved key is missing.
+
+| Resource | Access | Used for |
+| --- | --- | --- |
+| Customers | Read | the customer who clicks Cancel, and the customer import |
+| Subscriptions | Write | offers (discount, pause, plan switch, trial) and cancel at period end |
+| Coupons | Write | the discount offer and the win-back comeback coupon |
+| Invoices | Write | retrying a failed invoice and checking it before each recovery email |
+| Customer portal | Write | the update-card page in recovery, card-expiry and pause emails |
+| Checkout Sessions | Write | the win-back comeback link (Stripe Checkout) |
+| Products | Read | plan names |
+| PaymentMethods | Read | the default card's expiry (card-expiry emails and the at-risk score) |
+| PaymentIntents | Read | the bank's decline message of a failed payment |
+
+### The webhook endpoint
+
 The **Install** page shows your endpoint, which looks like:
 
 ```
 https://retain.your-domain.com/api/stripe/webhook/ws_xxxxxxxx
 ```
 
-In Stripe, open **Developers › Webhooks › Add endpoint**, paste that URL and select these events:
+In Stripe, open **Developers › Webhooks › Add endpoint**, paste that URL and select these events (all of them: Data health names any that never arrive):
 
 | Event | What OpenRetain does |
 | --- | --- |
 | `invoice.payment_failed` | Records a failed subscription payment (once per invoice) and starts the recovery emails. One-off invoices are ignored. |
 | `invoice.paid` | Marks a recorded failure as recovered. |
-| `payment_method.attached` | Retries every open failed invoice of that customer right away. |
-| `customer.subscription.deleted` | Marks that subscription's open failures as lost and stops the emails. |
-| `customer.subscription.updated` | Keeps the customer's subscription status current. |
+| `invoice.voided` | Marks a recorded failure as lost and stops its emails. |
+| `invoice.marked_uncollectible` | Marks a recorded failure as lost and stops its emails. |
+| `customer.subscription.created` | Reads the customer from Stripe again, so a new subscription (a comeback, a plan change) makes them active. |
+| `customer.subscription.updated` | Reads the customer from Stripe again: status, plan, pause and downgrades. |
+| `customer.subscription.deleted` | Reads the customer from Stripe again; they count as cancelled only when no live subscription is left. Open failures become lost. |
+| `customer.discount.created` | Records when the discount ends (the at-risk score watches discounts that run out). |
+| `customer.discount.updated` | Same as created. |
+| `customer.discount.deleted` | Clears the discount end. |
+| `payment_method.attached` | Retries every open failed invoice of that customer right away and records the card's expiry. |
+| `payment_method.updated` | Records the card's new expiry (no card-expiry email for a renewed card). |
+| `payment_method.automatically_updated` | Same, when the card network renews the card for you. |
 
 Copy the endpoint's **Signing secret** (`whsec_...`) into **Connections › Stripe**. Requests without a valid `Stripe-Signature` header (or older than five minutes) are answered with `400` and nothing is stored. An unknown workspace id gets `404`.
 

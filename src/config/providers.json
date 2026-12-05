@@ -19,7 +19,7 @@
               "linkText": "Create restricted key"
             },
             {
-              "text": "Give it Write access to Subscriptions, Coupons, Invoices and Customer portal, and Read access to Customers and Products."
+              "text": "Give it {stripePermissions}. Leave everything else at None."
             },
             {
               "text": "Copy the key (it starts with rk_). Use a test-mode key (rk_test_) first: every flow then runs against test data."
@@ -39,7 +39,7 @@
               "linkText": "Add destination"
             },
             {
-              "text": "Paste the endpoint URL shown on the Install page of OpenRetain, and select the events invoice.payment_failed, invoice.paid, customer.subscription.updated, customer.subscription.deleted and payment_method.attached."
+              "text": "Paste the endpoint URL shown on the Install page of OpenRetain, and select these events: {stripeEvents}."
             },
             {
               "text": "Open the new destination and click Reveal under Signing secret. Copy it (it starts with whsec_)."

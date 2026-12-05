@@ -1,4 +1,5 @@
 import data from "./providers.json";
+import { eventSentence, permissionSentence } from "@/lib/stripe-requirements";
 
 export type FieldKind = "text" | "url" | "secret";
 
@@ -25,7 +26,11 @@ export interface Provider {
   fields: ProviderField[];
 }
 
-export const PROVIDERS: Provider[] = data.providers as Provider[];
+/** Placeholders in the help texts, filled from the one list of Stripe requirements (src/lib/stripe-requirements.ts). */
+const FILL: Record<string, string> = { "{stripePermissions}": permissionSentence(), "{stripeEvents}": eventSentence() };
+const fill = (text: string) => text.replace(/\{stripe(Permissions|Events)\}/g, (m) => FILL[m] ?? m);
+
+export const PROVIDERS: Provider[] = (data.providers as Provider[]).map((p) => ({ ...p, fields: p.fields.map((f) => ({ ...f, help: f.help.map((h) => ({ ...h, text: fill(h.text) })) })) }));
 
 export function getProvider(id: string): Provider | undefined {
   return PROVIDERS.find((p) => p.id === id);

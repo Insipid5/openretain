@@ -7,7 +7,8 @@ function fake(responses: Record<string, unknown>) {
   const fetch = async (url: string, init?: { method?: string; body?: string }) => {
     calls.push({ method: init?.method ?? "GET", url, body: decodeURIComponent(init?.body ?? "") });
     const key = Object.keys(responses).find((k) => url.includes(k)) ?? "";
-    return new Response(JSON.stringify(responses[key] ?? {}), { status: 200, headers: { "content-type": "application/json" } });
+    const r = (responses[key] ?? {}) as { __status?: number };
+    return new Response(JSON.stringify(r), { status: r.__status ?? 200, headers: { "content-type": "application/json" } });
   };
   return { calls, stripe: new RestStripe("rk_test_abcdefghijkl", fetch) };
 }
@@ -90,5 +91,15 @@ describe("RestStripe", () => {
     await stripe.comebackCheckout("cus_1", "price_team_m", 0, 3, "https://app.example.com/u/done");
     expect(calls.some((x) => x.url.endsWith("/coupons"))).toBe(false);
     expect(calls.find((x) => x.url.endsWith("/checkout/sessions"))!.body).not.toContain("discounts");
+  });
+
+  it("checks each permission of the key with one cheap read, and names the missing ones (v2 review P1 2)", async () => {
+    const denied = { __status: 403, error: { message: "The provided key does not have the required permissions for this endpoint." } };
+    const { calls, stripe } = fake({ "/checkout/sessions": denied, "/payment_methods": denied, "/payment_intents": { __status: 500, error: { message: "boom" } } });
+    const r = await stripe.checkPermissions();
+    expect(calls.every((c) => c.method === "GET" && c.url.includes("limit=1"))).toBe(true);
+    expect(r.filter((x) => x.ok === false).map((x) => x.resource)).toEqual(["Checkout Sessions", "PaymentMethods"]);
+    expect(r.find((x) => x.resource === "PaymentIntents")!.ok).toBeNull();
+    expect(r.find((x) => x.resource === "Customers")!.ok).toBe(true);
   });
 });

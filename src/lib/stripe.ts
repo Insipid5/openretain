@@ -2,12 +2,12 @@ import { createHmac } from "node:crypto";
 import { safeEqual } from "@/lib/crypto";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { subscriptionMrrCents, type StripeDiscountLike, type StripeItemLike } from "@/lib/retention/mrr";
+import { STRIPE_KEY_PERMISSIONS, type KeyPermission } from "@/lib/stripe-requirements";
 
 /*
  * The Stripe calls OpenRetain makes, over the REST API with form encoding (no SDK, so the dependency list
  * stays short). Every call goes through safeFetch locked to api.stripe.com. Pinned API version below.
- * A restricted key needs: Customers read, Subscriptions write, Coupons write, Invoices write,
- * Customer portal write (see src/config/providers.json).
+ * The permissions a restricted key needs are listed once, in src/lib/stripe-requirements.ts.
  */
 
 export const STRIPE_API_VERSION = "2025-03-31.basil";
@@ -74,6 +74,14 @@ export interface CustomerInfo {
   subscriptions: SubscriptionInfo[];
   /** Expiry of the default card: the customer's invoice_settings.default_payment_method, else the subscription's. */
   card?: CardInfo | null;
+}
+
+export interface PermissionCheck {
+  resource: string;
+  access: "Read" | "Write";
+  /** true: the key can read it; false: Stripe refused (missing); null: could not tell. */
+  ok: boolean | null;
+  message?: string;
 }
 
 export interface StripeApi {
@@ -279,6 +287,25 @@ export class RestStripe implements StripeApi {
       cancel_url: successUrl,
     });
     return s.url;
+  }
+
+  /**
+   * Which permissions of the restricted key work, by one cheap list call each (limit=1, read only). A 403 means the key
+   * lacks that resource; any other error leaves it unknown. Write access cannot be tested without writing: Stripe
+   * refuses the first offer or link that needs it, and the error names the permission.
+   */
+  async checkPermissions(perms: readonly KeyPermission[] = STRIPE_KEY_PERMISSIONS): Promise<PermissionCheck[]> {
+    const out: PermissionCheck[] = [];
+    for (const p of perms) {
+      try {
+        await this.call("GET", p.probe);
+        out.push({ resource: p.resource, access: p.access, ok: true });
+      } catch (err) {
+        if (err instanceof StripeError && (err.status === 401 || err.status === 403)) out.push({ resource: p.resource, access: p.access, ok: false, message: err.message });
+        else out.push({ resource: p.resource, access: p.access, ok: null, message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return out;
   }
 
   async payInvoice(invoiceId: string) {

@@ -24,6 +24,7 @@ import { formatMoney } from "@/lib/retention/mrr";
 import { env } from "@/lib/env";
 import { getMailer } from "@/lib/mail";
 import { lastWebhookAt, previewDigest } from "@/lib/notify/send";
+import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
 
 /*
  * EVERY exported loader starts with `await requireViewer()` and filters by the viewer's workspace.
@@ -630,12 +631,31 @@ export interface SetupCheck {
 
 const DOCS = (file: string, anchor = "") => `${brand.repo}/blob/main/docs/${file}${anchor ? `#${anchor}` : ""}`;
 
+/**
+ * Which of the events OpenRetain needs have arrived in the last 90 days. Stripe does not tell a restricted key which
+ * events an endpoint sends, so the log is the evidence: an event type that never arrived is either not selected on the
+ * endpoint or has not happened yet (a card renewed by the network is rare). Named, so it can be checked in Stripe.
+ */
+function eventTypesCheck(seen: string[], anyEvent: boolean): SetupCheck {
+  const missing = missingEventTypes(seen);
+  const fix = { href: DOCS("webhooks.md", "the-webhook-endpoint"), label: "The event list" };
+  if (!anyEvent) return { id: "webhook-events", label: "Webhook events", status: "warn", detail: `No event yet. Select all ${WEBHOOK_EVENT_TYPES.length} events on the Stripe endpoint (Install lists them).`, fix };
+  if (!missing.length) return { id: "webhook-events", label: "Webhook events", status: "ok", detail: `All ${WEBHOOK_EVENT_TYPES.length} event types OpenRetain uses arrived in the last 90 days.` };
+  return {
+    id: "webhook-events",
+    label: "Webhook events",
+    status: "warn",
+    detail: `Not received in the last 90 days: ${missing.join(", ")}. Check that they are selected on the Stripe endpoint; some are simply rare.`,
+    fix,
+  };
+}
+
 /** Setup checks for Data health: what is missing for emails, webhooks and the cancel flow to work, each with where to fix it. */
 export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
   const v = await requireViewer();
   const db = await getDb();
   const demo = v.kind === "demo";
-  const [stripe, last, [embed], [failed]] = await Promise.all([
+  const [stripe, last, [embed], [failed], seenTypes] = await Promise.all([
     connectionView(v.workspaceId, "stripe"),
     lastWebhookAt(v.workspaceId),
     db
@@ -646,6 +666,10 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       .select({ n: sql<number>`count(*)::int` })
       .from(stripeEvents)
       .where(and(eq(stripeEvents.workspaceId, v.workspaceId), eq(stripeEvents.status, "failed"), gte(stripeEvents.receivedAt, since(7)))),
+    db
+      .selectDistinct({ type: stripeEvents.type })
+      .from(stripeEvents)
+      .where(and(eq(stripeEvents.workspaceId, v.workspaceId), gte(stripeEvents.receivedAt, since(90)))),
   ]);
   const env_ = (ok: boolean) => (demo ? true : ok);
   let mail: { status: CheckStatus; detail: string };
@@ -709,6 +733,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
           : `${relativeTime(last)}. ${ageH! < 72 ? "Events are arriving." : "Quiet for more than three days: check the endpoint and its signing secret in Stripe, or it is a quiet week."}`,
       fix: ageH !== null && ageH < 72 ? undefined : { href: "/install", label: "Webhook endpoint" },
     },
+    eventTypesCheck(demo ? [...WEBHOOK_EVENT_TYPES] : seenTypes.map((r) => r.type), last !== null),
     {
       id: "failed-events",
       label: "Failed events",

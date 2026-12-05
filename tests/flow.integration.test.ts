@@ -57,6 +57,14 @@ describe("cancel flow", () => {
     await svc.acceptOffer(first.session.id);
     const saved = (await svc.loadSession(first.session.id))!.session;
     expect(saved.keptMrrCents).toBeLessThan(saved.mrrCents);
+    // v2 review P1 3 (test R3): the discount's end is known at once, not only after a customer.discount.* webhook.
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [cust] = await (await getDb()).select().from(customers).where(eq(customers.id, saved.customerId!));
+    const months = (cust!.discountEndsAt!.getTime() - Date.now()) / (30.4 * 86_400_000);
+    expect(months).toBeGreaterThan(2.5); // the demo flow's 30% discount runs 3 months
+    expect(months).toBeLessThan(3.5);
     const again = await svc.startSession({ publicId: "ws_demo_acme", customer: "cus_once12345", hash: sign("cus_once12345"), locale: "en" }, () => 0.1);
     expect(await svc.answer(again, "price", "")).toBeNull();
   });
