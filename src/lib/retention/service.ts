@@ -606,8 +606,13 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       if (!customerStripe || !str(o.id)) return "ignored: no customer";
       // Only subscription invoices (basil moved the subscription under parent.subscription_details).
       const parent = o.parent as { subscription_details?: { subscription?: string } } | undefined;
-      if (!str(o.subscription) && !parent?.subscription_details?.subscription) return "ignored: not a subscription invoice";
-      const customerId = (await customerIdByStripe(workspaceId, customerStripe)) ?? (await upsertCustomer(workspaceId, { id: customerStripe, email: str(o.customer_email), name: str(o.customer_name), createdAt: new Date() }, null, "past_due"));
+      const subscriptionId = str(o.subscription) ?? parent?.subscription_details?.subscription ?? null;
+      if (!subscriptionId) return "ignored: not a subscription invoice";
+      // The first invoice of a new subscription (a payment form, a Checkout with default_incomplete): the subscription
+      // stays incomplete and expires after 23 hours. Nobody is a customer yet, so this is no failed payment to recover.
+      if (str(o.billing_reason) === "subscription_create") return "ignored: first payment of a new subscription";
+      const customerId = await failedPaymentCustomer(workspaceId, customerStripe, subscriptionId);
+      if (typeof customerId === "string") return customerId;
       const amount = num(o.amount_due);
       const currency = (str(o.currency) ?? "usd").toUpperCase();
       // Why it failed: the payment intent's last_payment_error ("Your card was declined."). A payload with the payment
@@ -692,6 +697,26 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
   }
 }
 
+/**
+ * The customer row an invoice.payment_failed belongs to, or why the event is ignored. An invoice alone never makes a
+ * row: a known live customer is used as it is; otherwise Stripe is asked (with a key), and only a subscription that
+ * Stripe holds as live writes the customer, as Stripe describes them. Without a key an unknown (or ended) customer is
+ * ignored: the payload cannot tell a declined sign-up from a paying customer.
+ */
+async function failedPaymentCustomer(workspaceId: number, customerStripe: string, subscriptionId: string): Promise<number | string> {
+  const db = await getDb();
+  const [row] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
+  if (row && LIVE_STATUSES.includes(row.status)) return row.id;
+  const stripe = await stripeFor(workspaceId);
+  if (!stripe) return row ? "ignored: the customer has no live subscription" : "ignored: unknown customer";
+  // Errors propagate: the event is logged as failed and Stripe retries it.
+  const info = await customerOrGone(stripe, customerStripe);
+  if (!info.subscriptions.some((x) => x.id === subscriptionId && LIVE_STATUSES.includes(x.status))) return "ignored: the subscription is not live (first payment not completed)";
+  const r = await applyFreshCustomer(workspaceId, info, new Date());
+  if (r.kind === "live") return r.id;
+  return r.kind === "stale" && row ? row.id : "ignored: the subscription is not live (first payment not completed)";
+}
+
 /** The customer from Stripe; a customer deleted in Stripe reads as one with no subscription. Other errors propagate. */
 async function customerOrGone(stripe: StripeApi, id: string): Promise<CustomerInfo> {
   try {
@@ -721,7 +746,8 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   // dates no cancellation. Only a row that was live before can be ended by it (with a key, when Stripe has no live
   // subscription left); without a key the payload of a subscription that never started changes nothing.
   const neverStarted = NEVER_STARTED.includes(payloadStatus);
-  const wasLive = Boolean(cust && LIVE_STATUSES.includes(cust.status));
+  // A row counts as live only when a subscription wrote it (it has a price): 0.2.0 wrote rows from an invoice alone.
+  const wasLive = Boolean(cust && LIVE_STATUSES.includes(cust.status) && cust.priceId);
   const payloadEnded =
     (ev.type === "customer.subscription.deleted" && (!neverStarted || wasLive)) || ENDED_STATUSES.includes(payloadStatus) || (payloadStatus === "incomplete_expired" && wasLive);
   const ended = payloadEnded ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
@@ -737,7 +763,8 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
     if (r.kind === "ended") {
       if (r.before.status === "canceled") return r.dated ? "cancellation date recorded" : "already ended";
       // A row written by 0.2.0 for a checkout that never completed: no subscription ever ran, so nothing ended.
-      if (NEVER_STARTED.includes(r.before.status) && !r.dated) return "ignored: subscription never started (first payment not completed)";
+      // Nor did a row 0.2.0 wrote from a failed invoice alone (no price): only a subscription event or the import sets one.
+      if ((NEVER_STARTED.includes(r.before.status) || !r.before.priceId) && !r.dated) return "ignored: subscription never started (first payment not completed)";
       const lost = await db
         .update(failedPayments)
         .set({ status: "lost", resolvedAt: new Date() })

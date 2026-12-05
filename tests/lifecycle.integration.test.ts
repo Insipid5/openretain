@@ -333,6 +333,91 @@ describe("lifecycle emails", () => {
     expect(facts.cancels.some((c) => c.name === null || /abandon/i.test(c.name ?? ""))).toBe(false);
   });
 
+  it("a declined first payment is never a failed payment, a recovery email, a cancellation or a win-back (v2 review round 4, P1 1)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers, failedPayments, events } = await import("@/db/schema");
+    const { eq, inArray } = await import("drizzle-orm");
+    const db = await getDb();
+    const row = async (id: string) => (await db.select().from(customers).where(eq(customers.stripeId, id)))[0];
+    const failedFor = async (...invoices: string[]) => db.select().from(failedPayments).where(inArray(failedPayments.invoiceId, invoices));
+    const t = Math.floor(now.getTime() / 1000) - 33 * 86_400;
+    const subEv = (type: string, status: string, customer: string, created: number) => ({
+      id: `evt_d_${type}_${status}_${customer}`,
+      type,
+      created,
+      data: { object: { id: `sub_${customer}`, customer, status, items: { data: [{ price: { id: "price_team_m", unit_amount: 49_900, recurring: { interval: "month" } }, quantity: 1 }] } } },
+    });
+    const invEv = (type: string, invoice: string, customer: string, created: number, over: Record<string, unknown> = {}) => ({
+      id: `evt_d_${type}_${invoice}`,
+      type,
+      created,
+      data: { object: { id: invoice, customer, customer_email: `${customer}@lifecycle.test`, amount_due: 49_900, currency: "usd", billing_reason: "subscription_create", parent: { subscription_details: { subscription: `sub_${customer}` } }, ...over } },
+    });
+    const dunningTo = async (at: Date) => {
+      const f = fakeMailer();
+      await svc.runDunning(at, PUBLIC, { mailer: f.mailer });
+      return f.sent.map((m) => m.to);
+    };
+
+    // The reviewer's test D, with a Stripe key: a payment form creates the subscription incomplete, the card is declined.
+    fake.live.set("cus_lc_declined", [sub("sub_cus_lc_declined", { status: "incomplete", mrrCents: 49_900 })]);
+    expect(await svc.handleStripeEvent(1, subEv("customer.subscription.created", "incomplete", "cus_lc_declined", t))).toBe("ignored: no live subscription");
+    expect(await svc.handleStripeEvent(1, invEv("invoice.payment_failed", "in_d_1", "cus_lc_declined", t + 5))).toBe("ignored: first payment of a new subscription");
+    // Without billing_reason (an older API version's payload), Stripe is asked: the subscription is not live.
+    expect(await svc.handleStripeEvent(1, invEv("invoice.payment_failed", "in_d_1b", "cus_lc_declined", t + 5, { billing_reason: undefined }))).toMatch(/^ignored: the subscription is not live/);
+    expect(await row("cus_lc_declined")).toBeUndefined();
+    expect(await failedFor("in_d_1", "in_d_1b")).toEqual([]);
+    expect(await dunningTo(new Date((t + 65) * 1000))).not.toContain("cus_lc_declined@lifecycle.test");
+    // Ending (a): the invoice is voided and Stripe expires the subscription 23 hours later.
+    expect(await svc.handleStripeEvent(1, invEv("invoice.voided", "in_d_1", "cus_lc_declined", t + 23 * 3600))).toBe("not a tracked failure");
+    fake.live.set("cus_lc_declined", [sub("sub_cus_lc_declined", { status: "incomplete_expired", mrrCents: 49_900 })]);
+    expect(await svc.handleStripeEvent(1, subEv("customer.subscription.updated", "incomplete_expired", "cus_lc_declined", t + 23 * 3600))).toBe("ignored: no live subscription");
+    expect(await row("cus_lc_declined")).toBeUndefined();
+
+    // Ending (b): a second card works a minute later. Nothing was recovered; the subscription starts a customer.
+    fake.live.set("cus_lc_retry", [sub("sub_cus_lc_retry", { status: "incomplete", mrrCents: 49_900 })]);
+    expect(await svc.handleStripeEvent(1, invEv("invoice.payment_failed", "in_d_2", "cus_lc_retry", t))).toBe("ignored: first payment of a new subscription");
+    expect(await svc.handleStripeEvent(1, invEv("invoice.paid", "in_d_2", "cus_lc_retry", t + 60))).toBe("paid invoice (not a tracked failure)");
+    fake.live.set("cus_lc_retry", [sub("sub_cus_lc_retry", { status: "active", mrrCents: 49_900 })]);
+    expect(await svc.handleStripeEvent(1, subEv("customer.subscription.updated", "active", "cus_lc_retry", t + 61))).toBe("customer added");
+    expect(await failedFor("in_d_2")).toEqual([]);
+    const retry = (await row("cus_lc_retry"))!;
+    expect(retry.status).toBe("active");
+    expect((await db.select().from(events).where(eq(events.customerId, retry.id))).map((e) => e.type)).toEqual(["subscription_started"]);
+
+    // A renewal that fails for a customer not imported yet: Stripe says the subscription is live, so it counts.
+    fake.live.set("cus_lc_renewal", [sub("sub_cus_lc_renewal", { status: "past_due", mrrCents: 9900 })]);
+    expect(await svc.handleStripeEvent(1, invEv("invoice.payment_failed", "in_d_3", "cus_lc_renewal", t, { billing_reason: "subscription_cycle" }))).toBe("failed payment recorded");
+    expect(await row("cus_lc_renewal")).toMatchObject({ status: "past_due", priceId: "price_team_monthly" });
+    fake.live.delete("cus_lc_renewal");
+
+    // Without a Stripe key: neither a declined sign-up nor an unknown customer makes a row or a failed payment.
+    svc.setStripeForTests(() => null);
+    try {
+      expect(await svc.handleStripeEvent(1, invEv("invoice.payment_failed", "in_d_4", "cus_lc_nokey", t))).toBe("ignored: first payment of a new subscription");
+      expect(await svc.handleStripeEvent(1, invEv("invoice.payment_failed", "in_d_5", "cus_lc_nokey", t, { billing_reason: "subscription_cycle" }))).toBe("ignored: unknown customer");
+      for (const [type, status] of [["customer.subscription.created", "incomplete"], ["customer.subscription.updated", "incomplete_expired"]] as const) {
+        expect(await svc.handleStripeEvent(1, subEv(type, status, "cus_lc_nokey", t + 23 * 3600))).toBe("unknown customer");
+      }
+      expect(await row("cus_lc_nokey")).toBeUndefined();
+      expect(await failedFor("in_d_4", "in_d_5")).toEqual([]);
+    } finally {
+      svc.setStripeForTests(() => fake);
+    }
+
+    // A row 0.2.0 wrote from such an invoice (past_due, no price): its expiry is no cancellation.
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_lc_legacy", name: "Legacy Declined", email: "legacy@lifecycle.test", status: "past_due", mrrCents: 0 });
+    fake.live.set("cus_lc_legacy", [sub("sub_cus_lc_legacy", { status: "incomplete_expired" })]);
+    expect(await svc.handleStripeEvent(1, subEv("customer.subscription.updated", "incomplete_expired", "cus_lc_legacy", t + 23 * 3600))).toMatch(/^ignored: subscription never started/);
+    expect((await row("cus_lc_legacy"))!.canceledAt).toBeNull();
+    fake.live.delete("cus_lc_legacy");
+
+    // 31 days later: no win-back for any of them.
+    const f = fakeMailer();
+    await svc.runLifecycle(new Date((t + 32 * 86_400) * 1000), { mailer: f.mailer, publicUrl: PUBLIC });
+    expect(f.sent.map((m) => m.to).filter((x) => /declined|retry|nokey|legacy/.test(x))).toEqual([]);
+  });
+
   it("a saved win-back template without {unsubscribe} still gets the link", () => {
     expect(svc.withUnsubscribe("Hi {name}\n{link}").endsWith("Unsubscribe from these emails: {unsubscribe}")).toBe(true);
     expect(svc.withUnsubscribe("Bye {unsubscribe}")).toBe("Bye {unsubscribe}");

@@ -164,8 +164,16 @@ describe("cancel flow", () => {
 
 describe("Stripe webhooks", () => {
   const ev = (type: string, object: Record<string, unknown>) => ({ id: `evt_${type}`, type, data: { object } });
+  /** A paying customer, whatever the demo made of this one today: only a live customer's invoice is a failed payment. */
+  const live = async (...stripeIds: string[]) => {
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const { inArray } = await import("drizzle-orm");
+    await (await getDb()).update(customers).set({ status: "active", canceledAt: null }).where(inArray(customers.stripeId, stripeIds));
+  };
 
   it("records a failed subscription payment once, then marks it recovered", async () => {
+    await live("cus_demo1001");
     const failed = ev("invoice.payment_failed", { id: "in_it_1", customer: "cus_demo1001", amount_due: 9900, currency: "usd", parent: { subscription_details: { subscription: "sub_x" } } });
     expect(await svc.handleStripeEvent(1, failed)).toBe("failed payment recorded");
     expect(await svc.handleStripeEvent(1, failed)).toBe("already recorded");
@@ -202,6 +210,7 @@ describe("Stripe webhooks", () => {
   });
 
   it("retries open invoices when a new card is attached, and marks them lost when the subscription ends", async () => {
+    await live("cus_demo1002", "cus_demo1003");
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_3", customer: "cus_demo1002", amount_due: 2900, currency: "usd", subscription: "sub_y" }));
     expect(await svc.handleStripeEvent(1, ev("payment_method.attached", { id: "pm_1", customer: "cus_demo1002" }))).toBe("retried 1, paid 1");
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_4", customer: "cus_demo1003", amount_due: 2900, currency: "usd", subscription: "sub_z" }));

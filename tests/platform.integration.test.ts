@@ -489,6 +489,11 @@ describe("a mail key without MAIL_FROM (v2 review P2 15)", () => {
 });
 
 describe("Stripe webhook log", () => {
+  beforeAll(async () => {
+    // A paying customer: an invoice alone never adds one (v2 review round 4, P1 1).
+    await db.insert(S.customers).values({ workspaceId: ws, stripeId: "cus_wp3_new", name: "WP3 New", email: "wp3@example.com", status: "active", mrrCents: 4900, priceId: "price_team_m" });
+  });
+
   it("logs processed and ignored events without their payload", async () => {
     const { processStripeEvent } = await import("@/lib/retention/webhook-log");
     const { and, eq } = await import("drizzle-orm");

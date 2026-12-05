@@ -15,7 +15,7 @@ const clip = (s: string) => (s.length > ERROR_MAX ? `${s.slice(0, ERROR_MAX - 1)
 const statusOf = (result: string): WebhookStatus => (/^(ignored|duplicate)\b/.test(result) || result === "unknown customer" ? "ignored" : "processed");
 
 /** Only the fields the handlers read: a failed event's stored payload keeps no more customer data than it needs. */
-const KEEP = ["id", "object", "customer", "subscription", "parent", "amount_due", "currency", "customer_email", "customer_name", "status", "ended_at", "pause_collection", "end", "payments"];
+const KEEP = ["id", "object", "customer", "subscription", "parent", "amount_due", "currency", "customer_email", "customer_name", "billing_reason", "status", "ended_at", "pause_collection", "end", "payments"];
 export function minimalEvent(event: StripeEvent): Record<string, unknown> {
   const raw = event.data?.object;
   // A malformed event stays malformed (a replay fails the same way until the cause is fixed).
