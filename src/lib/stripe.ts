@@ -65,6 +65,10 @@ export interface SubscriptionInfo {
   discountEndsAt: Date | null;
   /** Quantity of the first item (seats). */
   quantity: number;
+  /** The subscription schedule that manages it, if any (its phases would undo a cancellation: released first). */
+  scheduleId?: string | null;
+  /** charge_automatically (a card on file) or send_invoice (the customer pays each invoice by hand). */
+  collectionMethod?: string | null;
 }
 
 export interface CardInfo {
@@ -130,6 +134,8 @@ export interface StripeApi {
   extendTrial(subId: string, days: number): Promise<void>;
   /** Cancels at the end of the paid period; returns when that is (null when Stripe does not say). */
   cancelAtPeriodEnd(subId: string): Promise<Date | null>;
+  /** Releases a subscription schedule: the subscription keeps its current settings and no later phase starts. */
+  releaseSchedule(scheduleId: string): Promise<void>;
   /** A Stripe-hosted page where the customer updates their card. */
   updateCardUrl(customerId: string, returnUrl: string): Promise<string>;
   /** Retries an open invoice now (after the card was updated). */
@@ -152,6 +158,9 @@ interface RawSub {
   trial_end: number | null;
   cancel_at_period_end: boolean;
   pause_collection?: { resumes_at?: number | null } | null;
+  /** The managing subscription schedule: an id, or the object when expanded. */
+  schedule?: string | { id: string } | null;
+  collection_method?: string | null;
   /** Expanded in customer(): a PaymentMethod object (or an id when not expanded). */
   default_payment_method?: string | RawPaymentMethod | null;
   /** API 2025-03-31.basil removed the singular `discount`; `discounts` holds ids, or Discount objects when expanded. */
@@ -215,6 +224,8 @@ export function toSubscriptionInfo(s: RawSub, productNames: Record<string, strin
     pauseResumesAt: s.pause_collection?.resumes_at ? new Date(s.pause_collection.resumes_at * 1000) : null,
     discountEndsAt: discountEnd(s.discounts),
     quantity: typeof item?.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
+    scheduleId: typeof s.schedule === "string" ? s.schedule : (s.schedule?.id ?? null),
+    collectionMethod: s.collection_method ?? null,
   };
 }
 
@@ -363,6 +374,10 @@ export class RestStripe implements StripeApi {
     return typeof end === "number" ? new Date(end * 1000) : null;
   }
 
+  async releaseSchedule(scheduleId: string) {
+    await this.call("POST", `/subscription_schedules/${encodeURIComponent(scheduleId)}/release`, { preserve_cancel_date: true });
+  }
+
   async updateCardUrl(customerId: string, returnUrl: string) {
     const s = await this.call<{ url: string }>("POST", "/billing_portal/sessions", {
       customer: customerId,
@@ -501,6 +516,9 @@ export class DemoStripe implements StripeApi {
   async cancelAtPeriodEnd(subId: string) {
     this.calls.push(`cancel ${subId}`);
     return addMonths(new Date(), 1);
+  }
+  async releaseSchedule(scheduleId: string) {
+    this.calls.push(`release ${scheduleId}`);
   }
   async updateCardUrl(_c: string, returnUrl: string) {
     return returnUrl;

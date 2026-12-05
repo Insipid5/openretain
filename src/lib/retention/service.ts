@@ -215,8 +215,8 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   const stripe = await stripeFor(ws);
   if (!stripe) throw new FlowError("Stripe is not connected for this workspace yet.", 503);
   const info = await stripe.customer(input.customer);
-  const sub = input.subscription ? info.subscriptions.find((s) => s.id === input.subscription) : info.subscriptions.find((s) => !s.cancelAtPeriodEnd);
-  if (!sub) throw new FlowError("This customer has no active subscription to cancel.", 404);
+  const sub = cancelTarget(info.subscriptions, input.subscription);
+  if (!sub) throw new FlowError(input.subscription ? "This subscription is not a live subscription of this customer." : "This customer has no active subscription to cancel.", 404);
   const customerId = await upsertCustomer(ws, info, sub, undefined, new Date());
   const db = await getDb();
   const all = await db.select().from(flows).where(eq(flows.workspaceId, ws)).orderBy(asc(flows.id));
@@ -229,6 +229,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
     flowId: flow?.id ?? null,
     customerId,
     subscriptionId: sub.id,
+    subscriptionScheduleId: sub.scheduleId ?? null,
     locale,
     mrrCents: sub.mrrCents,
     currency: sub.currency,
@@ -237,6 +238,25 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   await addEvent(ws, customerId, "flow_opened", flow ? `Flow "${flow.name}"` : "No active flow: plain cancel confirmation", sub.mrrCents, sub.currency);
   return id;
 }
+
+/**
+ * The subscription a cancel flow is about (docs/b2b.md). With a subscription id: that subscription, when it is one of
+ * this signed customer's live subscriptions (an id of another customer's subscription is not found). Without one: the
+ * live subscription not already cancelling at period end, a paying one (active, trialing, past_due) before one held
+ * open (unpaid, paused), then the highest MRR, then the oldest. null when there is none.
+ */
+export function cancelTarget(subs: SubscriptionInfo[], subscriptionId?: string | null): SubscriptionInfo | null {
+  const live = subs.filter((s) => LIVE_STATUSES.includes(s.status));
+  if (subscriptionId) return live.find((s) => s.id === subscriptionId) ?? null;
+  return (
+    live
+      .filter((s) => !s.cancelAtPeriodEnd)
+      .sort((a, b) => statusRank(a.status) - statusRank(b.status) || b.mrrCents - a.mrrCents || a.startedAt.getTime() - b.startedAt.getTime())[0] ?? null
+  );
+}
+
+/** Offers a subscription schedule would undo at its next phase (it sets price and trial per phase): not shown for one. */
+export const SCHEDULE_BLOCKED_KINDS = ["switch_plan", "extend_trial"];
 
 /** An admin preview of a flow: no Stripe, nothing is charged or cancelled, not counted in metrics. */
 export async function startPreview(workspaceId: number, flowId: number, locale = "en"): Promise<string> {
@@ -292,6 +312,7 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
     const offerId = reason.offerId === "none" ? null : (reason.offerId || (await defaultOfferId(session.flowId)));
     offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
     if (offer && !isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind))) offer = null;
+    if (offer && session.subscriptionScheduleId && SCHEDULE_BLOCKED_KINDS.includes(offer.kind)) offer = null;
   }
   const db = await getDb();
   await db
@@ -353,10 +374,16 @@ export async function armStats(flowId: number, reasonId: string, stay: Map<strin
 }
 
 /** An "adaptive" answer: Thompson sampling over its candidate offers, skipping offers this customer may not get again. */
-async function adaptiveOffer(session: { workspaceId: number; flowId: number | null; customerId: number | null }, reason: Reason, offers: Offer[], preview: boolean, rnd: () => number): Promise<Offer | null> {
+async function adaptiveOffer(
+  session: { workspaceId: number; flowId: number | null; customerId: number | null; subscriptionScheduleId: string | null },
+  reason: Reason,
+  offers: Offer[],
+  preview: boolean,
+  rnd: () => number,
+): Promise<Offer | null> {
   const candidates = (reason.candidates ?? []).map((id) => offers.find((o) => o.id === id)).filter((o): o is Offer => Boolean(o));
   if (!candidates.length) return null;
-  const blockedKinds = new Set<string>();
+  const blockedKinds = new Set<string>(session.subscriptionScheduleId ? SCHEDULE_BLOCKED_KINDS : []);
   if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind)) blockedKinds.add(kind);
   const stats = session.flowId ? await armStats(session.flowId, reason.id, await stayFactors(session.workspaceId)) : new Map();
   const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind), rnd);
@@ -445,6 +472,8 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
   } else try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
+    // A schedule's next phase would restart the subscription: release it first (the current period is kept).
+    if (session.subscriptionScheduleId) await stripe.releaseSchedule(session.subscriptionScheduleId);
     endsAt = await stripe.cancelAtPeriodEnd(session.subscriptionId!);
   } catch (err) {
     await unclaim(sessionId);
@@ -628,7 +657,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       const finalization = (o.last_finalization_error as { message?: string } | null | undefined)?.message ?? null;
       const inserted = await db
         .insert(failedPayments)
-        .values({ workspaceId, customerId, invoiceId: str(o.id)!, amountCents: amount, currency, failureReason: fromPayload ?? finalization })
+        .values({ workspaceId, customerId, invoiceId: str(o.id)!, amountCents: amount, currency, failureReason: fromPayload ?? finalization, collectionMethod: str(o.collection_method) })
         .onConflictDoNothing()
         .returning({ id: failedPayments.id });
       if (inserted.length && !fromPayload) {
@@ -692,13 +721,22 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       await db
         .update(failedPayments)
         .set({ cardUpdatedAt: eventTime(ev) ?? new Date() })
-        .where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open"), isNull(failedPayments.cardUpdatedAt)));
+        .where(
+          and(
+            eq(failedPayments.customerId, cid),
+            eq(failedPayments.status, "open"),
+            isNull(failedPayments.cardUpdatedAt),
+            or(isNull(failedPayments.collectionMethod), ne(failedPayments.collectionMethod, "send_invoice")),
+          ),
+        );
       const stripe = await stripeFor(workspaceId);
       if (!stripe) return "stripe not connected";
       await addEvent(workspaceId, cid, "card_updated", "New payment method; retrying open invoices");
+      // A send_invoice invoice is paid by the customer on the invoice itself: a new card on file never charges it.
+      const retry = open.filter((fp) => fp.collectionMethod !== "send_invoice");
       let paid = 0;
-      for (const fp of open) if (await stripe.payInvoice(fp.invoiceId).catch(() => false)) paid++;
-      return `retried ${open.length}, paid ${paid}`;
+      for (const fp of retry) if (await stripe.payInvoice(fp.invoiceId).catch(() => false)) paid++;
+      return retry.length < open.length ? `retried ${retry.length}, paid ${paid}; ${open.length - retry.length} send_invoice left to the customer` : `retried ${open.length}, paid ${paid}`;
     }
     case "invoice.voided":
     case "invoice.marked_uncollectible": {
@@ -888,7 +926,10 @@ async function settleFailedPayment(
     .from(failedPayments)
     .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.invoiceId, invoiceId), eq(failedPayments.status, "open")));
   if (!open) return null;
-  const why = status === "recovered" ? attributeRecovery({ emailsSent: open.emailsSent, linkOpenedAt: open.linkOpenedAt, cardUpdatedAt: open.cardUpdatedAt, paidAt: at, ...invoice }) : null;
+  const why =
+    status === "recovered"
+      ? attributeRecovery({ emailsSent: open.emailsSent, linkOpenedAt: open.linkOpenedAt, cardUpdatedAt: open.cardUpdatedAt, paidAt: at, paidOutOfBand: invoice.paidOutOfBand, collectionMethod: invoice.collectionMethod ?? open.collectionMethod })
+      : null;
   const [fp] = await db
     .update(failedPayments)
     .set({ status, resolvedAt: at, recoveredBy: why?.cause ?? null, recoveryEvidence: why?.evidence ?? null })

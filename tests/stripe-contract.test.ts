@@ -66,6 +66,7 @@ const propsOf = (objs: Schema[]) => new Set(objs.flatMap((o) => Object.keys(o.pr
 const OTHER_VERSIONS: Record<string, string> = {
   "invoice.subscription": "webhook payloads of endpoints on versions before 2025-03-31.basil",
   "invoice.payment_intent": "webhook payloads of endpoints on versions before 2025-03-31.basil",
+  "invoice.paid_out_of_band": "webhook payloads of endpoints on versions before 2025-03-31.basil (a payment marked as made outside Stripe)",
   "subscription.current_period_end": "responses before 2025-03-31.basil (moved onto the items)",
   "discount.source": "discounts of versions after basil (coupon moved under source)",
 };

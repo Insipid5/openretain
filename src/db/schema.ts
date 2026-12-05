@@ -290,6 +290,8 @@ export const cancelSessions = pgTable(
     flowId: integer("flow_id").references(() => flows.id, { onDelete: "set null" }),
     customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
     subscriptionId: text("subscription_id"),
+    /** The subscription schedule managing that subscription: price and trial offers are not shown, a cancel releases it first. */
+    subscriptionScheduleId: text("subscription_schedule_id"),
     locale: text("locale").notNull().default("en"),
     mrrCents: integer("mrr_cents").notNull().default(0),
     /** MRR still billed right after the accepted offer (discounted price, new plan); null until saved. */
@@ -326,6 +328,8 @@ export const failedPayments = pgTable(
     currency: text("currency").notNull().default("USD"),
     status: text("status", { enum: ["open", "recovered", "lost"] }).notNull().default("open"),
     failureReason: text("failure_reason"),
+    /** The invoice's collection_method: a send_invoice invoice is never charged by the card-update retry. */
+    collectionMethod: text("collection_method"),
     emailsSent: integer("emails_sent").notNull().default(0),
     lastEmailAt: timestamp("last_email_at", { withTimezone: true }),
     /** SHA-256 of the update-card link token. */
