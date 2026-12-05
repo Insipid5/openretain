@@ -7,6 +7,7 @@ import {
   checkStripeKeyAction,
   createApiTokenAction,
   replayEventAction,
+  retryWebhookAction,
   revokeApiTokenAction,
   saveAlertRulesAction,
   saveMyNotificationsAction,
@@ -207,6 +208,24 @@ export function ReplayButton({ id, type, status }: { id: number; type: string; s
       <input type="hidden" name="status" value={status} />
       <Button type="submit" variant="quiet" size="sm" disabled={pending} aria-label={`Replay ${type}`}>
         <RotateCcw aria-hidden /> {pending ? "Replaying…" : "Replay"}
+      </Button>
+      {state.error || state.message ? (
+        <span role="status" className={`max-w-[28ch] text-right text-[12px] leading-snug whitespace-normal ${state.error ? "text-bad" : "text-good"}`}>
+          {state.error ?? state.message}
+        </span>
+      ) : null}
+    </form>
+  );
+}
+
+/** Data health: send one outgoing webhook again now. */
+export function RetryDeliveryButton({ id, type }: { id: number; type: string }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(retryWebhookAction, {});
+  return (
+    <form action={action} className="inline-flex flex-col items-end gap-1">
+      <input type="hidden" name="id" value={id} />
+      <Button type="submit" variant="quiet" size="sm" disabled={pending} aria-label={`Retry ${type} now`}>
+        <RotateCcw aria-hidden /> {pending ? "Sending…" : "Retry now"}
       </Button>
       {state.error || state.message ? (
         <span role="status" className={`max-w-[28ch] text-right text-[12px] leading-snug whitespace-normal ${state.error ? "text-bad" : "text-good"}`}>

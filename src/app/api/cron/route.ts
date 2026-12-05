@@ -3,11 +3,12 @@ import { env } from "@/lib/env";
 import { safeEqual } from "@/lib/crypto";
 import { pruneLogs, runAlerts, runDigests } from "@/lib/notify/send";
 import { runDunning, runLifecycle } from "@/lib/retention/service";
+import { pruneDeliveries, runWebhookRetries } from "@/lib/notify/webhooks";
 import { runStripeSyncs } from "@/lib/retention/sync";
 
 export const dynamic = "force-dynamic";
 
-/** Scheduled job endpoint: imports Stripe customers (a batch per run), sends due recovery emails, card-expiry, pause-ending and win-back emails, the weekly digest and alerts. Off (503) without CRON_SECRET; 401 without the right bearer token. */
+/** Scheduled job endpoint: imports Stripe customers (a batch per run), sends due recovery emails, card-expiry, pause-ending and win-back emails, the weekly digest and alerts, and retries outgoing webhooks. Off (503) without CRON_SECRET; 401 without the right bearer token. */
 async function handle(req: NextRequest) {
   if (!env.cronSecret) return NextResponse.json({ error: "Set CRON_SECRET to enable scheduled jobs." }, { status: 503 });
   const header = req.headers.get("authorization") ?? "";
@@ -19,8 +20,10 @@ async function handle(req: NextRequest) {
   const lifecycle = await runLifecycle();
   const digest = await runDigests();
   const alerts = await runAlerts();
+  const webhooks = await runWebhookRetries();
   await pruneLogs();
-  return NextResponse.json({ ok: true, ran: ["stripe-sync", "dunning", "lifecycle", "digest", "alerts"], sync, dunning, lifecycle, digest, alerts });
+  await pruneDeliveries();
+  return NextResponse.json({ ok: true, ran: ["stripe-sync", "dunning", "lifecycle", "digest", "alerts", "webhook-retries"], sync, dunning, lifecycle, digest, alerts, webhooks });
 }
 
 export const GET = handle;

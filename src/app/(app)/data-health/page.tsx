@@ -1,13 +1,13 @@
 import { CircleCheck, CircleX, Inbox, TriangleAlert, Webhook } from "lucide-react";
 import Link from "next/link";
-import { ReplayButton, StripeImportButtons } from "@/components/platform-forms";
+import { ReplayButton, RetryDeliveryButton, StripeImportButtons } from "@/components/platform-forms";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
 import { Notice, Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { replayedEvent, setupChecks, stripeImportData, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
+import { outgoingWebhooks, replayedEvent, setupChecks, stripeImportData, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
 import { fmtDateTime, integer, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +20,13 @@ const ICON: Record<CheckStatus, { icon: typeof CircleCheck; cls: string; label: 
   bad: { icon: CircleX, cls: "text-bad", label: "Missing" },
 };
 
+/** "in 4 min", "in 2 h", "now". */
+function inTime(at: Date, now: Date): string {
+  const m = Math.round((at.getTime() - now.getTime()) / 60_000);
+  if (m <= 0) return "on the next run";
+  return m < 60 ? `in ${m} min` : `in ${Math.round(m / 60)} h`;
+}
+
 const FILTER_LABEL: Record<string, string> = {
   all: "All",
   failed: "Failed",
@@ -31,7 +38,13 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
   const v = await requireViewer();
   const sp = await searchParams;
   const status = (WEBHOOK_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
-  const [checks, log, replayed, imp] = await Promise.all([setupChecks(), webhookLog(status, Number(sp.page) || 1), sp.replayed ? replayedEvent(Number(sp.replayed)) : null, stripeImportData()]);
+  const [checks, log, replayed, imp, out] = await Promise.all([
+    setupChecks(),
+    webhookLog(status, Number(sp.page) || 1),
+    sp.replayed ? replayedEvent(Number(sp.replayed)) : null,
+    stripeImportData(),
+    outgoingWebhooks(),
+  ]);
   const problems = checks.filter((c) => c.status !== "ok").length;
   const now = new Date();
   const href = (s: string, p = 1) => {
@@ -250,6 +263,52 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
           />
           <Pager page={log.page} pageSize={log.pageSize} total={log.total} href={(p) => href(status, p)} />
         </Panel>
+
+        {out.connected || out.rows.length ? (
+          <Panel id="outgoing" className="scroll-mt-6" data-testid="outgoing-webhooks">
+            <PanelHeader
+              title="Outgoing webhooks"
+              description="Saves, cancellations and recoveries sent to your endpoint (Connections › Webhook). A try without a 2xx answer is retried by the scheduled job after 1, 4, 16 and 64 minutes, about 4 hours, then every 12 hours, 8 tries in all. Each try carries the same body and an X-OpenRetain-Delivery id."
+            />
+            <DataTable
+              caption="Outgoing webhooks"
+              initialSort={null}
+              testId="delivery-log"
+              empty={{ title: "Nothing sent yet", children: "The first save, cancellation or recovery is sent here.", icon: <Webhook /> }}
+              columns={[
+                { key: "at", label: "Created", width: "16%", hideBelow: "3xl" },
+                { key: "type", label: "Message", width: "26%" },
+                { key: "status", label: "Status", width: "130px" },
+                { key: "last", label: "Last answer", hideOnMobile: true, wrap: true },
+                { key: "tries", label: "Tries", numeric: true, width: "64px" },
+                { key: "action", label: "", sortable: false, align: "right", width: "130px", hideOnMobile: true },
+              ]}
+              rows={out.rows.map((d) => ({
+                id: d.id,
+                cells: {
+                  at: { node: <span className="text-muted">{fmtDateTime(d.createdAt, now)}</span>, sort: d.createdAt.getTime() },
+                  type: <code className="text-[12px] text-fg">{d.type}</code>,
+                  status: {
+                    node: (
+                      <Badge tone={d.status === "delivered" ? "good" : d.status === "failed" ? "bad" : "warn"} dot>
+                        {d.status === "delivered" ? "Delivered" : d.status === "failed" ? "Gave up" : "Retrying"}
+                      </Badge>
+                    ),
+                    sort: d.status,
+                  },
+                  last: (
+                    <span className={cn("leading-snug [overflow-wrap:anywhere]", d.lastError ? "text-bad" : "text-fg-2")}>
+                      {d.lastError ?? (d.lastStatus ? `HTTP ${d.lastStatus}` : "–")}
+                      {d.status === "pending" && d.nextAttemptAt ? <span className="text-muted"> · next try {inTime(d.nextAttemptAt, now)}</span> : null}
+                    </span>
+                  ),
+                  tries: d.attempts,
+                  action: d.status !== "delivered" && out.canEdit ? <RetryDeliveryButton id={d.id} type={d.type} /> : null,
+                },
+              }))}
+            />
+          </Panel>
+        ) : null}
       </div>
     </>
   );

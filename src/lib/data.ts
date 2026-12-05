@@ -25,6 +25,7 @@ import { lifecycleOf } from "@/lib/retention/texts";
 import { formatMoney } from "@/lib/retention/mrr";
 import { env } from "@/lib/env";
 import { getMailer, mailerLabel } from "@/lib/mail";
+import { deliveryLog } from "@/lib/notify/webhooks";
 import { digestInput, lastWebhookAt } from "@/lib/notify/send";
 import { buildDigest, lastWeek } from "@/lib/notify/digest";
 import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
@@ -871,6 +872,29 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       fix: embedDays !== null && embedDays <= 30 ? undefined : { href: "/install", label: "Install the button" },
     },
   ];
+});
+
+/** Data health: the outgoing webhook log (Connections › Webhook) with each message's tries and the next one. */
+export const outgoingWebhooks = cache(async () => {
+  const v = await requireViewer();
+  if (v.kind === "demo") {
+    const now = Date.now();
+    const at = (h: number) => new Date(now - h * 3_600_000);
+    const row = (id: number, type: string, h: number, status: "delivered" | "pending" | "failed", attempts: number, lastStatus: number | null, lastError: string | null, next: Date | null) => ({ id, type, status, attempts, lastStatus, lastError, nextAttemptAt: next, createdAt: at(h), deliveredAt: status === "delivered" ? at(h - 0.01) : null });
+    return {
+      connected: true,
+      canEdit: false,
+      rows: [
+        row(6, "customer.saved", 0.4, "delivered", 1, 200, null, null),
+        row(5, "payment.recovered", 2.5, "pending", 2, 503, "HTTP 503", new Date(now + 2 * 3_600_000)),
+        row(4, "customer.canceled", 5, "delivered", 1, 200, null, null),
+        row(3, "customer.saved", 9, "delivered", 3, 200, null, null),
+        row(2, "customer.canceled", 26, "delivered", 1, 204, null, null),
+      ],
+    };
+  }
+  const [hook, rows] = await Promise.all([connectionView(v.workspaceId, "webhook"), deliveryLog(v.workspaceId)]);
+  return { connected: hook.savedSecrets.includes("url") || Boolean(hook.values.url), canEdit: v.canEdit, rows };
 });
 
 /** Data health: the Stripe customer import (last full pass, a pass in progress, the last error) and the customer count. */

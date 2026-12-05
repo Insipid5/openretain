@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { isDemo, ReadOnlyError, requireAdmin, requireViewer } from "@/lib/auth";
 import { ALERT_DEFAULTS } from "@/lib/notify/alerts";
 import { sendTestDigest } from "@/lib/notify/send";
+import { retryDeliveryNow } from "@/lib/notify/webhooks";
 import { getSettings } from "@/lib/retention/service";
 import { replayStripeEvent, ReplayError } from "@/lib/retention/webhook-log";
 import { requestStripeSync, syncStripeCustomers } from "@/lib/retention/sync";
@@ -186,6 +187,22 @@ export async function checkStripeKeyAction(): Promise<ActionState> {
       ok: true,
       message: `The key can read everything OpenRetain needs${unknown.length ? ` (could not check ${unknown.join(", ")})` : ""}. Write access is checked by Stripe the first time an offer or link uses it.`,
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Data health: send a waiting or given-up outgoing webhook again now. Owners and admins. */
+export async function retryWebhookAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const id = Number(form.get("id"));
+    if (!Number.isInteger(id) || id < 1) return { error: "Unknown message." };
+    const r = await retryDeliveryNow(v.workspaceId, id);
+    if (!r) return { error: "This message was already delivered." };
+    await audit(v, "webhook.retried", `delivery ${id}: ${r}`);
+    revalidatePath("/data-health");
+    return r === "delivered" ? { ok: true, message: "Delivered." } : r === "busy" ? { ok: true, message: "Already being sent." } : { error: "Still failing; it is retried on schedule." };
   } catch (err) {
     return fail(err);
   }

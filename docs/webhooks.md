@@ -109,7 +109,16 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
 
 ### Delivery
 
-- One attempt per event, with a short timeout. A slow or broken endpoint never blocks a customer's cancel flow.
+- Every message is stored, then sent at once with a short timeout, so a slow or broken endpoint never blocks a
+  customer's cancel flow.
+- A try that gets no answer or an answer other than 2xx is retried by the scheduled job (`/api/cron`) with exponential
+  backoff: after 1, 4, 16 and 64 minutes, about 4 hours, then every 12 hours, 8 tries in all. The hourly job sends the
+  short ones on its next run. After the last try the message is marked as given up.
+- Each try sends the same body (the same `created`), signed with the signing secret saved at the time of the try, and
+  the headers `X-OpenRetain-Delivery` (the message id, the same on every try) and `X-OpenRetain-Attempt` (1, 2, …). Use
+  the delivery id to ignore a message you already handled.
+- **Data health › Outgoing webhooks** lists every message with its status, tries, last answer and next try, and has
+  **Retry now** for one that is waiting or was given up. Delivered and given-up messages are kept for 30 days.
 - The URL must be public `https://`: private and local addresses are refused.
 - Previews (opened from the flow editor) never send webhooks or Slack messages.
 

@@ -8,6 +8,7 @@ import { connectionSecrets } from "@/lib/connections";
 import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
+import { enqueueWebhook } from "@/lib/notify/webhooks";
 import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
 import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
@@ -535,11 +536,9 @@ function addMonthsUtc(d: Date, months: number): Date {
 
 /* ----------------------------------------------------------------------------------------------- notifications */
 
-export function signBody(secret: string, body: string): string {
-  return createHmac("sha256", secret).update(body).digest("hex");
-}
+export { signBody } from "@/lib/notify/webhooks";
 
-/** Slack and webhook notifications. Never throws: a broken webhook must not break a customer's cancel flow. */
+/** Slack and webhook notifications (webhooks are logged and retried). Never throws: a broken webhook must not break a customer's cancel flow. */
 export async function notify(workspaceId: number, type: string, payload: { text: string } & Record<string, unknown>, fetchSlack: FetchLike = safeFetch({ allowHosts: ["hooks.slack.com"] })) {
   if (env.demo) return;
   try {
@@ -556,15 +555,8 @@ export async function notify(workspaceId: number, type: string, payload: { text:
     console.warn(`[notify] Slack: ${err instanceof Error ? err.message : err}`);
   }
   try {
-    const hook = await connectionSecrets(workspaceId, "webhook");
-    if (hook.url) {
-      const body = JSON.stringify({ type, created: new Date().toISOString(), data: payload });
-      await safeFetch()(hook.url, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-openretain-signature": signBody(hook.signingSecret ?? "", body) },
-        body,
-      });
-    }
+    // Stored first and retried with backoff by /api/cron when the endpoint does not answer 2xx (notify/webhooks.ts).
+    await enqueueWebhook(workspaceId, type, payload);
   } catch (err) {
     console.warn(`[notify] webhook: ${err instanceof Error ? err.message : err}`);
   }
