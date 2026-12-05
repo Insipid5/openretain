@@ -49,7 +49,8 @@ function pagination(page: number, limit: number, total: number) {
   return { page, limit, total, pages, nextPage: page < pages ? page + 1 : null };
 }
 
-const rangeJson = (r: Range) => ({ from: r.fromDay, to: r.toDay, days: r.days, label: r.label });
+/** from/to are the days the range touches; start (inclusive) and end (exclusive) are the exact instants. */
+const rangeJson = (r: Range) => ({ from: r.fromDay, to: r.toDay, start: r.from.toISOString(), end: r.to.toISOString(), days: r.days, label: r.label });
 const prevJson = (r: Range) => ({ from: r.prevFrom.toISOString().slice(0, 10), to: new Date(r.prevTo.getTime() - 1).toISOString().slice(0, 10) });
 
 function overviewJson(o: Overview) {
