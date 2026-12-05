@@ -71,6 +71,7 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
                   </p>
                 </div>
               </div>
+              <p className="-mt-1 text-[12.5px] leading-relaxed text-fg-2 lg:min-h-[3lh]">{m.help}</p>
               <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
                 <label className="check items-center">
                   <input type="checkbox" checked={e.enabled} onChange={(ev) => set(m.id, { enabled: ev.target.checked })} />
@@ -83,11 +84,11 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
               </div>
               <label className="field">
                 Subject
-                <input value={e.subject} onChange={(ev) => set(m.id, { subject: ev.target.value })} maxLength={150} />
+                <SubjectField value={e.subject} onChange={(v) => set(m.id, { subject: v })} />
               </label>
               <label className="field">
                 Body
-                <textarea rows={9} value={e.body} onChange={(ev) => set(m.id, { body: ev.target.value })} maxLength={4000} />
+                <textarea rows={9} className="min-h-[calc(8lh+16px)]" value={e.body} onChange={(ev) => set(m.id, { body: ev.target.value })} maxLength={4000} />
               </label>
               {m.id === "winback" ? (
                 <div className="grid gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/60 p-3">
@@ -107,7 +108,6 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
                   </label>
                 </div>
               ) : null}
-              <p className="text-[12px] leading-relaxed text-muted">{m.help}</p>
             </section>
           );
         })}
@@ -124,5 +124,21 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
         </div>
       )}
     </form>
+  );
+}
+
+/** One-line subject that wraps instead of cutting off at narrow widths (Enter does not add a line). */
+export function SubjectField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <textarea
+      rows={1}
+      className="!min-h-9 resize-none"
+      value={value}
+      maxLength={150}
+      onKeyDown={(ev) => {
+        if (ev.key === "Enter") ev.preventDefault();
+      }}
+      onChange={(ev) => onChange(ev.target.value.replace(/\s*\n\s*/g, " "))}
+    />
   );
 }

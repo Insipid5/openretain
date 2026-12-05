@@ -1,7 +1,7 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
-import { useActionState, useState, type ReactNode } from "react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useState, type ReactNode } from "react";
 import { saveFlowAction, type FlowInput } from "@/app/retention-actions";
 import type { ActionState } from "@/app/actions";
 import type { Offer, OfferKind, Reason, Segment } from "@/db/schema";
@@ -17,14 +17,15 @@ const KINDS: { kind: OfferKind; label: string }[] = [
   { kind: "contact", label: "Talk to us" },
 ];
 
-const TEXT_FIELDS: { key: keyof FlowInput["texts"]; label: string }[] = [
+/** `long` texts are sentences: a textarea across both columns that grows with its text, never cut off; `wide` ones get both columns. */
+const TEXT_FIELDS: { key: keyof FlowInput["texts"]; label: string; long?: boolean; wide?: boolean }[] = [
   { key: "title", label: "Title" },
-  { key: "question", label: "Survey question" },
-  { key: "followUpLabel", label: "Follow-up question (free text)" },
+  { key: "question", label: "Survey question", wide: true },
   { key: "keepButton", label: "Keep button" },
   { key: "cancelButton", label: "Cancel button" },
-  { key: "savedMessage", label: "Message after a save" },
-  { key: "canceledMessage", label: "Message after cancelling" },
+  { key: "followUpLabel", label: "Follow-up question (free text)", long: true },
+  { key: "savedMessage", label: "Message after a save", long: true },
+  { key: "canceledMessage", label: "Message after cancelling", long: true },
 ];
 
 const slug = (s: string) =>
@@ -43,9 +44,9 @@ function uniqueId(base: string, taken: string[]) {
   return id;
 }
 
-function Section({ id, title, description, children }: { id?: string; title: string; description?: ReactNode; children: ReactNode }) {
+function Section({ id, title, description, children, disabled }: { id?: string; title: string; description?: ReactNode; children: ReactNode; disabled?: boolean }) {
   return (
-    <fieldset id={id} className="panel grid min-w-0 scroll-mt-24 gap-4 px-5 pt-4 pb-5">
+    <fieldset id={id} disabled={disabled} className="panel grid min-w-0 scroll-mt-24 gap-4 px-5 pt-4 pb-5">
       <legend className="sr-only">{title}</legend>
       <div>
         <h2 className="text-[16px] font-semibold text-fg">{title}</h2>
@@ -57,7 +58,57 @@ function Section({ id, title, description, children }: { id?: string; title: str
 }
 
 const cols = "grid gap-3 sm:grid-cols-2";
-const item = "grid gap-3 rounded-[var(--radius-control)] border border-border bg-surface-2/60 p-3.5";
+const item = "group/item min-w-0 rounded-[var(--radius-control)] border border-border bg-surface-2/60";
+
+/** One answer or offer as a one-line summary that opens on click; a new, empty item starts open. */
+function Item({ summary, empty, children, testId }: { summary: ReactNode; empty: boolean; children: ReactNode; testId: string }) {
+  return (
+    <details
+      className={item}
+      data-testid={testId}
+      ref={(el) => {
+        if (el && !el.dataset.init) {
+          el.dataset.init = "1";
+          if (empty) el.open = true;
+        }
+      }}
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 py-2 text-[13.5px] text-fg [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 shrink-0 text-muted transition-transform group-open/item:rotate-90" aria-hidden />
+        {summary}
+      </summary>
+      <div className="grid min-w-0 gap-3 border-t border-border px-3.5 pt-3 pb-3.5 [&>*]:min-w-0">{children}</div>
+    </details>
+  );
+}
+
+function offerSummary(o: Offer): string {
+  if (o.kind === "discount") return o.percentOff ? `${o.percentOff}% off for ${o.durationMonths ?? 1} mo` : "Discount";
+  if (o.kind === "pause") return o.pauseMonths ? `Pause ${o.pauseMonths} mo` : "Pause";
+  if (o.kind === "extend_trial") return o.trialDays ? `+${o.trialDays} trial days` : "Longer trial";
+  if (o.kind === "switch_plan") return o.priceLabel ? `Switch to ${o.priceLabel}` : "Switch plan";
+  return "Talk to us";
+}
+
+/** The section in view, for the sticky section nav. */
+function useActiveSection(ids: string[]) {
+  const [active, setActive] = useState(ids[0]);
+  useEffect(() => {
+    const els = ids.map((id) => document.getElementById(id)).filter((x): x is HTMLElement => Boolean(x));
+    const seen = new Map<string, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target.id, e.isIntersecting);
+        const first = ids.find((id) => seen.get(id));
+        if (first) setActive(first);
+      },
+      { rootMargin: "-80px 0px -55% 0px" },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [ids]);
+  return active;
+}
 
 type PreviewStep = "survey" | "offer" | "saved";
 
@@ -194,6 +245,8 @@ const SECTIONS = [
   { id: "offers", label: "Offers" },
 ];
 
+const SECTION_IDS = SECTIONS.map((x) => x.id);
+
 type Translations = Record<string, Record<string, string>>;
 
 /** The flow as a customer in `locale` reads it: translated texts, English where a key is missing. */
@@ -247,6 +300,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
     setLocale("en");
   };
 
+  const active = useActiveSection(SECTION_IDS);
   const payload = JSON.stringify({ ...f, translations: tr });
   const preview = localized(f, tr, locale);
 
@@ -267,16 +321,22 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
         <input type="hidden" name="payload" value={payload} />
         <nav aria-label="Flow sections" className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-1 rounded-b-[var(--radius-control)] border-b border-border bg-[var(--bg)]/95 px-1 py-2 backdrop-blur">
           {SECTIONS.map((x) => (
-            <a key={x.id} href={`#${x.id}`} className="rounded-full px-3 py-1 text-[13px] font-medium text-fg-2 hover:bg-surface hover:text-fg">
+            <a
+              key={x.id}
+              href={`#${x.id}`}
+              aria-current={active === x.id ? "location" : undefined}
+              className="rounded-full px-2.5 py-1 text-[13px] font-medium text-fg-2 max-sm:px-2 hover:bg-surface hover:text-fg aria-[current=location]:bg-primary aria-[current=location]:text-on-primary"
+            >
               {x.label}
             </a>
           ))}
         </nav>
-        <fieldset disabled={readOnly} className="grid min-w-0 gap-5">
-          <legend className="sr-only">Flow</legend>
-          <Section id="basics" title="Basics">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="field">
+        {/* Only the inputs are disabled when read-only: the language tabs and the JSON view change what you
+            look at, not the flow, so a demo visitor or viewer can still use them. */}
+        <div className="grid min-w-0 gap-5">
+          <Section id="basics" title="Basics" disabled={readOnly}>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+              <label className="field sm:col-span-2">
                 Name
                 <input value={f.name} onChange={(e) => set("name", e.target.value)} maxLength={80} required />
               </label>
@@ -294,7 +354,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
             </div>
           </Section>
 
-          <Section id="who" title="Who sees it" description="Leave everything empty for everyone. Plans match the Stripe price id (price_...) or the product name.">
+          <Section id="who" title="Who sees it" disabled={readOnly} description="Leave everything empty for everyone. Plans match the Stripe price id (price_...) or the product name.">
             <div className={cols}>
               <label className="field sm:col-span-2">
                 Plans (comma separated)
@@ -390,22 +450,42 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
             ) : null}
           </div>
 
-          <Section id="texts" title={en ? "Texts" : `Texts (${locale.toUpperCase()})`} description="Everything the customer reads. The preview updates as you type.">
+          <Section id="texts" title={en ? "Texts" : `Texts (${locale.toUpperCase()})`} disabled={readOnly} description="Everything the customer reads. The preview updates as you type.">
             <div className={cols}>
-              {TEXT_FIELDS.map((t) => (
-                <label key={t.key} className="field">
-                  {t.label}
-                  <input {...text(t.key, f.texts[t.key], (v) => set("texts", { ...f.texts, [t.key]: v }))} maxLength={300} />
-                </label>
-              ))}
+              {TEXT_FIELDS.map((t) =>
+                t.long ? (
+                  <label key={t.key} className="field sm:col-span-2">
+                    {t.label}
+                    <textarea rows={2} className="auto-grow" {...text(t.key, f.texts[t.key], (v) => set("texts", { ...f.texts, [t.key]: v }))} maxLength={300} />
+                  </label>
+                ) : (
+                  <label key={t.key} className={cn("field", t.wide && "sm:col-span-2")}>
+                    {t.label}
+                    <input {...text(t.key, f.texts[t.key], (v) => set("texts", { ...f.texts, [t.key]: v }))} maxLength={300} />
+                  </label>
+                ),
+              )}
             </div>
           </Section>
 
-          <Section id="answers" title={en ? "Survey answers" : `Survey answers (${locale.toUpperCase()})`} description="Each answer leads to an offer (or straight to the cancel confirmation). Ask for free text where you want to learn more.">
+          <Section id="answers" title={en ? "Survey answers" : `Survey answers (${locale.toUpperCase()})`} disabled={readOnly} description="Each answer leads to an offer (or straight to the cancel confirmation). Ask for free text where you want to learn more.">
             {f.reasons.map((r, i) => (
-              <div className={item} key={i} data-testid="reason">
+              <Item
+                key={i}
+                testId="reason"
+                empty={!r.label}
+                summary={
+                  <>
+                    <span className="min-w-0 flex-1 truncate font-medium">{(en ? r.label : tr[locale]?.[`reason.${r.id}`] || r.label) || "New answer"}</span>
+                    {r.followUp ? <span className="hidden shrink-0 text-[12px] text-muted sm:inline">free text</span> : null}
+                    <span className="shrink-0 truncate text-[12.5px] text-muted">
+                      → {r.offerId === "adaptive" ? `adaptive (${(r.candidates ?? []).length})` : r.offerId === "none" ? "no offer" : r.offerId ? f.offers.find((o) => o.id === r.offerId)?.title || r.offerId : "default offer"}
+                    </span>
+                  </>
+                }
+              >
                 <div className={cols}>
-                  <label className="field">
+                  <label className="field sm:col-span-2">
                     Answer
                     <input {...text(`reason.${r.id}`, r.label, (v) => setReason(i, { label: v }))} maxLength={120} />
                   </label>
@@ -467,7 +547,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
                   </Button>
                   )}
                 </div>
-              </div>
+              </Item>
             ))}
             {readOnly || !en ? null : (
             <Button
@@ -492,9 +572,20 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
             )}
           </Section>
 
-          <Section id="offers" title={en ? "Offers" : `Offers (${locale.toUpperCase()})`}>
+          <Section id="offers" title={en ? "Offers" : `Offers (${locale.toUpperCase()})`} disabled={readOnly}>
             {f.offers.map((o, i) => (
-              <div className={item} key={i} data-testid="offer">
+              <Item
+                key={i}
+                testId="offer"
+                empty={!o.title}
+                summary={
+                  <>
+                    <span className="min-w-0 flex-1 truncate font-medium">{(en ? o.title : tr[locale]?.[`offer.${o.id}.title`] || o.title) || "New offer"}</span>
+                    {f.defaultOfferId === o.id ? <span className="hidden shrink-0 text-[12px] text-muted sm:inline">default</span> : null}
+                    <span className="shrink-0 text-[12.5px] text-muted num">{offerSummary(o)}</span>
+                  </>
+                }
+              >
                 <div className={cols}>
                   <label className="field">
                     Kind
@@ -547,7 +638,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
                     </label>
                   ) : null}
                   {o.kind === "contact" ? (
-                    <label className="field">
+                    <label className="field sm:col-span-2">
                       Booking link
                       <input value={o.contactUrl ?? ""} placeholder="https://cal.com/you" onChange={(e) => setOffer(i, { contactUrl: e.target.value || undefined })} />
                     </label>
@@ -555,7 +646,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
                 </div>
                 <label className="field">
                   Text
-                  <textarea rows={2} {...text(`offer.${o.id}.body`, o.body, (v) => setOffer(i, { body: v }))} maxLength={400} />
+                  <textarea rows={2} className="auto-grow" {...text(`offer.${o.id}.body`, o.body, (v) => setOffer(i, { body: v }))} maxLength={400} />
                 </label>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[12px] text-muted num">id: {o.id}</span>
@@ -565,7 +656,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
                   </Button>
                   )}
                 </div>
-              </div>
+              </Item>
             ))}
             <div className="flex flex-wrap items-end justify-between gap-3">
               {readOnly || !en ? <span /> : (
@@ -607,12 +698,12 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
           </Section>
 
           <details className="panel px-5 py-3.5" onToggle={(e) => setTrJson(e.currentTarget.open ? JSON.stringify(tr, null, 2) : null)}>
-            <summary className="cursor-pointer text-[13.5px] font-medium text-fg">Edit translations as JSON</summary>
+            <summary className="cursor-pointer text-[13.5px] font-medium text-fg">{readOnly ? "View translations as JSON" : "Edit translations as JSON"}</summary>
             {trJson !== null ? (
               <div className="mt-3 grid gap-2.5">
-                <textarea rows={10} value={trJson} onChange={(e) => setTrJson(e.target.value)} spellCheck={false} className="font-mono text-[12.5px]" aria-label="Translations JSON" />
+                <textarea rows={10} value={trJson} readOnly={readOnly} onChange={(e) => setTrJson(e.target.value)} spellCheck={false} className="font-mono text-[12.5px]" aria-label="Translations JSON" />
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
+                  {readOnly ? null : <Button
                     type="button"
                     variant="quiet"
                     size="sm"
@@ -629,7 +720,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
                     }}
                   >
                     Apply JSON
-                  </Button>
+                  </Button>}
                   <span className="text-[12px] text-muted">
                     Keys: <code>title</code>, <code>reason.&lt;id&gt;</code>, <code>offer.&lt;id&gt;.title</code>, <code>offer.&lt;id&gt;.body</code>.
                   </span>
@@ -637,7 +728,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
               </div>
             ) : null}
           </details>
-        </fieldset>
+        </div>
 
         {readOnly ? null : (
           <div className="sticky bottom-3 z-20 -mx-1 mt-2 flex flex-wrap items-center gap-3 rounded-[var(--radius-panel)] border border-border-strong bg-surface px-4 py-3 shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.25),var(--shadow-pop)]">

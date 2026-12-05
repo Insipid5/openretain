@@ -1,5 +1,6 @@
 "use client";
 
+import { SubjectField } from "@/components/lifecycle-editor";
 import { Mail, Plus, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import type { ActionState } from "@/app/actions";
@@ -46,11 +47,11 @@ export function DunningEditor({ enabled: e0, steps: s0, readOnly }: { enabled: b
               </div>
               <label className="field">
                 Subject
-                <input value={s.subject} onChange={(e) => set(i, { subject: e.target.value })} maxLength={150} />
+                <SubjectField value={s.subject} onChange={(v) => set(i, { subject: v })} />
               </label>
               <label className="field">
                 Body
-                <textarea rows={6} value={s.body} onChange={(e) => set(i, { body: e.target.value })} maxLength={4000} />
+                <textarea rows={6} className="min-h-[calc(6lh+16px)]" value={s.body} onChange={(e) => set(i, { body: e.target.value })} maxLength={4000} />
               </label>
               {readOnly ? null : (
                 <Button type="button" variant="ghost" size="sm" className="justify-self-start px-2" onClick={() => setSteps((x) => x.filter((_, j) => j !== i))}>
