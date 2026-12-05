@@ -16,3 +16,11 @@ packages/*/dist
 .forge/app.log
 .forge/owner-checklist.md
 .forge/owner-compliance.md
+
+# Review and design-fix screenshots (hundreds of MB, local only)
+/.forge/design-fix/
+/.forge/design-fix-*/
+/.forge/review-design/
+/.forge/review-design-*/
+/.forge/wp1/
+/.forge/capture.json
