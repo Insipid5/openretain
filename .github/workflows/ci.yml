@@ -100,6 +100,8 @@ jobs:
             PGPASSWORD=postgres psql -h localhost -U postgres -qc "create database it_$t"
             DATABASE_URL=postgres://postgres:postgres@localhost:5432/it_$t npx vitest run tests/$t.integration.test.ts
           done
+          PGPASSWORD=postgres psql -h localhost -U postgres -qc "create database it_events"
+          DATABASE_URL=postgres://postgres:postgres@localhost:5432/it_events npx vitest run tests/events.property.test.ts
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: End-to-end tests on Postgres (one database per server)
