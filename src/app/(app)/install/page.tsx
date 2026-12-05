@@ -32,12 +32,14 @@ export default async function InstallPage() {
   const ws = settings.publicId;
   const snippet = `<script src="${base}/embed.js" data-workspace="${ws}" defer></script>
 
-<button
+<!-- A link to your billing portal: if OpenRetain does not answer within
+     8 seconds (or embed.js cannot load), the customer cancels there. -->
+<a href="{{ your_billing_portal_url }}"
   data-openretain-cancel
   data-customer="{{ stripe_customer_id }}"
   data-hash="{{ openretain_hash }}">
   Cancel subscription
-</button>`;
+</a>`;
   const node = `// On your server: a link token for this customer, valid for one hour and one cancel session.
 import { createHmac, randomBytes } from "node:crypto";
 function openretainToken(customer, subscription) {

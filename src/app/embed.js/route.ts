@@ -5,6 +5,12 @@
  * When the modal closes (the customer clicks Done, the X, Escape or the backdrop) the page gets a window "openretain"
  * CustomEvent with detail "saved", "canceled" (how the flow ended) or "close" (left without a decision).
  *
+ * Fallback: when OpenRetain does not answer, the customer can still cancel. Give the fallback URL (your Stripe customer
+ * portal link or your own cancel page) as data-fallback-url on the script tag or the button, or make the button an
+ * <a href="<fallback>">: if the cancel page has not reported that it loaded within data-timeout ms (default 8000), the
+ * modal closes and the browser goes to the fallback URL (a window "openretain" event with detail "fallback" fires
+ * first). If embed.js itself cannot load, a link button simply opens its href.
+ *
  * Payment banner: an element with data-openretain-banner data-customer="cus_..." data-hash="<hmac>" (or
  * OpenRetain.banner({ customer, hash, target, text, button })) shows a dismissible notice with the update-card link while
  * that customer has a failed payment that is still open, and stays empty otherwise. {amount} in text is replaced.
@@ -14,9 +20,16 @@ const SCRIPT = String.raw`(function () {
   var me = document.currentScript || document.querySelector('script[src*="/embed.js"][data-workspace]');
   var origin = new URL(me.src).origin;
   var workspace = me.getAttribute("data-workspace");
+  var defaultFallback = me.getAttribute("data-fallback-url");
+  var defaultTimeout = Number(me.getAttribute("data-timeout")) || 8000;
   var overlay = null;
   var outcome = null;
+  var watchdog = null;
+  function safeUrl(u) {
+    try { var x = new URL(u, location.href); return x.protocol === "https:" || x.protocol === "http:" ? x.href : null; } catch (e) { return null; }
+  }
   function close(evt) {
+    if (watchdog) { clearTimeout(watchdog); watchdog = null; }
     if (overlay) { overlay.remove(); overlay = null; document.documentElement.style.overflow = ""; }
     window.dispatchEvent(new CustomEvent("openretain", { detail: outcome || evt || "close" }));
     outcome = null;
@@ -39,19 +52,33 @@ const SCRIPT = String.raw`(function () {
     overlay.addEventListener("click", function (e) { if (e.target === overlay) close("close"); });
     document.documentElement.style.overflow = "hidden";
     document.body.appendChild(overlay);
+    // The cancel page says "ready" when it has loaded. Without that in time, OpenRetain is down or unreachable:
+    // the customer goes to the fallback URL, so cancelling never depends on OpenRetain being up.
+    var fallback = safeUrl(o.fallback || defaultFallback || "");
+    if (fallback) {
+      watchdog = setTimeout(function () {
+        watchdog = null;
+        if (overlay) { overlay.remove(); overlay = null; document.documentElement.style.overflow = ""; }
+        window.dispatchEvent(new CustomEvent("openretain", { detail: "fallback" }));
+        location.assign(fallback);
+      }, Number(o.timeout) || defaultTimeout);
+    }
   }
   window.addEventListener("message", function (e) {
     if (e.origin !== origin || !e.data || e.data.source !== "openretain") return;
     // The end screens say what happened and close on Done; the outcome is reported when the modal closes.
-    if (e.data.event === "close") close("close");
-    else outcome = e.data.event;
+    if (e.data.event === "ready") { if (watchdog) { clearTimeout(watchdog); watchdog = null; } }
+    else if (e.data.event === "close") close("close");
+    else if (e.data.event === "saved" || e.data.event === "canceled") outcome = e.data.event;
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && overlay) close("close"); });
   document.addEventListener("click", function (e) {
     var el = e.target && e.target.closest && e.target.closest("[data-openretain-cancel]");
     if (!el) return;
     e.preventDefault();
-    open({ customer: el.getAttribute("data-customer"), hash: el.getAttribute("data-hash"), subscription: el.getAttribute("data-subscription"), locale: el.getAttribute("data-locale") });
+    var href = el.tagName === "A" ? el.getAttribute("href") : null;
+    open({ customer: el.getAttribute("data-customer"), hash: el.getAttribute("data-hash"), subscription: el.getAttribute("data-subscription"), locale: el.getAttribute("data-locale"),
+      fallback: el.getAttribute("data-fallback-url") || (href && href.charAt(0) !== "#" ? href : null), timeout: el.getAttribute("data-timeout") });
   });
   var BANNER_CSS = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;box-sizing:border-box;width:100%;padding:10px 14px;background:#FFF4E5;color:#4A2A00;border:1px solid #F0C36D;border-radius:10px;font:14px/1.4 system-ui,sans-serif";
   function banner(o) {

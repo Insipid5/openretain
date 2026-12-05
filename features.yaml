@@ -251,6 +251,25 @@ features:
       - {path: tests/links.integration.test.ts, pattern: "refuses the link once decided"}
       - {path: tests/links.integration.test.ts, pattern: "previous one only during the grace period"}
       - {path: e2e/flow.spec.ts, pattern: "a start link with a wrong signature is refused"}
+  - id: cancel-fallback
+    title: Native cancel fallback
+    claim: "the cancel button is a link to your billing portal; if OpenRetain does not answer within a timeout (8 seconds by default) or embed.js cannot load, the customer is sent there, in the embed and in `<CancelButton fallbackUrl>`"
+    status: shipped
+    evidence:
+      - {path: src/app/embed.js/route.ts, pattern: "watchdog = setTimeout"}
+      - {path: packages/react/src/use-openretain.ts, pattern: "fallbackUrl"}
+    tests:
+      - {path: e2e/fallback.spec.ts, pattern: "after the timeout the customer is sent to the fallback URL"}
+      - {path: packages/react/test/react.test.tsx, pattern: "goes to the fallback URL when the embed script does not load in time"}
+  - id: shadow-mode
+    title: Shadow mode and kill switches
+    claim: "a Safety page (and environment variables) to run flows without writing to Stripe or emailing customers, and to switch off the cancel flow, save offers, recovery emails, the payment banner or lifecycle emails one by one"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/safety.ts, pattern: "export function safetyOf"}
+      - {path: src/app/(app)/safety/page.tsx, pattern: "SafetyForm"}
+    tests:
+      - {path: tests/safety.integration.test.ts, pattern: "writes nothing to Stripe"}
   - id: read-api
     title: Read-only API
     shot: api

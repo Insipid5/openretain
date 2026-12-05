@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cancelFlowUrl, loadEmbed, onOutcome, type CancelTarget, type OpenRetainConfig, type Outcome } from "./embed";
+import { cancelFlowUrl, loadEmbed, navigation, onOutcome, type CancelTarget, type OpenRetainConfig, type Outcome } from "./embed";
 
 export interface UseOpenRetainOptions extends OpenRetainConfig {
   /** Called when the modal closes, with how the flow ended. */
@@ -11,6 +11,14 @@ export interface UseOpenRetainOptions extends OpenRetainConfig {
    * Turn it off if you show your own message from `error`.
    */
   fallbackToPage?: boolean;
+  /**
+   * Where the customer cancels when OpenRetain does not answer: your Stripe customer portal link or your own cancel
+   * page. Used when the embed script does not load within `timeoutMs`, and when the cancel page in the modal does not
+   * report that it loaded within `timeoutMs`. Without it, a failed load goes to the hosted cancel page (fallbackToPage).
+   */
+  fallbackUrl?: string;
+  /** How long to wait for the embed script and then for the cancel page, in ms (default 8000). */
+  timeoutMs?: number;
 }
 
 export interface OpenRetain {
@@ -36,7 +44,7 @@ export interface OpenRetain {
  *   <button onClick={() => open({ customer, hash })}>Cancel subscription</button>
  */
 export function useOpenRetain(options: UseOpenRetainOptions): OpenRetain {
-  const { url, workspace, preload = true, fallbackToPage = true } = options;
+  const { url, workspace, preload = true, fallbackToPage = true, fallbackUrl, timeoutMs = 8000 } = options;
   const [ready, setReady] = useState(false);
   const [opening, setOpening] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -72,18 +80,24 @@ export function useOpenRetain(options: UseOpenRetainOptions): OpenRetain {
       const page = cancelFlowUrl({ url, workspace }, target); // validates before anything loads
       setOpening(true);
       try {
-        const api = await loadEmbed({ url, workspace });
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`OpenRetain: the embed script did not load within ${timeoutMs} ms.`)), timeoutMs);
+        });
+        const api = await Promise.race([loadEmbed({ url, workspace }), late]).finally(() => clearTimeout(timer));
         setReady(true);
         setError(null);
-        api.open({ customer: target.customer, hash: target.hash, subscription: target.subscription ?? null, locale: target.locale ?? null });
+        api.open({ customer: target.customer, hash: target.hash, subscription: target.subscription ?? null, locale: target.locale ?? null, fallback: fallbackUrl ?? null, timeout: timeoutMs });
       } catch (err) {
         setError(err instanceof Error ? err : new Error(String(err)));
-        if (fallbackToPage) window.location.assign(page);
+        // OpenRetain is unreachable: the fallback (your portal) first; the hosted page is OpenRetain too.
+        if (fallbackUrl) navigation.go(fallbackUrl);
+        else if (fallbackToPage) navigation.go(page);
       } finally {
         setOpening(false);
       }
     },
-    [url, workspace, fallbackToPage],
+    [url, workspace, fallbackToPage, fallbackUrl, timeoutMs],
   );
 
   const close = useCallback(() => window.OpenRetain?.close("close"), []);

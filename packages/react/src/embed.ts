@@ -28,7 +28,7 @@ export interface OpenRetainConfig {
 }
 
 interface EmbedApi {
-  open(o: { customer: string; hash: string; subscription?: string | null; locale?: string | null }): void;
+  open(o: { customer: string; hash: string; subscription?: string | null; locale?: string | null; fallback?: string | null; timeout?: number | null }): void;
   close(evt?: string): void;
 }
 
@@ -37,6 +37,13 @@ declare global {
     OpenRetain?: EmbedApi;
   }
 }
+
+/** Leaves the page (a seam so tests can watch where a fallback goes; jsdom cannot navigate). */
+export const navigation = {
+  go(url: string) {
+    window.location.assign(url);
+  },
+};
 
 const OUTCOMES: readonly string[] = ["saved", "canceled", "close"];
 

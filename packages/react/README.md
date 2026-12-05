@@ -79,6 +79,18 @@ seconds) and `n` (a random nonce of 16 to 64 URL-safe characters). The Install p
 The legacy hash, HMAC-SHA256 (hex) of the customer id alone (`signCustomer`), still works while the workspace's
 "legacy hashes" setting is on (Install page). It has no expiry and no replay protection: move to tokens.
 
+### When OpenRetain is down
+
+Pass `fallbackUrl` (your Stripe customer portal link or your own cancel page): when the embed script does not load
+within `timeoutMs` (8000 by default), or the cancel page in the modal does not report that it loaded in that time, the
+customer is sent there instead. Without it, a failed load opens the hosted cancel page (`fallbackToPage`), which is
+OpenRetain too.
+
+```tsx
+<CancelButton url="https://retain.example.com" workspace="ws_..." customer={id} hash={token}
+  fallbackUrl="https://billing.stripe.com/p/login/..." timeoutMs={6000} />
+```
+
 ### The hook
 
 ```tsx

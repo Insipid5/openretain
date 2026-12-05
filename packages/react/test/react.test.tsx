@@ -97,7 +97,7 @@ describe("<CancelButton>", () => {
     expect(button.className).toBe("btn");
     const api = finishLoading();
     await act(async () => button.click());
-    expect(api.open).toHaveBeenCalledWith({ customer: "cus_123abc", hash: HASH, subscription: "sub_9", locale: null });
+    expect(api.open).toHaveBeenCalledWith({ customer: "cus_123abc", hash: HASH, subscription: "sub_9", locale: null, fallback: null, timeout: 8000 });
     await act(async () => void window.dispatchEvent(new CustomEvent("openretain", { detail: "saved" })));
     expect(onClose).toHaveBeenCalledWith("saved");
     await act(async () => void window.dispatchEvent(new CustomEvent("openretain", { detail: "whatever" })));
@@ -146,6 +146,37 @@ describe("useOpenRetain", () => {
     });
     expect(s.opening).toBe(false);
     expect(s.error?.message).toMatch(/could not load/);
+  });
+
+  it("goes to the fallback URL when the embed script does not load in time, and passes it to the modal otherwise", async () => {
+    const went: string[] = [];
+    const { navigation } = await import("../src/embed");
+    const go = vi.spyOn(navigation, "go").mockImplementation((u: string) => void went.push(u));
+    try {
+      let s!: OpenRetain;
+      function P() {
+        s = useOpenRetain({ ...config, preload: false, fallbackUrl: "https://billing.stripe.com/p/login/test", timeoutMs: 50 });
+        return null;
+      }
+      await act(async () => root.render(<P />));
+      let opened!: Promise<void>;
+      await act(async () => void (opened = s.open({ customer: "cus_123abc", hash: HASH })));
+      // The script never answers (OpenRetain is down).
+      await act(async () => {
+        await opened;
+      });
+      expect(went).toEqual(["https://billing.stripe.com/p/login/test"]);
+      expect(s.error?.message).toMatch(/did not load within 50 ms/);
+
+      // When the script does load, the modal gets the fallback and the timeout (it waits for the page's "ready").
+      await act(async () => void (opened = s.open({ customer: "cus_123abc", hash: HASH })));
+      const api = finishLoading();
+      await act(async () => opened);
+      expect(api.open).toHaveBeenCalledWith(expect.objectContaining({ fallback: "https://billing.stripe.com/p/login/test", timeout: 50 }));
+      expect(went).toHaveLength(1);
+    } finally {
+      go.mockRestore();
+    }
   });
 
   it("rejects a bad customer before loading anything", async () => {

@@ -71,6 +71,8 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 - **Your brand on the cancel page**: your name, accent colour and support email on the cancel page; the small "Cancel flow by OpenRetain" link is on by default and can be turned off under Install.
 - **Previews that touch nothing**: open any flow as a customer would see it; previews never call Stripe.
 - **Embed script and hosted link**: one script tag opens the cancel flow in a modal; the same signed link works without code.
+- **Native cancel fallback**: the cancel button is a link to your billing portal; if OpenRetain does not answer within a timeout (8 seconds by default) or embed.js cannot load, the customer is sent there, in the embed and in `<CancelButton fallbackUrl>`.
+- **Shadow mode and kill switches**: a Safety page (and environment variables) to run flows without writing to Stripe or emailing customers, and to switch off the cancel flow, save offers, recovery emails, the payment banner or lifecycle emails one by one.
 - **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server.
 - **Signed, expiring customer links**: the cancel page and the banner open only for a link token signed with your workspace secret (HMAC-SHA256), scoped to the customer and optionally one subscription, valid for at most 7 days, and good for one cancel session (opened again it resumes that session; once the customer decided it is refused). The embed secret rotates with a 7-day overlap.
 - **Read-only API**: versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token.
@@ -216,8 +218,10 @@ Add the script and mark your cancel button. The hash is a link token made on you
 
 ```html
 <script src="https://retain.your-app.com/embed.js" data-workspace="ws_..." defer></script>
-<button data-openretain-cancel data-customer="cus_123" data-hash="<hmac>">Cancel subscription</button>
+<a href="https://billing.stripe.com/p/login/..." data-openretain-cancel data-customer="cus_123" data-hash="<token>">Cancel subscription</a>
 ```
+
+Make the button a link to your Stripe customer portal (or your own cancel page): it is the **fallback**. If the cancel page does not report that it loaded within 8 seconds (`data-timeout`), the modal closes and the customer goes there; if `embed.js` cannot load at all, the link simply opens. `<CancelButton fallbackUrl>` does the same in React. Cancelling never depends on OpenRetain being up.
 
 ```js
 // your server (Node): a token valid for one hour

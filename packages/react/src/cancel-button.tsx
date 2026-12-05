@@ -9,6 +9,10 @@ interface Common extends CancelTarget {
   workspace: string;
   /** Called when the modal closes, with how the flow ended ("saved", "canceled" or "close"). */
   onClose?: (outcome: Outcome) => void;
+  /** Where the customer cancels when OpenRetain does not answer within timeoutMs (your Stripe customer portal link). */
+  fallbackUrl?: string;
+  /** How long to wait for OpenRetain before the fallback, in ms (default 8000). */
+  timeoutMs?: number;
   children?: ReactNode;
 }
 
@@ -25,9 +29,11 @@ export type CancelButtonProps =
  */
 export const CancelButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, CancelButtonProps>(function CancelButton(props, ref) {
   if (props.mode === "page") {
-    const { url, workspace, customer, hash, subscription, locale, onClose: _onClose, mode: _mode, children, ...rest } = props;
+    const { url, workspace, customer, hash, subscription, locale, onClose: _onClose, mode: _mode, fallbackUrl: _f, timeoutMs: _t, children, ...rest } = props;
     void _onClose;
     void _mode;
+    void _f;
+    void _t;
     return (
       <a ref={ref as Ref<HTMLAnchorElement>} {...rest} href={cancelFlowUrl({ url, workspace }, { customer, hash, subscription, locale })}>
         {children ?? "Cancel subscription"}
@@ -38,9 +44,9 @@ export const CancelButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, Ca
 });
 
 const ModalButton = forwardRef<HTMLButtonElement, Common & { mode?: "modal" } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type">>(function ModalButton(props, ref) {
-  const { url, workspace, customer, hash, subscription, locale, onClose, mode: _mode, children, disabled, ...rest } = props;
+  const { url, workspace, customer, hash, subscription, locale, onClose, mode: _mode, fallbackUrl, timeoutMs, children, disabled, ...rest } = props;
   void _mode;
-  const { open, opening } = useOpenRetain({ url, workspace, onClose });
+  const { open, opening } = useOpenRetain({ url, workspace, onClose, fallbackUrl, timeoutMs });
   return (
     <button ref={ref} type="button" {...rest} disabled={disabled} aria-busy={opening || undefined} onClick={() => void open({ customer, hash, subscription, locale })}>
       {children ?? "Cancel subscription"}

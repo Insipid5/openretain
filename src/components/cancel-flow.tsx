@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { acceptAction, answerAction, cancelAction, type FlowState } from "@/app/flow/actions";
 import type { FlowTexts, Offer } from "@/db/schema";
 
@@ -108,8 +108,8 @@ function Progress({ step, hasSurvey }: { step: Step; hasSurvey: boolean }) {
 
 type Step = "survey" | "offer" | "confirm" | "saved" | "canceled";
 
-/** Tells the page that embedded the flow what happened (embed.js listens and closes the modal). */
-function tellParent(event: "saved" | "canceled" | "close") {
+/** Tells the page that embedded the flow what happened (embed.js listens and closes the modal). "ready": the page loaded (stops the embed's fallback timer). */
+function tellParent(event: "saved" | "canceled" | "close" | "ready") {
   if (typeof window !== "undefined" && window.parent !== window) window.parent.postMessage({ source: "openretain", event }, "*");
 }
 
@@ -125,6 +125,7 @@ export function CancelFlow(p: Props) {
   const [pending, start] = useTransition();
   const t = p.texts;
   const picked = p.reasons.find((r) => r.id === reason);
+  useEffect(() => tellParent("ready"), []);
 
   const run = (fn: () => Promise<FlowState>, then: (s: FlowState) => void) =>
     start(async () => {

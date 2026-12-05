@@ -10,8 +10,12 @@ Production safety:
   feature off each: the cancel flow (links go to the fallback URL), save offers, recovery emails, the payment banner and
   lifecycle emails. `OPENRETAIN_SHADOW_MODE=true` and `OPENRETAIN_KILL=...|all` do the same install-wide and win over
   the page. Every change is in the audit log. Emergency rollback: [docs/operations.md](docs/operations.md#emergency-rollback).
-- **Fallback cancel URL.** Error pages of the cancel link (Stripe not answering, flow switched off) link to it, so a
-  customer can always cancel.
+- **Native cancellation fallback.** The embed takes a fallback URL (`data-fallback-url` on the script or the button,
+  or the button's own `href` when it is a link): when the cancel page has not reported that it loaded within
+  `data-timeout` ms (8000 by default), the modal closes and the customer goes there; when `embed.js` cannot load, the
+  link opens by itself. `<CancelButton fallbackUrl timeoutMs>` and `useOpenRetain` do the same, also when the script
+  does not load in time. Error pages of the cancel link (Stripe not answering, flow switched off) link to the
+  workspace's fallback URL (Safety page).
 - **Private first-owner setup, closed afterwards.** Next to `ADMIN_PASSWORD`, a server without accounts accepts a
   setup token: `SETUP_TOKEN`, or a one-time token it prints to its log at startup when neither is set (production used
   to refuse every sign-in until `ADMIN_PASSWORD` was set). The owner is created under a database lock, so two first
