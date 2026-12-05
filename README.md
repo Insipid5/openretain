@@ -72,7 +72,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 - **Previews that touch nothing**: open any flow as a customer would see it; previews never call Stripe.
 - **Embed script and hosted link**: one script tag opens the cancel flow in a modal; the same signed link works without code.
 - **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server.
-- **Signed customer ids**: the cancel page opens only for a customer id signed with your workspace secret (HMAC-SHA256).
+- **Signed, expiring customer links**: the cancel page and the banner open only for a link token signed with your workspace secret (HMAC-SHA256), scoped to the customer and optionally one subscription, valid for at most 7 days, and good for one cancel session (opened again it resumes that session; once the customer decided it is refused). The embed secret rotates with a 7-day overlap.
 - **Read-only API**: versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token.
 - **MCP server**: an MCP server over streamable HTTP with eight read-only tools, plus a stdio bridge for Claude Desktop and other local clients.
 - **Weekly digest**: a weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app.
@@ -212,7 +212,7 @@ What each event does is in [docs/webhooks.md](docs/webhooks.md). **Data health**
 
 ## Add the cancel button to your app
 
-Add the script and mark your cancel button. The hash is an HMAC of the Stripe customer id with your workspace secret, made on your server, so nobody can open a flow for someone else's subscription:
+Add the script and mark your cancel button. The hash is a link token made on your server with your workspace secret: it names the Stripe customer (and optionally one subscription), expires, and opens one cancel session, so nobody can open a flow for someone else's subscription or replay a link after the customer decided:
 
 ```html
 <script src="https://retain.your-app.com/embed.js" data-workspace="ws_..." defer></script>
@@ -220,10 +220,14 @@ Add the script and mark your cancel button. The hash is an HMAC of the Stripe cu
 ```
 
 ```js
-// your server (Node)
-import { createHmac } from "node:crypto";
-const hash = createHmac("sha256", process.env.OPENRETAIN_SECRET).update(customer.stripeId).digest("hex");
+// your server (Node): a token valid for one hour
+import { createHmac, randomBytes } from "node:crypto";
+const claims = { c: customer.stripeId, e: Math.floor(Date.now() / 1000) + 3600, n: randomBytes(16).toString("base64url") };
+const body = "t1." + Buffer.from(JSON.stringify(claims)).toString("base64url");
+const hash = body + "." + createHmac("sha256", process.env.OPENRETAIN_SECRET).update(body).digest("base64url");
 ```
+
+`signLinkToken` in `@openretain/react/server` does the same; the Install page has a Python version. The older hash (an HMAC of the customer id alone, no expiry) still works while **Install › Legacy hashes** is on, and is deprecated.
 
 No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON, retried with backoff until it answers: see [docs/webhooks.md](docs/webhooks.md). Customers with several subscriptions, seats, subscription schedules and invoices paid by hand: [docs/b2b.md](docs/b2b.md).
 

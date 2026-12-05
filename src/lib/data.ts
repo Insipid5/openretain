@@ -545,7 +545,7 @@ export const installData = cache(async () => {
   const settings = await getSettings(v.workspaceId);
   const stripe = await connectionView(v.workspaceId, "stripe");
   // The embed secret is shown to owners and admins only; the public demo shows a placeholder.
-  const secret = v.kind === "demo" ? "sk_ret_demo_placeholder_not_a_real_secret" : v.canEdit ? secretFor(settings.publicId) : null;
+  const secret = v.kind === "demo" ? "sk_ret_demo_placeholder_not_a_real_secret" : v.canEdit ? secretFor(settings.publicId, settings.embedKeyVersion) : null;
   // The demo is shown as a connected install (see DEMO_CONNECTIONS).
   if (v.kind === "demo") return { settings, secret, stripeConnected: true, webhookConnected: true };
   return { settings, secret, stripeConnected: stripe.savedSecrets.includes("secretKey"), webhookConnected: stripe.savedSecrets.includes("webhookSecret") };

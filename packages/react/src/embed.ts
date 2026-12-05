@@ -11,7 +11,7 @@ export type Outcome = "saved" | "canceled" | "close";
 export interface CancelTarget {
   /** Stripe customer id, cus_… */
   customer: string;
-  /** HMAC-SHA256 (hex) of the customer id with your workspace's embed secret, made on your server. */
+  /** A link token from signLinkToken (recommended), or the legacy HMAC-SHA256 hex of the customer id; made on your server. */
   hash: string;
   /** Stripe subscription id (sub_…) when the customer has more than one. */
   subscription?: string;
@@ -52,11 +52,19 @@ export function originOf(url: string): string {
   return u.origin;
 }
 
+/** A link token (t1.<claims>.<signature>) or a legacy 64-character hex hash. */
+export function isSignature(hash: string | undefined | null): boolean {
+  return /^[a-f0-9]{64}$/i.test(hash ?? "") || /^t1\.[A-Za-z0-9_-]{10,600}\.[A-Za-z0-9_-]{43}$/.test(hash ?? "");
+}
+
+/** Hex hashes are case-insensitive (sent lower-case); a token is sent as it is. */
+export const normalSignature = (hash: string) => (/^[a-f0-9]{64}$/i.test(hash) ? hash.toLowerCase() : hash);
+
 function check(config: OpenRetainConfig, target?: CancelTarget) {
   if (!/^ws_[A-Za-z0-9_-]+$/.test(config.workspace ?? "")) throw new Error(`OpenRetain: workspace must be the public id from the Install page, ws_… (got "${config.workspace}")`);
   if (target) {
     if (!/^cus_[A-Za-z0-9]+$/.test(target.customer ?? "")) throw new Error(`OpenRetain: customer must be a Stripe customer id, cus_… (got "${target.customer}")`);
-    if (!/^[a-f0-9]{64}$/i.test(target.hash ?? "")) throw new Error("OpenRetain: hash must be the 64-character hex HMAC of the customer id, made on your server.");
+    if (!isSignature(target.hash)) throw new Error("OpenRetain: hash must be a link token (t1.…, signLinkToken) or the 64-character hex HMAC of the customer id, made on your server.");
   }
 }
 
@@ -66,7 +74,7 @@ function check(config: OpenRetainConfig, target?: CancelTarget) {
  */
 export function cancelFlowUrl(config: OpenRetainConfig, target: CancelTarget): string {
   check(config, target);
-  const q = new URLSearchParams({ w: config.workspace, c: target.customer, h: target.hash.toLowerCase() });
+  const q = new URLSearchParams({ w: config.workspace, c: target.customer, h: normalSignature(target.hash) });
   if (target.subscription) q.set("s", target.subscription);
   if (target.locale) q.set("locale", target.locale);
   return `${originOf(config.url)}/flow/start?${q.toString()}`;

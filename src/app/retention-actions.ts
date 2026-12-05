@@ -240,6 +240,46 @@ export async function rotateKeysAction(): Promise<ActionState> {
   }
 }
 
+/** Days the previous embed secret keeps working after a rotation of the secret alone. */
+const EMBED_KEY_GRACE_DAYS = 7;
+
+/**
+ * New embed secret, same workspace id: the previous secret keeps working for 7 days, so your server can switch over
+ * without a moment where links fail. The webhook URL does not change.
+ */
+export async function rotateEmbedSecretAction(): Promise<ActionState> {
+  try {
+    const v = await requireOwner();
+    const s = await getSettings(v.workspaceId);
+    const db = await getDb();
+    await db
+      .update(retentionSettings)
+      .set({ embedKeyVersion: s.embedKeyVersion + 1, previousKeyUntil: new Date(Date.now() + EMBED_KEY_GRACE_DAYS * 86_400_000), updatedAt: new Date() })
+      .where(eq(retentionSettings.workspaceId, v.workspaceId));
+    await audit(v, "embed_secret.rotated", `version ${s.embedKeyVersion + 1}`);
+    revalidatePath("/install");
+    return { ok: true, message: `Rotated. Put the new secret on your server; the previous one keeps working for ${EMBED_KEY_GRACE_DAYS} days.` };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Legacy customer hashes (HMAC of the customer id alone): on while your app still sends them, off once it sends link tokens. */
+export async function saveLegacyHashesAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const on = form.get("legacyHashes") === "on";
+    await getSettings(v.workspaceId);
+    const db = await getDb();
+    await db.update(retentionSettings).set({ legacyHashes: on, updatedAt: new Date() }).where(eq(retentionSettings.workspaceId, v.workspaceId));
+    await audit(v, "legacy_hashes.saved", on ? "on" : "off");
+    revalidatePath("/install");
+    return { ok: true, message: on ? "Saved. Legacy hashes still open the cancel flow." : "Saved. Only signed link tokens open the cancel flow now." };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
 const lifecycleEmail = z.object({
   enabled: z.boolean(),
   days: z.number().int().min(1).max(90),

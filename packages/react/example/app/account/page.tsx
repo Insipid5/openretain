@@ -1,5 +1,5 @@
-// Server component: signs the customer id with the embed secret, which never reaches the browser.
-import { signCustomer } from "@openretain/react/server";
+// Server component: signs a link token with the embed secret, which never reaches the browser.
+import { signLinkToken } from "@openretain/react/server";
 import { CancelPlan } from "./cancel-plan";
 
 async function currentCustomer() {
@@ -9,7 +9,8 @@ async function currentCustomer() {
 
 export default async function AccountPage() {
   const me = await currentCustomer();
-  const hash = signCustomer(process.env.OPENRETAIN_SECRET!, me.stripeCustomerId);
+  // Scoped to this customer and subscription, valid for an hour and one cancel session.
+  const hash = signLinkToken(process.env.OPENRETAIN_SECRET!, me.stripeCustomerId, { subscription: me.stripeSubscriptionId });
   return (
     <main>
       <h1>Your plan</h1>

@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { brand } from "@/config/brand";
 import { PageHeader } from "@/components/shell/page-header";
-import { BrandingForm, RotateKeys } from "@/components/settings-forms";
+import { BrandingForm, LegacyHashesForm, RotateEmbedSecret, RotateKeys } from "@/components/settings-forms";
 import { CodeBox } from "@/components/ui/code-box";
 import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { Steps } from "@/components/ui/steps";
@@ -38,14 +38,24 @@ export default async function InstallPage() {
   data-hash="{{ openretain_hash }}">
   Cancel subscription
 </button>`;
-  const node = `// On your server: sign the Stripe customer id with your embed secret.
-import { createHmac } from "node:crypto";
-const openretainHash = createHmac("sha256", process.env.OPENRETAIN_SECRET)
-  .update(user.stripeCustomerId)
-  .digest("hex");`;
-  const python = `import hmac, hashlib, os
-openretain_hash = hmac.new(os.environ["OPENRETAIN_SECRET"].encode(),
-                           user.stripe_customer_id.encode(), hashlib.sha256).hexdigest()`;
+  const node = `// On your server: a link token for this customer, valid for one hour and one cancel session.
+import { createHmac, randomBytes } from "node:crypto";
+function openretainToken(customer, subscription) {
+  const claims = { c: customer, ...(subscription ? { s: subscription } : {}),
+    e: Math.floor(Date.now() / 1000) + 3600, n: randomBytes(16).toString("base64url") };
+  const body = "t1." + Buffer.from(JSON.stringify(claims)).toString("base64url");
+  return body + "." + createHmac("sha256", process.env.OPENRETAIN_SECRET).update(body).digest("base64url");
+}
+const openretainHash = openretainToken(user.stripeCustomerId);`;
+  const python = `import base64, hashlib, hmac, json, os, secrets, time
+def b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+def openretain_token(customer, subscription=None):
+    claims = {"c": customer, "e": int(time.time()) + 3600, "n": secrets.token_urlsafe(16)}
+    if subscription: claims["s"] = subscription
+    body = "t1." + b64(json.dumps(claims, separators=(",", ":")).encode())
+    sig = hmac.new(os.environ["OPENRETAIN_SECRET"].encode(), body.encode(), hashlib.sha256).digest()
+    return body + "." + b64(sig)
+openretain_hash = openretain_token(user.stripe_customer_id)`;
   const js = `// Or open it from your own code, and react when it closes:
 OpenRetain.open({ customer: "cus_...", hash: "...", subscription: "sub_..." });
 window.addEventListener("openretain", (e) => {
@@ -141,8 +151,14 @@ window.addEventListener("openretain", (e) => {
                         </dd>
                       </div>
                     </dl>
+                    <p className="text-[13px] text-fg-2">
+                      A link token names the customer (and optionally one subscription), expires (at most 7 days ahead; one hour is plenty) and opens one cancel session. Make a
+                      fresh one each time you render the page.
+                    </p>
                     <CodeBox code={node} label="Node.js signing" lang="Node.js" />
                     <CodeBox code={python} label="Python signing" lang="Python" />
+                    <LegacyHashesForm on={settings.legacyHashes} lastUsed={settings.legacyHashUsedAt ? settings.legacyHashUsedAt.toISOString().slice(0, 16).replace("T", " ") + " UTC" : null} readOnly={!v.canEdit} />
+                    {v.isOwner ? <RotateEmbedSecret graceUntil={settings.embedKeyVersion > 0 && settings.previousKeyUntil && settings.previousKeyUntil > new Date() ? settings.previousKeyUntil.toISOString().slice(0, 10) : null} /> : null}
                     {v.isOwner ? <RotateKeys /> : null}
                   </>
                 ),

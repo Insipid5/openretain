@@ -239,13 +239,17 @@ features:
       - {path: packages/react/test/react.test.tsx, pattern: "opens the flow in the modal and reports how it ended"}
       - {path: packages/react/test/react.test.tsx, pattern: "is the HMAC the OpenRetain server checks"}
   - id: signed-customers
-    title: Signed customer ids
-    claim: the cancel page opens only for a customer id signed with your workspace secret (HMAC-SHA256)
+    title: Signed, expiring customer links
+    claim: "the cancel page and the banner open only for a link token signed with your workspace secret (HMAC-SHA256), scoped to the customer and optionally one subscription, valid for at most 7 days, and good for one cancel session (opened again it resumes that session; once the customer decided it is refused). The embed secret rotates with a 7-day overlap."
     status: shipped
     evidence:
-      - {path: src/lib/retention/signing.ts, pattern: "export function verifyCustomer"}
+      - {path: src/lib/retention/signing.ts, pattern: "export function verifyLinkToken"}
+      - {path: src/lib/retention/service.ts, pattern: "async function sessionForNonce"}
+      - {path: src/app/retention-actions.ts, pattern: "export async function rotateEmbedSecretAction"}
     tests:
       - {path: tests/retention.test.ts, pattern: "accepts the right hash only"}
+      - {path: tests/links.integration.test.ts, pattern: "refuses the link once decided"}
+      - {path: tests/links.integration.test.ts, pattern: "previous one only during the grace period"}
       - {path: e2e/flow.spec.ts, pattern: "a start link with a wrong signature is refused"}
   - id: read-api
     title: Read-only API

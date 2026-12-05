@@ -4,7 +4,7 @@ import { SubjectField } from "@/components/lifecycle-editor";
 import { Mail, Plus, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 import type { ActionState } from "@/app/actions";
-import { rotateKeysAction, saveBrandingAction, saveDunningAction } from "@/app/retention-actions";
+import { rotateEmbedSecretAction, rotateKeysAction, saveBrandingAction, saveDunningAction, saveLegacyHashesAction } from "@/app/retention-actions";
 import type { DunningStep } from "@/db/schema";
 import { FormMessage } from "@/components/forms";
 import { Button } from "@/components/ui/button";
@@ -129,6 +129,45 @@ export function RotateKeys() {
       <Button type="submit" variant="danger" size="sm" className="justify-self-start" disabled={!sure || pending}>
         Rotate workspace id and secret
       </Button>
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+/** Rotates the embed secret alone: the previous one keeps working for 7 days, the workspace id and webhook URL stay. */
+export function RotateEmbedSecret({ graceUntil }: { graceUntil: string | null }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(rotateEmbedSecretAction, {});
+  return (
+    <form action={action} className="grid gap-2 rounded-[var(--radius-control)] border border-border p-3.5" data-form="rotate-secret">
+      <p className="text-[13px] text-fg-2">
+        New embed secret, same workspace id. The previous secret keeps working for 7 days while you update <code>OPENRETAIN_SECRET</code> on your server.
+        {graceUntil ? ` The previous secret works until ${graceUntil}.` : ""}
+      </p>
+      <Button type="submit" variant="quiet" size="sm" className="justify-self-start" disabled={pending}>
+        Rotate embed secret
+      </Button>
+      <FormMessage state={state} />
+    </form>
+  );
+}
+
+/** Whether legacy customer hashes (no expiry, no nonce) still open the cancel flow. */
+export function LegacyHashesForm({ on, lastUsed, readOnly }: { on: boolean; lastUsed: string | null; readOnly: boolean }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(saveLegacyHashesAction, {});
+  return (
+    <form action={action} className="grid gap-2 rounded-[var(--radius-control)] border border-border p-3.5" data-form="legacy-hashes">
+      <label className="check">
+        <input type="checkbox" name="legacyHashes" defaultChecked={on} disabled={readOnly} />
+        Also accept legacy customer hashes (deprecated: no expiry and no replay protection)
+      </label>
+      <p className="text-[12.5px] text-muted" data-testid="legacy-last-used">
+        {lastUsed ? `A legacy hash was last used ${lastUsed}.` : "No legacy hash has been used yet."} Turn this off once your server signs link tokens.
+      </p>
+      {readOnly ? null : (
+        <Button type="submit" variant="quiet" size="sm" className="justify-self-start" disabled={pending}>
+          Save
+        </Button>
+      )}
       <FormMessage state={state} />
     </form>
   );

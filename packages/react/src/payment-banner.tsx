@@ -1,5 +1,5 @@
 import { useEffect, useState, type HTMLAttributes, type ReactNode } from "react";
-import { originOf, type OpenRetainConfig } from "./embed";
+import { normalSignature, originOf, type OpenRetainConfig } from "./embed";
 
 /** What /api/banner says about a signed customer. */
 export type PaymentStatus =
@@ -12,7 +12,7 @@ export type PaymentStatus =
  */
 export async function paymentStatus(config: OpenRetainConfig, target: { customer: string; hash: string }, fetchImpl: typeof fetch = fetch): Promise<PaymentStatus> {
   const origin = originOf(config.url);
-  const q = new URLSearchParams({ w: config.workspace, c: target.customer, h: target.hash.toLowerCase() });
+  const q = new URLSearchParams({ w: config.workspace, c: target.customer, h: normalSignature(target.hash) });
   try {
     const res = await fetchImpl(`${origin}/api/banner?${q.toString()}`, { credentials: "omit" });
     if (!res.ok) return { failing: false };

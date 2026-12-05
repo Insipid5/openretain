@@ -312,8 +312,10 @@ export const cancelSessions = pgTable(
     test: boolean("test").notNull().default(false),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** The nonce of the signed link token that opened it: one link opens one session (replay protection). */
+    linkNonce: text("link_nonce"),
   },
-  (t) => [index("cancel_sessions_ws_idx").on(t.workspaceId, t.startedAt)],
+  (t) => [index("cancel_sessions_ws_idx").on(t.workspaceId, t.startedAt), uniqueIndex("cancel_sessions_nonce_idx").on(t.workspaceId, t.linkNonce)],
 );
 
 /** Failed invoices and their recovery. */
@@ -408,6 +410,16 @@ export const retentionSettings = pgTable("retention_settings", {
   lifecycle: jsonb("lifecycle").$type<Partial<LifecycleSettings>>().notNull().default({}),
   /** Also post the weekly digest to the workspace's Slack connection. */
   digestSlack: boolean("digest_slack").notNull().default(false),
+  /**
+   * Accept the legacy customer hash (an HMAC of the customer id alone, no expiry) next to signed link tokens.
+   * Deprecated: turn it off once your app sends tokens (docs/security-review.md, "Customer links").
+   */
+  legacyHashes: boolean("legacy_hashes").notNull().default(true),
+  /** The last time a legacy hash opened a flow or the banner (at most hourly), so the Install page can say whether it is still in use. */
+  legacyHashUsedAt: timestamp("legacy_hash_used_at", { withTimezone: true }),
+  /** Version of the embed secret (0: the original one). Rotating the secret bumps it and keeps the previous one valid until previousKeyUntil. */
+  embedKeyVersion: integer("embed_key_version").notNull().default(0),
+  previousKeyUntil: timestamp("previous_key_until", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

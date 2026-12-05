@@ -3,6 +3,16 @@
 ## Unreleased
 
 Production safety:
+- **Expiring, scoped, single-session customer links.** The `hash` that opens the cancel flow and the payment banner
+  can now be a link token, `t1.<claims>.<signature>`: it names the customer and optionally one subscription, expires
+  (at most 7 days ahead) and carries a nonce. One token opens one cancel session: opened again it resumes that session
+  while it is undecided, and it is refused once the customer has decided. `signLinkToken()` in
+  `@openretain/react/server`; Node and Python snippets on the Install page. The legacy hash (HMAC of the customer id
+  alone) is deprecated: it keeps working while **Install › Legacy hashes** is on (the page shows when one was last
+  used), and `LEGACY_LINK_HASHES=off` refuses it install-wide.
+- **Embed secret rotation with overlap.** **Install › Rotate embed secret** issues a new secret and keeps the previous
+  one valid for 7 days; the workspace id and the Stripe webhook URL stay the same. `APP_SECRET_PREVIOUS` keeps links
+  signed under the previous `APP_SECRET` working while it is rotated.
 - **Idempotent Stripe writes.** Every write (coupon, discount, pause, plan switch, trial, cancel at period end,
   schedule release, invoice retry, comeback coupon) carries an `Idempotency-Key` derived from the action it belongs to
   (a hash of the cancel session, the card event, the win-back email), and dates in it (a pause's end) come from the

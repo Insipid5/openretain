@@ -13,7 +13,7 @@ import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type Custom
 import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
-import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from "./signing";
+import { embedSecret, isLinkToken, newPublicId, newToken, STRIPE_ID, verifyCustomer, verifyLinkToken } from "./signing";
 import { cardExpiresAt, lifecycleDue, longDate } from "./lifecycle";
 import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale, winbackBody } from "./texts";
 import { tagFeedback } from "./themes";
@@ -47,8 +47,55 @@ export async function getSettings(workspaceId: number) {
   return (await db.select().from(retentionSettings).where(eq(retentionSettings.workspaceId, workspaceId)))[0]!;
 }
 
-export function secretFor(publicId: string): string {
-  return embedSecret(appSecret(), publicId);
+/** The embed secret of a workspace at a key version (the Install page shows the current one). */
+export function secretFor(publicId: string, version = 0): string {
+  return embedSecret(appSecret(), publicId, version);
+}
+
+/** APP_SECRET, and APP_SECRET_PREVIOUS while a rotation of it is under way (docs/operations.md). */
+export function appSecrets(): string[] {
+  const prev = process.env.APP_SECRET_PREVIOUS;
+  return prev && prev !== appSecret() ? [appSecret(), prev] : [appSecret()];
+}
+
+type SettingsRow = typeof retentionSettings.$inferSelect;
+
+/** The embed secrets a signature may use now: the current version, and the previous one while its grace period lasts. */
+export function acceptedSecrets(settings: Pick<SettingsRow, "publicId" | "embedKeyVersion" | "previousKeyUntil">, now = new Date()): string[] {
+  const versions = [settings.embedKeyVersion];
+  if (settings.embedKeyVersion > 0 && settings.previousKeyUntil && settings.previousKeyUntil > now) versions.push(settings.embedKeyVersion - 1);
+  return appSecrets().flatMap((app) => versions.map((v) => embedSecret(app, settings.publicId, v)));
+}
+
+/** Legacy hashes are refused everywhere with LEGACY_LINK_HASHES=off, whatever a workspace's setting says. */
+export const legacyHashesAllowed = (settings: Pick<SettingsRow, "legacyHashes">) => settings.legacyHashes && process.env.LEGACY_LINK_HASHES?.toLowerCase() !== "off";
+
+export type Signed = { ok: true; legacy: boolean; subscription: string | null; nonce: string | null } | { ok: false; message: string };
+
+/**
+ * Checks the `hash` that came with a customer id: a link token (scoped to the customer and maybe one subscription,
+ * expiring, with a nonce) or, while the workspace allows it, a legacy hash of the customer id. Records when a legacy
+ * hash was last used (at most hourly).
+ */
+export async function checkSignature(settings: SettingsRow, customer: string, subscription: string | null | undefined, hash: string | null | undefined, now = new Date()): Promise<Signed> {
+  const secrets = acceptedSecrets(settings, now);
+  if (isLinkToken(hash)) {
+    const r = verifyLinkToken(secrets, hash, Math.floor(now.getTime() / 1000));
+    if (!r.ok) {
+      const why = { malformed: "This link is not valid.", signature: "The link signature does not match. Sign it with your embed secret on your server.", expired: "This cancel link has expired. Open it again from your account page.", too_long: "This link is valid for longer than 7 days; sign it with a shorter expiry." }[r.reason];
+      return { ok: false, message: why };
+    }
+    if (r.claims.c !== customer) return { ok: false, message: "The link was signed for another customer." };
+    if (r.claims.s && subscription && r.claims.s !== subscription) return { ok: false, message: "The link was signed for another subscription." };
+    return { ok: true, legacy: false, subscription: r.claims.s ?? subscription ?? null, nonce: r.claims.n };
+  }
+  if (!secrets.some((k) => verifyCustomer(k, customer, hash))) return { ok: false, message: "The customer hash does not match. Sign the customer id with your embed secret on your server." };
+  if (!legacyHashesAllowed(settings)) return { ok: false, message: "This workspace accepts signed link tokens only. Update the signing code on your server (Install page)." };
+  if (!settings.legacyHashUsedAt || now.getTime() - settings.legacyHashUsedAt.getTime() > 3_600_000) {
+    const db = await getDb();
+    await db.update(retentionSettings).set({ legacyHashUsedAt: now }).where(eq(retentionSettings.workspaceId, settings.workspaceId));
+  }
+  return { ok: true, legacy: true, subscription: subscription ?? null, nonce: null };
 }
 
 async function settingsByPublicId(publicId: string) {
@@ -209,35 +256,64 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   if (!settings) throw new FlowError("Unknown workspace. Check the data-workspace value of the embed script.", 404);
   if (!STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) throw new FlowError("Pass the Stripe customer id (cus_...).");
   if (input.subscription && (!STRIPE_ID.test(input.subscription) || !input.subscription.startsWith("sub_"))) throw new FlowError("Pass a Stripe subscription id (sub_...).");
-  if (!verifyCustomer(secretFor(settings.publicId), input.customer, input.hash)) {
-    throw new FlowError("The customer hash does not match. Sign the customer id with your embed secret on your server.", 401);
-  }
+  const signed = await checkSignature(settings, input.customer, input.subscription, input.hash);
+  if (!signed.ok) throw new FlowError(signed.message, 401);
   const ws = settings.workspaceId;
+  const db = await getDb();
+  // Replay protection: a link token opens one session. Opened again, it resumes that session while it is undecided.
+  if (signed.nonce) {
+    const resumed = await sessionForNonce(ws, signed.nonce);
+    if (resumed) return resumed;
+  }
   const stripe = await stripeFor(ws);
   if (!stripe) throw new FlowError("Stripe is not connected for this workspace yet.", 503);
   const info = await stripe.customer(input.customer);
-  const sub = cancelTarget(info.subscriptions, input.subscription);
-  if (!sub) throw new FlowError(input.subscription ? "This subscription is not a live subscription of this customer." : "This customer has no active subscription to cancel.", 404);
+  const subscription = signed.subscription;
+  const sub = cancelTarget(info.subscriptions, subscription);
+  if (!sub) throw new FlowError(subscription ? "This subscription is not a live subscription of this customer." : "This customer has no active subscription to cancel.", 404);
   const customerId = await upsertCustomer(ws, info, sub, undefined, new Date());
-  const db = await getDb();
   const all = await db.select().from(flows).where(eq(flows.workspaceId, ws)).orderBy(asc(flows.id));
   const flow = pickFlow(all, { priceId: sub.priceId, plan: sub.plan, interval: sub.interval, mrrCents: sub.mrrCents, tenureDays: Math.floor((Date.now() - sub.startedAt.getTime()) / DAY) }, rnd);
   const id = newToken();
   const locale = flow ? pickLocale(Object.keys(flow.translations), input.locale) : "en";
-  await db.insert(cancelSessions).values({
-    id,
-    workspaceId: ws,
-    flowId: flow?.id ?? null,
-    customerId,
-    subscriptionId: sub.id,
-    subscriptionScheduleId: sub.scheduleId ?? null,
-    locale,
-    mrrCents: sub.mrrCents,
-    currency: sub.currency,
-    test: stripe.mode !== "live",
-  });
+  const inserted = await db
+    .insert(cancelSessions)
+    .values({
+      id,
+      workspaceId: ws,
+      flowId: flow?.id ?? null,
+      customerId,
+      subscriptionId: sub.id,
+      subscriptionScheduleId: sub.scheduleId ?? null,
+      locale,
+      mrrCents: sub.mrrCents,
+      currency: sub.currency,
+      test: stripe.mode !== "live",
+      linkNonce: signed.nonce,
+    })
+    .onConflictDoNothing()
+    .returning({ id: cancelSessions.id });
+  // Two opens of the same token at once: the other one won the nonce, so this one resumes its session.
+  if (!inserted.length) {
+    const resumed = signed.nonce ? await sessionForNonce(ws, signed.nonce) : null;
+    if (resumed) return resumed;
+    throw new FlowError("This cancel link was already used. Open it again from your account page.", 409);
+  }
   await addEvent(ws, customerId, "flow_opened", flow ? `Flow "${flow.name}"` : "No active flow: plain cancel confirmation", sub.mrrCents, sub.currency);
   return id;
+}
+
+/**
+ * The session a link token's nonce already opened: its id while it is undecided and not expired. A decided or
+ * expired one means the link was used: refused, so a link cannot open a second decision.
+ */
+async function sessionForNonce(workspaceId: number, nonce: string): Promise<string | null> {
+  const db = await getDb();
+  const [s] = await db.select().from(cancelSessions).where(and(eq(cancelSessions.workspaceId, workspaceId), eq(cancelSessions.linkNonce, nonce)));
+  if (!s) return null;
+  if (s.outcome && s.outcome !== "abandoned") throw new FlowError("This cancel link was already used. Open it again from your account page.", 409);
+  if (s.completedAt || Date.now() - s.startedAt.getTime() > SESSION_TTL_MS) throw new FlowError("This cancel link was already used. Open it again from your account page.", 409);
+  return s.id;
 }
 
 /**
@@ -1060,7 +1136,7 @@ const NOT_FAILING: PaymentStatus = { failing: false };
 export async function paymentStatus(input: { publicId: string; customer: string; hash: string | null }, now = new Date()): Promise<PaymentStatus> {
   if (!input.publicId || !STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) return NOT_FAILING;
   const settings = await settingsByPublicId(input.publicId);
-  if (!settings || !verifyCustomer(secretFor(settings.publicId), input.customer, input.hash)) return NOT_FAILING;
+  if (!settings || !(await checkSignature(settings, input.customer, null, input.hash, now)).ok) return NOT_FAILING;
   const db = await getDb();
   const [row] = await db
     .select({ fp: failedPayments })

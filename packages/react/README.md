@@ -8,7 +8,9 @@ and tells you how it ended.
 - `useOpenRetain()`: open the flow from your own menu item or dialog, with `ready`, `opening`, `outcome` and `error`.
 - `<PaymentBanner>`: a "payment failed" notice with the update-card link, shown only while the customer has a failed
   payment that is still open.
-- `signCustomer()` from `@openretain/react/server`: the hash your server makes so nobody can open a flow for someone
+- `signLinkToken()` from `@openretain/react/server`: the link token your server makes (scoped to the customer and
+  optionally one subscription, expiring, single-session), so nobody can open a flow for someone else; `signCustomer()`
+  makes the deprecated legacy hash. Formerly: the hash your server makes so nobody can open a flow for someone
   else's subscription.
 
 It loads the same `embed.js` as the script-tag install, once per page, and renders no styles of its own. React 18 or 19.
@@ -30,16 +32,18 @@ workspace id (`ws_…`) and the embed secret (`sk_ret_…`, server only).
 
 ## Use
 
-Sign the Stripe customer id on your server. The secret must never reach the browser:
+Make a link token on your server. The secret must never reach the browser. A token names the customer (and, with
+`subscription`, one subscription), expires (one hour by default, at most 7 days) and opens one cancel session: opened
+again it resumes that session, and once the customer has decided it is refused. Make a fresh one per page view.
 
 ```tsx
 // app/account/page.tsx (a server component)
-import { signCustomer } from "@openretain/react/server";
+import { signLinkToken } from "@openretain/react/server";
 import { CancelPlan } from "./cancel-plan";
 
 export default async function AccountPage() {
   const me = await currentCustomer(); // your session lookup
-  const hash = signCustomer(process.env.OPENRETAIN_SECRET!, me.stripeCustomerId);
+  const hash = signLinkToken(process.env.OPENRETAIN_SECRET!, me.stripeCustomerId, { subscription: me.stripeSubscriptionId });
   return <CancelPlan customer={me.stripeCustomerId} subscription={me.stripeSubscriptionId} hash={hash} />;
 }
 ```
@@ -68,8 +72,12 @@ export function CancelPlan(props: { customer: string; subscription?: string; has
 }
 ```
 
-Not on Node? The hash is HMAC-SHA256 (hex) of the customer id with the embed secret, in any language:
-`hmac_sha256(secret, "cus_…").hex()`.
+Not on Node? A token is `t1.` + base64url(JSON claims) + `.` + base64url(HMAC-SHA256 of everything before the last
+dot, with the embed secret). The claims are `c` (customer id), `s` (subscription id, optional), `e` (expiry, unix
+seconds) and `n` (a random nonce of 16 to 64 URL-safe characters). The Install page has a Python version.
+
+The legacy hash, HMAC-SHA256 (hex) of the customer id alone (`signCustomer`), still works while the workspace's
+"legacy hashes" setting is on (Install page). It has no expiry and no replay protection: move to tokens.
 
 ### The hook
 

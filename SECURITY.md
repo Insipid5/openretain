@@ -30,9 +30,15 @@ design goal is that each credential can do as little as possible, and that losin
 
 ### Signed links and ids
 
-- **Cancel flow.** A flow opens only for a Stripe customer id signed with the workspace's embed secret (HMAC-SHA256, made
-  on your server). A subscription id passed along must be a live subscription of that same customer. The flow page's
-  own id is a random 32-character token, valid for 2 hours, and never shown in reports, the API or webhooks.
+- **Cancel flow.** A flow opens only with a link token signed with the workspace's embed secret (HMAC-SHA256, made on
+  your server). The token names the customer and optionally one subscription, expires (at most 7 days ahead) and
+  carries a nonce: it opens one cancel session, opening it again resumes that session while it is undecided, and once
+  the customer has accepted an offer or cancelled it is refused. A subscription id passed along must be a live
+  subscription of that same customer (and the token's, when it names one). The decision itself is taken once (the
+  first request claims the session). The flow page's own id is a random 32-character token, valid for 2 hours, and
+  never shown in reports, the API or webhooks. The legacy hash (an HMAC of the customer id alone, without expiry or
+  nonce) is accepted while the workspace's "legacy hashes" setting is on; turn it off once your server sends tokens,
+  or set `LEGACY_LINK_HASHES=off` for the whole install.
 - **Update-card links** (recovery, card-expiry and pause emails) open a fresh Stripe page for that one customer and
   expire after 14 days (recovery) or 30 days (card expiry, pause).
 - **Comeback links** (win-back) open a Stripe Checkout for the customer's old price, valid 30 days, and only while
@@ -53,7 +59,7 @@ It has no access to charges, refunds, payouts, balances, transfers, Connect or a
 |:---|:---|:---|:---|
 | **Stripe restricted key** | Read your customers, subscriptions and invoices; add coupons, pause, change price or trial, cancel subscriptions at period end; retry open invoices; open customer-portal and Checkout pages | Refunds, payouts, moving money, reading card numbers, changing account settings | Roll the key in Stripe (Developers › API keys) and save the new one under Connections |
 | **Stripe webhook signing secret** (`whsec_`) | Send forged events to your install: mark a recorded failed payment as paid or lost, record failed payments for live customers, start recovery emails | Anything in Stripe. Subscription events are never taken at face value: OpenRetain reads the customer from Stripe again | Roll the endpoint's secret in Stripe and paste the new one under Connections |
-| **Embed secret** (`OPENRETAIN_SECRET` on your server) | Open the cancel flow for any customer of that workspace, so accept an offer or cancel at period end on their behalf; see whether their payment is failing | Reports, settings, other workspaces | **Install › Rotate keys** (new workspace id and secret); update your server and the Stripe webhook URL |
+| **Embed secret** (`OPENRETAIN_SECRET` on your server) | Open the cancel flow for any customer of that workspace, so accept an offer or cancel at period end on their behalf; see whether their payment is failing | Reports, settings, other workspaces | **Install › Rotate embed secret** (the previous secret keeps working for 7 days while you update your server), or **Rotate workspace id and secret** to cut every old link at once (then update the Stripe webhook URL too) |
 | **`APP_SECRET`** | With a copy of the database: decrypt every stored key and secret; forge embed hashes, update-card, comeback and unsubscribe links | Anything without the database or a running install | Treat as a full compromise: rotate every Stripe and Slack credential, set a new `APP_SECRET`, save the credentials again |
 | **Database dump** | Customer names, emails, plans, MRR, cancel feedback, failed-invoice amounts | Stored keys (encrypted), passwords (hashed), tokens (hashed), card data (never stored) | Rotate `APP_SECRET` and the stored credentials if the dump might be joined with the secret |
 | **Read API / MCP token** (`or_…`) | Read one workspace's metrics, customers (names and emails), at-risk list, cancel attempts and failed payments | Any change, settings, keys, other workspaces; stops working when its creator is no longer an owner or admin there | Revoke it on **API & MCP** |
