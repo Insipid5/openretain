@@ -6,6 +6,7 @@ import type { ActionState } from "@/app/actions";
 import { saveLifecycleAction } from "@/app/retention-actions";
 import type { LifecycleEmail, LifecycleSettings } from "@/db/schema";
 import { FormMessage } from "@/components/forms";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -44,12 +45,17 @@ const CARDS: { id: Kind; title: string; icon: LucideIcon; when: string; dayLabel
   },
 ];
 
-/** Card-expiry, pause-ending and win-back emails: one card each with on/off, timing and the template. */
-export function LifecycleEditor({ initial, readOnly, sent }: { initial: LifecycleSettings; readOnly: boolean; sent: Record<string, number> }) {
+const customersText = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "customer" : "customers"}`;
+
+/**
+ * Card-expiry, pause-ending and win-back emails: one card each with on/off, timing and the template. `due` is how many
+ * customers each email would reach on the next scheduled run with the saved settings (whether it is on or not).
+ */
+export function LifecycleEditor({ initial, readOnly, sent, due }: { initial: LifecycleSettings; readOnly: boolean; sent: Record<string, number>; due: Record<Kind, number> }) {
   const [lc, setLc] = useState<LifecycleSettings>(initial);
   const [state, action, pending] = useActionState<ActionState, FormData>(saveLifecycleAction, {});
   const set = <K extends Kind>(k: K, patch: Partial<LifecycleSettings[K]>) => setLc((x) => ({ ...x, [k]: { ...x[k], ...patch } }));
-  const payload = JSON.stringify({ ...lc, winback: { ...lc.winback, url: lc.winback.url ?? "", percentOff: lc.winback.percentOff ?? 0, durationMonths: lc.winback.durationMonths ?? 1 } });
+  const payload = JSON.stringify({ ...lc, winback: { ...lc.winback, url: lc.winback.url ?? "", address: lc.winback.address ?? "", percentOff: lc.winback.percentOff ?? 0, durationMonths: lc.winback.durationMonths ?? 1 } });
   return (
     <form className="grid gap-5" action={action} data-form="lifecycle">
       <input type="hidden" name="payload" value={payload} />
@@ -65,12 +71,22 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
                   <Icon className="size-[18px]" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-[16px] font-semibold text-fg">{m.title}</h2>
+                  <h2 className="flex items-center gap-2 text-[16px] font-semibold text-fg">
+                    {m.title}
+                    <Badge tone={initial[m.id].enabled ? "good" : "neutral"} dot data-testid={`lifecycle-${m.id}-state`}>
+                      {initial[m.id].enabled ? "On" : "Off"}
+                    </Badge>
+                  </h2>
                   <p className="text-[12.5px] text-muted">
-                    {e.enabled ? `${e.days} ${e.days === 1 ? "day" : "days"} ${m.when}` : "Off"} · {sent[m.sentType] ?? 0} sent in the last 30 days
+                    {e.enabled ? `${e.days} ${e.days === 1 ? "day" : "days"} ${m.when}` : "Not sent"} · {sent[m.sentType] ?? 0} sent in the last 30 days
                   </p>
                 </div>
               </div>
+              <p className="-mt-1 rounded-[var(--radius-control)] bg-surface-2/70 px-3 py-2 text-[12.5px] text-fg-2" data-testid={`lifecycle-${m.id}-due`}>
+                {initial[m.id].enabled
+                  ? `Next scheduled run: emails ${customersText(due[m.id] ?? 0)}.`
+                  : `Off: nobody is emailed. If you turn it on, the next run would email ${customersText(due[m.id] ?? 0)}.`}
+              </p>
               <p className="-mt-1 text-[12.5px] leading-relaxed text-fg-2 lg:min-h-[3lh]">{m.help}</p>
               <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
                 <label className="check items-center">
@@ -106,6 +122,10 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
                     Or your own link (optional)
                     <input value={lc.winback.url ?? ""} placeholder="https://example.com/pricing?coupon=BACK30" onChange={(ev) => set("winback", { url: ev.target.value })} />
                   </label>
+                  <label className="field">
+                    Your postal address (required to send)
+                    <input value={lc.winback.address ?? ""} maxLength={300} placeholder="Acme Inc., 1 Main St, Springfield, CA 90000, USA" onChange={(ev) => set("winback", { address: ev.target.value })} />
+                  </label>
                 </div>
               ) : null}
             </section>
@@ -113,7 +133,7 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
         })}
       </fieldset>
       <p className="text-[12.5px] text-muted">
-        Placeholders: <code>{"{name}"}</code> <code>{"{brand}"}</code> <code>{"{link}"}</code> <code>{"{date}"}</code>, and <code>{"{unsubscribe}"}</code> in the win-back email
+        Placeholders: <code>{"{name}"}</code> <code>{"{brand}"}</code> <code>{"{link}"}</code> <code>{"{date}"}</code>, and <code>{"{unsubscribe}"}</code> and <code>{"{address}"}</code> in the win-back email
       </p>
       {readOnly ? null : (
         <div className="flex flex-wrap items-center gap-3">

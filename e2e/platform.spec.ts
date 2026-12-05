@@ -126,6 +126,31 @@ test.describe("password install", () => {
     await expect(page.getByText(/Emails go to owner@e2e\.test/)).toBeVisible();
   });
 
+  test("the Emails page says which lifecycle emails are on and whom each would email; the win-back needs a postal address", async ({ page }) => {
+    await signInToOverview(page);
+    await page.goto("/emails");
+    const card = page.getByTestId("lifecycle-cardExpiry");
+    await card.getByRole("checkbox", { name: "Send this email" }).uncheck();
+    await page.getByRole("button", { name: "Save emails" }).click();
+    await expect(page.getByText(/^Saved\./)).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("lifecycle-cardExpiry-state")).toHaveText("Off");
+    await expect(page.getByTestId("lifecycle-cardExpiry-due")).toContainText(/Off: nobody is emailed\. If you turn it on, the next run would email [\d,]+ customers?\./);
+    await page.getByTestId("lifecycle-cardExpiry").getByRole("checkbox", { name: "Send this email" }).check();
+    // A win-back without the sender's postal address is refused.
+    const address = page.getByTestId("lifecycle-winback").getByLabel("Your postal address (required to send)");
+    const saved = await address.inputValue();
+    await address.fill("");
+    await page.getByRole("button", { name: "Save emails" }).click();
+    await expect(page.getByText(/needs your postal address/)).toBeVisible();
+    await address.fill(saved || "1 Main St, Springfield");
+    await page.getByRole("button", { name: "Save emails" }).click();
+    await expect(page.getByText(/^Saved\./)).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("lifecycle-cardExpiry-state")).toHaveText("On");
+    await expect(page.getByTestId("lifecycle-cardExpiry-due")).toContainText(/Next scheduled run: emails [\d,]+ customers?\./);
+  });
+
   test("an owner replays a failed Stripe event", async ({ page }) => {
     await signInToOverview(page);
     await page.goto("/data-health?status=failed");

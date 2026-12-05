@@ -84,7 +84,12 @@ test("an adaptive answer shows its candidates' numbers on the flow page", async 
 
 test("lifecycle emails are configurable but read-only in the demo", async ({ page }) => {
   await page.goto("/emails");
-  for (const id of ["cardExpiry", "pauseEnding", "winback"]) await expect(page.getByTestId(`lifecycle-${id}`)).toBeVisible();
+  for (const id of ["cardExpiry", "pauseEnding", "winback"]) {
+    await expect(page.getByTestId(`lifecycle-${id}`)).toBeVisible();
+    // The demo shows them on; each card says how many customers the next run emails.
+    await expect(page.getByTestId(`lifecycle-${id}-state`)).toHaveText("On");
+    await expect(page.getByTestId(`lifecycle-${id}-due`)).toContainText(/Next scheduled run: emails [\d,]+ customers?\./);
+  }
   await expect(page.getByTestId("read-only-banner")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Save/ })).toHaveCount(0);
 });

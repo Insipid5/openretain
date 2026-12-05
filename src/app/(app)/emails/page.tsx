@@ -1,4 +1,4 @@
-import { Mail, TriangleAlert } from "lucide-react";
+import { Info, Mail, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { LifecycleEditor } from "@/components/lifecycle-editor";
 import { PageHeader } from "@/components/shell/page-header";
@@ -20,7 +20,7 @@ const TYPE: Record<string, { label: string; tone: "accent" | "warn" | "good" }> 
 
 export default async function EmailsPage() {
   const v = await requireViewer();
-  const { lifecycle, recent, counts, setup } = await lifecycleData();
+  const { lifecycle, recent, counts, setup, due, importing } = await lifecycleData();
   const anyOn = lifecycle.cardExpiry.enabled || lifecycle.pauseEnding.enabled || lifecycle.winback.enabled;
   return (
     <>
@@ -42,11 +42,29 @@ export default async function EmailsPage() {
           <span>These emails are not going out yet. Set {setup.join("; ")}. See docs/environment.md.</span>
         </Notice>
       ) : null}
-      <LifecycleEditor initial={lifecycle} readOnly={!v.canEdit} sent={counts} />
+      {anyOn ? null : (
+        <Notice tone="neutral" role="status" className="mb-5" data-testid="lifecycle-all-off">
+          <Mail aria-hidden />
+          <span>
+            All three emails are off, so connecting Stripe emails nobody. Each card says how many customers it would reach on the next scheduled run; turn on the
+            ones you want and save.
+          </span>
+        </Notice>
+      )}
+      {importing ? (
+        <Notice tone="neutral" role="status" className="mb-5" data-testid="lifecycle-importing">
+          <Info aria-hidden />
+          <span>
+            The first Stripe customer import is still running, so these numbers can still grow. Cards and pauses that were already due when a customer was imported
+            are not emailed; later ones are, if the email is on.
+          </span>
+        </Notice>
+      ) : null}
+      <LifecycleEditor initial={lifecycle} readOnly={!v.canEdit} sent={counts} due={due} />
       <p className="mt-3 max-w-[75ch] text-[12.5px] text-muted" data-testid="winback-consent">
         Card-expiry and pause emails are service messages about an active subscription. The win-back email is marketing to a former customer: send it only where
         your terms and local law allow it (in the EU and UK, usually to customers who did not object when they signed up). Every win-back email carries a one-click
-        unsubscribe link and List-Unsubscribe headers; customers who use it are never sent one again.
+        unsubscribe link, List-Unsubscribe headers and your postal address; an address that used the link is never sent one again.
       </p>
       <Panel className="mt-6">
         <PanelHeader title="Recently sent" description="The latest lifecycle emails, newest first. Each also shows on the customer's timeline." />

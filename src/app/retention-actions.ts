@@ -11,7 +11,7 @@ import { requireAdmin, requireOwner, requireViewer } from "@/lib/auth";
 import { RateLimiter } from "@/lib/rate-limit";
 import { getSettings, startPreview } from "@/lib/retention/service";
 import { newPublicId } from "@/lib/retention/signing";
-import { DEFAULT_OFFERS, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
+import { DEFAULT_OFFERS, DEFAULT_REASONS, DEFAULT_TEXTS, lifecycleOf } from "@/lib/retention/texts";
 import type { ActionState } from "./actions";
 
 function fail(err: unknown): ActionState {
@@ -256,11 +256,13 @@ const lifecycleSchema = z
       url: z.union([z.literal(""), z.string().trim().url().startsWith("https://", "use an https:// link")]).optional(),
       percentOff: z.number().int().min(0).max(100),
       durationMonths: z.number().int().min(1).max(36),
+      address: text(300).optional(),
     }),
   })
   .superRefine((l, ctx) => {
     if (l.winback.enabled && !l.winback.body.includes("{link}")) ctx.addIssue({ code: "custom", path: ["winback", "body"], message: "needs {link}, the comeback link" });
     if (l.winback.enabled && !l.winback.body.includes("{unsubscribe}")) ctx.addIssue({ code: "custom", path: ["winback", "body"], message: "needs {unsubscribe}, the one-click unsubscribe link (it is a marketing email)" });
+    if (l.winback.enabled && !l.winback.address?.trim()) ctx.addIssue({ code: "custom", path: ["winback", "address"], message: "needs your postal address: marketing email must carry the sender's address" });
   });
 
 /** Card-expiry, pause-ending and win-back emails (the Emails page). */
@@ -268,9 +270,16 @@ export async function saveLifecycleAction(_: ActionState, form: FormData): Promi
   try {
     const v = await requireAdmin();
     const d = lifecycleSchema.parse(JSON.parse(String(form.get("payload") ?? "{}")));
-    await getSettings(v.workspaceId);
+    const before = lifecycleOf((await getSettings(v.workspaceId)).lifecycle);
     const db = await getDb();
-    const lifecycle = { ...d, winback: { ...d.winback, url: d.winback.url || undefined } };
+    // turnedOnAt records the admin's choice: kept while the email stays on, set when it is turned on, dropped when off.
+    const at = new Date().toISOString();
+    const stamp = <E extends { enabled: boolean }>(e: E, was: { enabled: boolean; turnedOnAt?: string }) => ({ ...e, turnedOnAt: e.enabled ? (was.enabled && was.turnedOnAt ? was.turnedOnAt : at) : undefined });
+    const lifecycle = {
+      cardExpiry: stamp(d.cardExpiry, before.cardExpiry),
+      pauseEnding: stamp(d.pauseEnding, before.pauseEnding),
+      winback: stamp({ ...d.winback, url: d.winback.url || undefined, address: d.winback.address?.trim() || undefined }, before.winback),
+    };
     await db.update(retentionSettings).set({ lifecycle, updatedAt: new Date() }).where(eq(retentionSettings.workspaceId, v.workspaceId));
     const on = [d.cardExpiry.enabled && "card expiry", d.pauseEnding.enabled && "pause ending", d.winback.enabled && "win-back"].filter(Boolean);
     await audit(v, "lifecycle.saved", on.join(", ") || "all off");

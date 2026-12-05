@@ -13,8 +13,8 @@ import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
 import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from "./signing";
-import { cardEmailDue, cardExpiresAt, longDate, pauseEmailDue, winbackDue } from "./lifecycle";
-import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale } from "./texts";
+import { cardExpiresAt, lifecycleDue, longDate } from "./lifecycle";
+import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale, winbackBody } from "./texts";
 import { tagFeedback } from "./themes";
 import { sessionRef } from "./facts";
 
@@ -953,11 +953,19 @@ export async function unsubscribe(token: string, now = new Date()): Promise<{ pu
   const id = customerOfUnsubscribeToken(token);
   if (id === null) throw new FlowError("This link is not valid.", 404);
   const db = await getDb();
-  const [c] = await db.select({ id: customers.id, workspaceId: customers.workspaceId, optOut: customers.marketingOptOutAt }).from(customers).where(eq(customers.id, id));
+  const [c] = await db.select({ id: customers.id, workspaceId: customers.workspaceId, email: customers.email, optOut: customers.marketingOptOutAt }).from(customers).where(eq(customers.id, id));
   if (!c) throw new FlowError("This link is not valid.", 404);
   if (!c.optOut) {
     await db.update(customers).set({ marketingOptOutAt: now }).where(and(eq(customers.id, id), isNull(customers.marketingOptOutAt)));
     await addEvent(c.workspaceId, c.id, "unsubscribed", "Unsubscribed from marketing emails");
+  }
+  // The opt-out belongs to the person: every customer row of the workspace with the same address (a second Stripe
+  // customer, a new account later) is covered too. runLifecycle also checks the address at send time.
+  if (c.email) {
+    await db
+      .update(customers)
+      .set({ marketingOptOutAt: now })
+      .where(and(eq(customers.workspaceId, c.workspaceId), sql`lower(${customers.email}) = ${c.email.toLowerCase()}`, isNull(customers.marketingOptOutAt)));
   }
   return { publicId: (await getSettings(c.workspaceId)).publicId };
 }
@@ -965,6 +973,61 @@ export async function unsubscribe(token: string, now = new Date()): Promise<{ pu
 /** The template with the unsubscribe placeholder, added at the end when a saved template has none. */
 export function withUnsubscribe(body: string): string {
   return body.includes("{unsubscribe}") ? body : `${body.trimEnd()}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}`;
+}
+
+/** Lower-cased addresses in a workspace that used an unsubscribe link. */
+async function optedOutEmails(workspaceId: number): Promise<Set<string>> {
+  const db = await getDb();
+  const rows = await db
+    .select({ email: customers.email })
+    .from(customers)
+    .where(and(eq(customers.workspaceId, workspaceId), isNotNull(customers.marketingOptOutAt), isNotNull(customers.email)));
+  return new Set(rows.map((r) => r.email!.toLowerCase()));
+}
+
+/**
+ * The baseline of the first customer import: card-expiry and pause emails that are already due for customers it wrote
+ * are marked as handled (the claim columns, without a send), so connecting Stripe never emails the customer base about
+ * state that existed before. Cards and pauses that come due later are emailed then, if the email is on.
+ */
+export async function baselineLifecycle(workspaceId: number, customerIds: number[], now = new Date()) {
+  if (!customerIds.length) return;
+  const db = await getDb();
+  const lc = lifecycleOf((await getSettings(workspaceId)).lifecycle);
+  const rows = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), inArray(customers.id, customerIds)));
+  for (const c of rows) {
+    const due = lifecycleDue(c, { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days }, now);
+    if (!due.card && !due.pause) continue;
+    await db
+      .update(customers)
+      .set({ ...(due.card ? { cardNoticeFor: due.card } : {}), ...(due.pause ? { pauseNoticeFor: c.pauseResumesAt } : {}) })
+      .where(eq(customers.id, c.id));
+  }
+}
+
+/** How many customers each lifecycle email would reach on the next run, whether it is on or not (the Emails page). */
+export async function lifecycleDueCounts(workspaceId: number, now = new Date()): Promise<{ cardExpiry: number; pauseEnding: number; winback: number }> {
+  const db = await getDb();
+  const lc = lifecycleOf((await getSettings(workspaceId)).lifecycle);
+  const rows = await db
+    .select()
+    .from(customers)
+    .where(
+      and(
+        eq(customers.workspaceId, workspaceId),
+        isNotNull(customers.email),
+        or(isNotNull(customers.cardExpYear), isNotNull(customers.pauseResumesAt), isNotNull(customers.canceledAt)),
+      ),
+    );
+  const out = { cardExpiry: 0, pauseEnding: 0, winback: 0 };
+  const optedOut = await optedOutEmails(workspaceId);
+  for (const c of rows) {
+    const due = lifecycleDue(c, { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days }, now, optedOut);
+    if (due.card) out.cardExpiry++;
+    if (due.pause) out.pauseEnding++;
+    if (due.winback && !due.unsubscribed) out.winback++;
+  }
+  return out;
 }
 
 /** Derived per-customer tokens, so every email for the same customer carries the same working link. */
@@ -1006,11 +1069,13 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
       await mailer.send({ to, subject: fillTemplate(tpl.subject, vars), text: fillTemplate(tpl.body, vars), ...(headers ? { headers } : {}) });
       return fillTemplate(tpl.subject, vars);
     };
+    const optedOut = lc.winback.enabled ? await optedOutEmails(ws) : new Set<string>();
+    const days = { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days };
     for (const c of rows) {
       const name = c.name || "there";
-      const live = c.status !== "canceled";
+      const due = lifecycleDue(c, days, now, optedOut);
       // Card expiry: N days before the card stops working.
-      const key = live && lc.cardExpiry.enabled ? cardEmailDue(c, lc.cardExpiry.days, now) : null;
+      const key = lc.cardExpiry.enabled ? due.card : null;
       if (key) {
         if (!publicUrl) result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the update-card link cannot be built`);
         else {
@@ -1035,7 +1100,7 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
         }
       }
       // Pause ending: N days before billing resumes.
-      if (live && lc.pauseEnding.enabled && pauseEmailDue(c, lc.pauseEnding.days, now)) {
+      if (lc.pauseEnding.enabled && due.pause) {
         if (!publicUrl) result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the update-card link cannot be built`);
         else {
           const resumes = c.pauseResumesAt!;
@@ -1059,9 +1124,13 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
         }
       }
       // Win-back: N days after the subscription ended, only to a customer Stripe confirms has no live subscription now.
-      if (!live && lc.winback.enabled && winbackDue(c, lc.winback.days, now)) {
-        if (c.marketingOptOutAt) {
+      if (lc.winback.enabled && due.winback) {
+        if (due.unsubscribed) {
           result.skipped.push(`${c.stripeId}: unsubscribed from marketing emails`);
+          continue;
+        }
+        if (!lc.winback.address?.trim()) {
+          result.skipped.push(`${c.stripeId}: add your postal address to the win-back email under Emails (marketing email must carry one)`);
           continue;
         }
         if (!publicUrl) {
@@ -1103,8 +1172,8 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
           const unsub = `${publicUrl}/u/unsubscribe/${unsubscribeToken(c.id)}`;
           const subject = await send(
             c.email!,
-            { subject: lc.winback.subject, body: withUnsubscribe(lc.winback.body) },
-            { name, brand, link, date: longDate(c.canceledAt!), unsubscribe: unsub },
+            { subject: lc.winback.subject, body: winbackBody(lc.winback.body) },
+            { name, brand, link, date: longDate(c.canceledAt!), unsubscribe: unsub, address: lc.winback.address!.trim() },
             { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
           );
           if (!lc.winback.url) await db.update(customers).set({ winbackLinkHash: sha256(token) }).where(eq(customers.id, c.id));
