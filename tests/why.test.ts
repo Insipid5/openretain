@@ -81,4 +81,18 @@ describe("why churn changed", () => {
     expect(r.current.lostMrrCents).toBe(20 * 11000);
     expect(Math.round(r.drivers.find((d) => d.kind === "volume")!.impactCents)).toBe(-10 * 11000);
   });
+
+  it("prints a receipt whose lines add up exactly to the change in net MRR kept", () => {
+    const prev = [...many(10, { outcome: "saved", keptMrrCents: 7000 }), ...many(12, {}), ...many(4, { reasonId: "missing" }), ...many(3, { outcome: "saved", offerKind: "pause" })];
+    const cur = [...many(14, { outcome: "saved", keptMrrCents: 7000 }), ...many(9, {}), ...many(8, { reasonId: "missing", currency: "EUR" }), ...many(2, { reasonId: null })];
+    const r = explainChange({ sessions: cur, payments: [] }, { sessions: prev, payments: [] }, fx, labels, now);
+    const { receipt } = r;
+    expect(receipt.beforeCents).toBe(r.previous.savedMrrCents - r.previous.lostMrrCents);
+    expect(receipt.nowCents).toBe(r.current.savedMrrCents - r.current.lostMrrCents);
+    expect(receipt.lines.reduce((n, l) => n + l.effectCents, 0)).toBe(receipt.nowCents - receipt.beforeCents);
+    expect(receipt.keptCents + receipt.costCents).toBe(receipt.nowCents - receipt.beforeCents);
+    expect(receipt.lines.map((l) => l.label)).toContain("Lost: “Missing a feature”");
+    expect(receipt.lines.find((l) => l.key === "saved:pause")).toMatchObject({ beforeCents: 30000, nowCents: 0, effectCents: -30000 });
+    expect(r.summary).toMatch(/Biggest single change: /);
+  });
 });

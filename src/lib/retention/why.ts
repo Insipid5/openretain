@@ -39,10 +39,36 @@ export interface Driver {
   after: string;
 }
 
+/**
+ * One line of the receipt: MRR saved by one kind of offer, or MRR lost to one survey answer, before and now.
+ * `effectCents` is the change in net MRR kept (saved minus lost) this line causes, so the lines add up
+ * exactly to the change of the net figure.
+ */
+export interface ReceiptLine {
+  key: string;
+  group: "saved" | "lost";
+  label: string;
+  beforeCents: number;
+  nowCents: number;
+  effectCents: number;
+}
+
+export interface Receipt {
+  /** MRR saved − MRR lost, previous period. */
+  beforeCents: number;
+  /** MRR saved − MRR lost, this period. */
+  nowCents: number;
+  lines: ReceiptLine[];
+  /** Sum of the positive effects, and of the negative ones (negative). */
+  keptCents: number;
+  costCents: number;
+}
+
 export interface WhyResult {
   current: Overview;
   previous: Overview;
   drivers: Driver[];
+  receipt: Receipt;
   /** One paragraph: the headline and the top drivers. */
   summary: string;
   hasPrevious: boolean;
@@ -104,6 +130,63 @@ function groupBy<T>(rows: T[], key: (r: T) => string | null): Map<string, T[]> {
     m.set(k, [...(m.get(k) ?? []), r]);
   }
   return m;
+}
+
+const OFFER_KIND_LABEL: Record<string, string> = { discount: "Discount", pause: "Pause", switch_plan: "Plan switch", extend_trial: "Longer trial", contact: "Talk to us" };
+
+/**
+ * Net MRR kept (saved − lost) before and now, split into lines that add up: saved per kind of offer, lost per
+ * survey answer (the four that moved most, the rest as "other answers"). Every session is rounded to cents
+ * once, as in `overview`, so the totals match the cards to the cent.
+ */
+export function buildReceipt(cur: WhySession[], prev: WhySession[], fx: Fx, labels: Pick<WhyLabels, "reason">, now = new Date()): Receipt {
+  const sums = (rows: WhySession[]) => {
+    const saved = new Map<string, number>();
+    const lost = new Map<string, number>();
+    for (const s of rows) {
+      const out = outcomeOf(s, now);
+      if (out === "saved") {
+        const v = convert((s.keptMrrCents ?? s.mrrCents) / 100, s.currency, fx.reporting, fx.table);
+        if (v === null) continue;
+        const k = s.offerKind ?? "none";
+        saved.set(k, (saved.get(k) ?? 0) + Math.round(v * 100));
+      } else if (out === "canceled") {
+        const m = mrrOf(s, fx);
+        if (m === null) continue;
+        const k = s.reasonId ?? "none";
+        lost.set(k, (lost.get(k) ?? 0) + m);
+      }
+    }
+    return { saved, lost };
+  };
+  const a = sums(cur);
+  const b = sums(prev);
+  const total = (m: Map<string, number>) => [...m.values()].reduce((x, y) => x + y, 0);
+  const savedLines: ReceiptLine[] = [...new Set([...a.saved.keys(), ...b.saved.keys()])].map((k) => {
+    const before = b.saved.get(k) ?? 0;
+    const nowC = a.saved.get(k) ?? 0;
+    return { key: `saved:${k}`, group: "saved", label: k === "none" ? "Kept without an offer" : `Saved by ${(OFFER_KIND_LABEL[k] ?? k).toLowerCase()}`, beforeCents: before, nowCents: nowC, effectCents: nowC - before };
+  });
+  let lostLines: ReceiptLine[] = [...new Set([...a.lost.keys(), ...b.lost.keys()])].map((k) => {
+    const before = b.lost.get(k) ?? 0;
+    const nowC = a.lost.get(k) ?? 0;
+    return { key: `lost:${k}`, group: "lost", label: k === "none" ? "Lost, no answer" : `Lost: “${labels.reason(k)}”`, beforeCents: before, nowCents: nowC, effectCents: before - nowC };
+  });
+  const byEffect = (x: ReceiptLine, y: ReceiptLine) => Math.abs(y.effectCents) - Math.abs(x.effectCents) || x.key.localeCompare(y.key);
+  lostLines.sort(byEffect);
+  if (lostLines.length > 5) {
+    const rest = lostLines.slice(4);
+    const sum = (f: (l: ReceiptLine) => number) => rest.reduce((n, l) => n + f(l), 0);
+    lostLines = [...lostLines.slice(0, 4), { key: "lost:other", group: "lost", label: `Lost: ${rest.length} other answers`, beforeCents: sum((l) => l.beforeCents), nowCents: sum((l) => l.nowCents), effectCents: sum((l) => l.effectCents) }];
+  }
+  const lines = [...savedLines.sort(byEffect), ...lostLines].filter((l) => l.beforeCents || l.nowCents);
+  return {
+    beforeCents: total(b.saved) - total(b.lost),
+    nowCents: total(a.saved) - total(a.lost),
+    lines,
+    keptCents: lines.filter((l) => l.effectCents > 0).reduce((n, l) => n + l.effectCents, 0),
+    costCents: lines.filter((l) => l.effectCents < 0).reduce((n, l) => n + l.effectCents, 0),
+  };
 }
 
 const planLabel = (s: WhySession) => (s.plan ? `${s.plan} (${s.interval === "year" ? "annual" : "monthly"})` : null);
@@ -236,7 +319,8 @@ export function explainChange(cur: WhyPeriod, prev: WhyPeriod, fx: Fx, labels: W
   const headline = !hasPrevious
     ? `No data for the previous period yet, so there is nothing to compare: ${int(current.sessions)} cancel attempts, ${labels.money(current.savedMrrCents)} of MRR saved and ${labels.money(current.lostMrrCents)} lost.`
     : `MRR saved ${current.savedMrrCents >= previous.savedMrrCents ? "rose" : "fell"} from ${labels.money(previous.savedMrrCents)} to ${labels.money(current.savedMrrCents)} and MRR lost ${current.lostMrrCents >= previous.lostMrrCents ? "rose" : "fell"} from ${labels.money(previous.lostMrrCents)} to ${labels.money(current.lostMrrCents)}, so churn got ${net >= prevNet ? "better" : "worse"}.`;
-  const top = drivers.slice(0, 3).map((d) => d.sentence);
-  const summary = [headline, ...top].join(" ");
-  return { current, previous, drivers, summary, hasPrevious };
+  // Two sentences: the net result, then the one change that mattered most.
+  const summary = [headline, drivers[0] ? `Biggest single change: ${drivers[0].sentence.charAt(0).toLowerCase()}${drivers[0].sentence.slice(1)}` : null].filter(Boolean).join(" ");
+  const receipt = buildReceipt(cur.sessions, prev.sessions, fx, labels, now);
+  return { current, previous, drivers, receipt, summary, hasPrevious };
 }

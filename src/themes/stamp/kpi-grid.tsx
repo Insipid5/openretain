@@ -24,16 +24,20 @@ export function StampKpiGrid({ items, className, columns = 4 }: { items: KpiItem
               )}
               {k.hint ? <Info className="-mt-px">{k.hint}</Info> : null}
             </div>
-            <div className="mt-1.5 truncate text-[27px] leading-[1.1] display sm:text-[31px]" data-testid={k.testId}>
+            <div className="mt-1.5 whitespace-nowrap text-[27px] leading-[1.1] display sm:text-[31px]" data-testid={k.testId} title={k.title}>
               {k.value}
             </div>
-            <div className="mt-auto pt-3" aria-hidden>
-              <div className="tk-tear" />
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-snug text-paper-muted">
-              {k.delta !== undefined && k.delta !== null ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
-              {k.sub ? <span className="basis-full">{k.sub}</span> : null}
-            </div>
+            {(k.delta !== undefined && k.delta !== null) || k.sub ? (
+              <>
+                <div className="mt-auto pt-3" aria-hidden>
+                  <div className="tk-tear" />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] leading-snug text-paper-muted">
+                  {k.delta !== undefined && k.delta !== null ? <Delta value={k.delta} goodWhen={k.goodWhen} kind={k.deltaKind} vs={k.vs} /> : null}
+                  {k.sub ? <span className="basis-full">{k.sub}</span> : null}
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       ))}

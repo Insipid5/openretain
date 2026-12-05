@@ -6,7 +6,8 @@ import { brand } from "@/config/brand";
 import { integer, shortDay } from "@/lib/format";
 import { pct } from "@/lib/retention/metrics";
 import { cn } from "@/lib/utils";
-import type { KpiItem, OverviewHeroProps, Slots } from "@/themes/slot-types";
+import type { KpiItem, OverviewHeroProps, Slots, WhyReceiptProps } from "@/themes/slot-types";
+import { ReceiptRows, receiptHeadline } from "@/themes/receipt-rows";
 import { gridCols } from "@/themes/stamp/kpi-grid";
 
 export function HarborMark({ className }: { className?: string }) {
@@ -123,7 +124,7 @@ function HarborKpiGrid({ items, className, columns = 4 }: { items: KpiItem[]; cl
             </span>
             {k.hint ? <Info>{k.hint}</Info> : null}
           </div>
-          <div className="mt-1 truncate text-[28px] leading-[1.1] text-ink display sm:text-[32px]" data-testid={k.testId}>
+          <div className="mt-1 whitespace-nowrap text-[28px] leading-[1.1] text-ink display sm:text-[32px]" data-testid={k.testId} title={k.title}>
             {k.value}
           </div>
           <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-2 text-[12px] leading-snug text-muted">
@@ -164,9 +165,52 @@ function HarborKeptMark() {
   );
 }
 
+function HarborWhyReceipt(p: WhyReceiptProps) {
+  const sameYear = p.from.slice(0, 4) === p.to.slice(0, 4);
+  return (
+    <section aria-label="What moved churn" className="buoy px-5 pt-7 pb-6 sm:px-7" data-rise data-testid="why-receipt">
+      <div aria-hidden className="buoy-rim" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[15px] font-semibold text-paper-ink">What moved churn</p>
+          <p className="text-[12.5px] text-paper-muted">
+            {shortDay(p.from, !sameYear)} – {shortDay(p.to, true)} vs {shortDay(p.prevFrom, !sameYear)} – {shortDay(p.prevTo, true)}
+          </p>
+        </div>
+        <span className="brass-pill">
+          <Anchor className="size-3.5" aria-hidden /> MRR lost − MRR saved
+        </span>
+      </div>
+      <div className="mt-5 text-[13.5px] text-paper-ink num">
+        <ReceiptRows p={p} muted="text-paper-muted" good="text-good" bad="text-bad" rule="border-[var(--paper-rule)]" head="text-[12px] font-sans" />
+      </div>
+      <div className="mt-6 grid gap-4 border-t border-[var(--paper-rule)] pt-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <div>
+          <p className="text-[13px] text-paper-muted">{receiptHeadline(p)}</p>
+          <p className={cn("mt-1 text-[44px] leading-none display", p.changeCents < 0 ? "text-bad" : p.changeCents > 0 ? "text-good" : "text-paper-ink")} data-testid="why-net">
+            {p.change}
+            <span className="ml-1 text-[18px] text-paper-muted">/mo</span>
+          </p>
+        </div>
+        <dl className="grid min-w-[12rem] gap-1 text-[13px]">
+          <div className="flex justify-between gap-4">
+            <dt className="text-paper-muted">Changes that kept MRR</dt>
+            <dd className="font-semibold text-good num">{p.kept}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-paper-muted">Changes that cost MRR</dt>
+            <dd className="font-semibold text-bad num">{p.cost}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 export const harborSlots: Partial<Slots> = {
   Mark: HarborMark,
   OverviewHero: HarborOverviewHero,
+  WhyReceipt: HarborWhyReceipt,
   KpiGrid: HarborKpiGrid,
   LoginFrame: HarborLoginFrame,
   FlowAccent: HarborFlowAccent,

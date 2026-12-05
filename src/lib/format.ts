@@ -9,6 +9,17 @@ export const money = (cents: number, currency: string) => formatMoney(cents, cur
 export const moneyCell = (cents: number, currency: string) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase(), minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(toMajor(cents, currency)).replace("-", "−");
 
+/**
+ * A KPI card figure: `money`, but six-figure amounts and up in compact notation ($287.4K) so the card never
+ * cuts the number. `title` carries the full amount for the hover tooltip and screen readers.
+ */
+export function kpiMoney(cents: number, currency: string): { value: string; title?: string } {
+  const full = money(cents, currency);
+  if (Math.abs(toMajor(cents, currency)) < 100_000) return { value: full };
+  const short = new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase(), notation: "compact", maximumFractionDigits: 1 }).format(toMajor(cents, currency)).replace("-", "−");
+  return { value: short, title: full };
+}
+
 /** Axis labels: $1,600, $12.3K. Input in major units. */
 export function moneyAxis(value: number, currency: string): string {
   if (Math.abs(value) < 10_000) return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
