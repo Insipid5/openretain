@@ -29,6 +29,10 @@ happens after the last retry). Set them the same way in test mode and in live mo
   the Invoices: Write permission on the restricted key (see [webhooks.md](webhooks.md#the-restricted-key)). It works
   with Smart Retries on: Stripe's own schedule continues for invoices that are still unpaid.
 - **Card-expiry reminders** before a card stops working, and **pause-ending reminders** with the same update-card link.
+- **A banner inside your app.** The embed script (an element with `data-openretain-banner`) or `<PaymentBanner>` from
+  `@openretain/react` shows a dismissible "payment failed" notice with the same update-card link while the signed
+  customer has a failed payment that is still open, so customers who are signed in to your app see it before an email.
+  It answers only for a customer id signed with your embed secret; any other id gets the same empty answer.
 
 ## After all retries fail
 
@@ -50,9 +54,9 @@ would overstate what it does, so every recovered payment records its cause when 
 
 | Cause | When | Counted as recovered by OpenRetain |
 |:---|:---|:---:|
-| **After an OpenRetain email or card update** | Before the invoice was paid, the customer opened the update-card link (from a recovery, card-expiry or pause email), or added a new card and OpenRetain retried the invoice. | yes |
+| **After an OpenRetain email or card update** | Before the invoice was paid, the customer opened the update-card link (from a recovery, card-expiry or pause email, or the in-app banner), or added a new card and OpenRetain retried the invoice. | yes |
 | **By Stripe's retry alone** | Paid with no click on the link and no new card, whether or not emails were sent. | no |
-| **Other or manual** | Marked paid outside Stripe (`paid_out_of_band`), a `send_invoice` invoice the customer paid by hand, or a recovery recorded before 0.3.0. | no |
+| **Other or manual** | Marked paid outside Stripe (`paid_out_of_band` on API versions before 2025-03-31.basil; newer versions do not send the flag, so such a payment counts by the other rules), a `send_invoice` invoice the customer paid by hand, or a recovery recorded before 0.3.0. | no |
 
 The Overview, the Failed payments page, the weekly digest and the API (`recoveredByOpenRetainCents`,
 `recoveredByCause`, see [api.md](api.md)) show the headline "recovered by OpenRetain" from the first cause only, next to

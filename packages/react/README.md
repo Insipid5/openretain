@@ -6,6 +6,8 @@ and tells you how it ended.
 
 - `<CancelButton>`: a button that opens the flow in a modal, or a plain link to the hosted cancel page (`mode="page"`).
 - `useOpenRetain()`: open the flow from your own menu item or dialog, with `ready`, `opening`, `outcome` and `error`.
+- `<PaymentBanner>`: a "payment failed" notice with the update-card link, shown only while the customer has a failed
+  payment that is still open.
 - `signCustomer()` from `@openretain/react/server`: the hash your server makes so nobody can open a flow for someone
   else's subscription.
 
@@ -14,15 +16,14 @@ About 2 KB gzipped.
 
 ## Install
 
-The package is not published to npm yet. Until it is, build it from a clone of this repository (after `npm install` in the
-root) and install the folder from your app:
+Releases go to npm as `@openretain/react` from a workflow on `react-v*` tags (`npm install @openretain/react`). Until the
+first release is out, or to try a change, build it from a clone (after `npm install` in the root) and install the folder
+from your app:
 
 ```bash
 npm run build --prefix packages/react
 npm install /path/to/openretain/packages/react
 ```
-
-Once it is published, this becomes `npm install @openretain/react`.
 
 You need three values from the Install page of your OpenRetain: its address (`https://retain.example.com`), the
 workspace id (`ws_…`) and the embed secret (`sk_ret_…`, server only).
@@ -93,6 +94,29 @@ const { open, opening, outcome, error } = useOpenRetain({ url, workspace, onClos
 | `onClose(outcome)` | Called when the modal closes. |
 | `preload` | Load the script when the component mounts (default `true`) or on the first `open()`. |
 | `fallbackToPage` | When the script cannot load (a strict CSP, an ad blocker), go to the hosted cancel page instead (default `true`). |
+
+### Payment banner
+
+```tsx
+import { PaymentBanner } from "@openretain/react";
+
+<PaymentBanner url="https://retain.example.com" workspace="ws_..." customer={customerId} hash={hash} className="notice" />
+```
+
+It asks your OpenRetain (`GET /api/banner`) whether this signed customer has a failed payment that is still open. If so
+it renders a `role="status"` box with the amount, an "Update card" link (the same link as the recovery emails) and a
+dismiss button; otherwise it renders nothing. An unsigned or wrongly signed id gets the same empty answer as a customer
+without a problem. A dismissed banner stays hidden for the browser session.
+
+| Props | |
+| --- | --- |
+| `url`, `workspace`, `customer`, `hash` | As for the button. |
+| `text` | The message; `{amount}` is replaced with the failed amount. |
+| `button` | The link's label (default "Update card"). |
+| `dismissible` | Show the dismiss button (default `true`). |
+| `children(status, dismiss)` | Render it yourself: `status` has `amount`, `amountCents`, `currency`, `invoice` and `url`. |
+
+`paymentStatus({ url, workspace }, { customer, hash })` returns the same answer without rendering anything.
 
 ### Without JavaScript
 

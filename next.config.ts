@@ -22,11 +22,13 @@ const config: NextConfig = {
   outputFileTracingIncludes: { "/**": ["./drizzle/**/*"] },
   async headers() {
     return [
-      // Everything except the customer-facing cancel flow: never framed.
-      { source: "/((?!flow/|u/done|embed\\.js).*)", headers: securityHeaders(dev) },
+      // Everything except the customer-facing cancel flow, embed.js and the payment banner: never framed.
+      { source: "/((?!flow/|u/done|embed\\.js|api/banner).*)", headers: securityHeaders(dev) },
       { source: "/embed.js", headers: securityHeaders(dev, true) },
       { source: "/flow/:path*", headers: securityHeaders(dev, true) },
       { source: "/u/done", headers: securityHeaders(dev, true) },
+      // The payment banner is fetched by your app's pages, on another origin.
+      { source: "/api/banner", headers: securityHeaders(dev, true) },
     ];
   },
 };

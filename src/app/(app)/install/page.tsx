@@ -51,6 +51,12 @@ OpenRetain.open({ customer: "cus_...", hash: "...", subscription: "sub_..." });
 window.addEventListener("openretain", (e) => {
   if (e.detail === "canceled" || e.detail === "saved") location.reload();
 });`;
+  const banner = `<!-- Optional: a "payment failed" notice with the update-card link,
+     shown only while this customer has a failed payment. -->
+<div
+  data-openretain-banner
+  data-customer="{{ stripe_customer_id }}"
+  data-hash="{{ openretain_hash }}"></div>`;
   return (
     <>
       <PageHeader editable title="Install" description="Three steps: connect Stripe, add the script to your cancel button, sign the customer id on your server." />
@@ -99,6 +105,7 @@ window.addEventListener("openretain", (e) => {
                   <>
                     <CodeBox code={snippet} label="Embed snippet" lang="HTML" />
                     <CodeBox code={js} label="JavaScript API" lang="JavaScript" />
+                    <CodeBox code={banner} label="Payment banner snippet" lang="HTML" testId="banner-snippet" />
                     <p className="text-[13px] text-muted">
                       No code at all? Send customers a hosted link: <code>{`${base}/flow/start?w=${ws}&c=cus_...&h=<hash>`}</code>
                     </p>

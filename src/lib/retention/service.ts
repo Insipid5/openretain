@@ -1034,6 +1034,37 @@ export async function updateCardUrl(token: string, returnUrl: string): Promise<s
   return stripe.updateCardUrl(row.stripeId, await withBrand(returnUrl, row.fp.workspaceId));
 }
 
+export type PaymentStatus = { failing: false } | { failing: true; invoice: string; amountCents: number; currency: string; amount: string; path: string };
+
+const NOT_FAILING: PaymentStatus = { failing: false };
+
+/**
+ * The in-app payment banner (embed.js OpenRetain.banner, <PaymentBanner/>): whether a signed customer has a failed
+ * payment that is still open, with the same update-card link the recovery emails carry. Reads the database only, never
+ * Stripe. A missing, unsigned or wrongly signed id, an unknown workspace or customer and a customer without a failing
+ * payment all get the same answer, so the endpoint tells an outsider nothing.
+ */
+export async function paymentStatus(input: { publicId: string; customer: string; hash: string | null }, now = new Date()): Promise<PaymentStatus> {
+  if (!input.publicId || !STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) return NOT_FAILING;
+  const settings = await settingsByPublicId(input.publicId);
+  if (!settings || !verifyCustomer(secretFor(settings.publicId), input.customer, input.hash)) return NOT_FAILING;
+  const db = await getDb();
+  const [row] = await db
+    .select({ fp: failedPayments })
+    .from(failedPayments)
+    .innerJoin(customers, eq(customers.id, failedPayments.customerId))
+    .where(and(eq(failedPayments.workspaceId, settings.workspaceId), eq(customers.stripeId, input.customer), eq(failedPayments.status, "open")))
+    .orderBy(sql`${failedPayments.failedAt} desc`)
+    .limit(1);
+  if (!row) return NOT_FAILING;
+  const fp = row.fp;
+  // The link follows the email link's rule: it stops working 14 days after the last email, so the banner goes too.
+  if (fp.lastEmailAt && now.getTime() - fp.lastEmailAt.getTime() > 14 * DAY) return NOT_FAILING;
+  const token = cardToken(fp.id);
+  if (!fp.linkHash) await db.update(failedPayments).set({ linkHash: sha256(token) }).where(and(eq(failedPayments.id, fp.id), isNull(failedPayments.linkHash)));
+  return { failing: true, invoice: fp.invoiceId, amountCents: fp.amountCents, currency: fp.currency, amount: formatMoney(fp.amountCents, fp.currency), path: `/u/${token}` };
+}
+
 /** The result page after Stripe shows the workspace's brand: its public id rides along on the return URL. */
 async function withBrand(returnUrl: string, workspaceId: number): Promise<string> {
   const { publicId } = await getSettings(workspaceId);

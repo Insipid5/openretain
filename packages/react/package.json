@@ -1,7 +1,7 @@
 {
   "name": "@openretain/react",
   "version": "0.1.0",
-  "description": "React cancel button and hook for OpenRetain, the open-source Churnkey alternative: opens your cancel flow in a modal.",
+  "description": "React cancel button, hook and payment banner for OpenRetain, the open-source Churnkey alternative: opens your cancel flow in a modal.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

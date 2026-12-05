@@ -4,6 +4,10 @@
  * opens the cancel flow in a modal. OpenRetain.open({ customer, hash, subscription, locale }) does the same from code.
  * When the modal closes (the customer clicks Done, the X, Escape or the backdrop) the page gets a window "openretain"
  * CustomEvent with detail "saved", "canceled" (how the flow ended) or "close" (left without a decision).
+ *
+ * Payment banner: an element with data-openretain-banner data-customer="cus_..." data-hash="<hmac>" (or
+ * OpenRetain.banner({ customer, hash, target, text, button })) shows a dismissible notice with the update-card link while
+ * that customer has a failed payment that is still open, and stays empty otherwise. {amount} in text is replaced.
  */
 const SCRIPT = String.raw`(function () {
   if (window.OpenRetain) return;
@@ -49,7 +53,55 @@ const SCRIPT = String.raw`(function () {
     e.preventDefault();
     open({ customer: el.getAttribute("data-customer"), hash: el.getAttribute("data-hash"), subscription: el.getAttribute("data-subscription"), locale: el.getAttribute("data-locale") });
   });
-  window.OpenRetain = { open: open, close: close };
+  var BANNER_CSS = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;box-sizing:border-box;width:100%;padding:10px 14px;background:#FFF4E5;color:#4A2A00;border:1px solid #F0C36D;border-radius:10px;font:14px/1.4 system-ui,sans-serif";
+  function banner(o) {
+    if (!o || !o.customer || !o.hash) { console.error("OpenRetain: pass customer (cus_...) and hash"); return Promise.resolve(null); }
+    var q = new URLSearchParams({ w: workspace, c: o.customer, h: o.hash });
+    return fetch(origin + "/api/banner?" + q.toString(), { credentials: "omit" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) {
+        if (!s || !s.failing || typeof s.url !== "string" || s.url.indexOf(origin + "/u/") !== 0) return s;
+        var key = "openretain-banner:" + s.invoice;
+        try { if (sessionStorage.getItem(key)) return s; } catch (e) {}
+        var target = typeof o.target === "string" ? document.querySelector(o.target) : o.target;
+        var box = document.createElement("div");
+        box.setAttribute("role", "status");
+        box.setAttribute("data-openretain-banner-shown", "");
+        box.style.cssText = BANNER_CSS + (target ? "" : ";position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(720px,calc(100% - 24px));z-index:2147483645;box-shadow:0 6px 24px rgba(10,20,36,.18)");
+        var msg = document.createElement("span");
+        msg.style.cssText = "flex:1 1 16rem";
+        msg.textContent = (o.text || "Your last payment of {amount} did not go through. Update your card to keep your subscription.").replace("{amount}", s.amount);
+        var link = document.createElement("a");
+        link.href = s.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = o.button || "Update card";
+        link.style.cssText = "padding:6px 12px;border-radius:8px;background:#4A2A00;color:#fff;text-decoration:none;font-weight:600";
+        var x = document.createElement("button");
+        x.type = "button";
+        x.setAttribute("aria-label", "Dismiss");
+        x.textContent = "\u00d7";
+        x.style.cssText = "border:0;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 4px";
+        x.addEventListener("click", function () {
+          try { sessionStorage.setItem(key, "1"); } catch (e) {}
+          box.remove();
+          window.dispatchEvent(new CustomEvent("openretain", { detail: "banner-dismissed" }));
+        });
+        box.appendChild(msg); box.appendChild(link); box.appendChild(x);
+        if (target) target.appendChild(box); else document.body.appendChild(box);
+        return s;
+      })
+      .catch(function () { return null; });
+  }
+  function banners() {
+    document.querySelectorAll("[data-openretain-banner]").forEach(function (el) {
+      if (el.getAttribute("data-openretain-banner") === "done") return;
+      el.setAttribute("data-openretain-banner", "done");
+      banner({ customer: el.getAttribute("data-customer"), hash: el.getAttribute("data-hash"), target: el, text: el.getAttribute("data-text"), button: el.getAttribute("data-button") });
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", banners); else banners();
+  window.OpenRetain = { open: open, close: close, banner: banner };
 })();`;
 
 export function GET() {

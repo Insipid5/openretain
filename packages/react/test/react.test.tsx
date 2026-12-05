@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CancelButton, cancelFlowUrl, loadEmbed, useOpenRetain, type OpenRetain } from "../src";
+import { CancelButton, cancelFlowUrl, loadEmbed, PaymentBanner, paymentStatus, useOpenRetain, type OpenRetain } from "../src";
 import { signCustomer } from "../src/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -153,5 +153,49 @@ describe("useOpenRetain", () => {
     await act(async () => root.render(<Probe preload={false} onState={(x) => (s = x)} />));
     await expect(s.open({ customer: "nope", hash: HASH })).rejects.toThrow(/cus_/);
     expect(embedScripts()).toHaveLength(0);
+  });
+});
+
+describe("PaymentBanner", () => {
+  const failing = { failing: true, invoice: "in_1abc", amountCents: 2900, currency: "usd", amount: "$29.00", url: `${URL_}/u/${"t".repeat(32)}` };
+  const answer = (body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  it("asks /api/banner with the signed id and trusts only an update-card link of that OpenRetain", async () => {
+    const f = answer(failing);
+    expect(await paymentStatus(config, { customer: "cus_123abc", hash: HASH }, f as unknown as typeof fetch)).toEqual(failing);
+    expect(String((f.mock.calls[0] as unknown[])[0])).toBe(`${URL_}/api/banner?w=${WS}&c=cus_123abc&h=${HASH}`);
+    const evil = answer({ ...failing, url: "https://evil.example/u/x" });
+    expect(await paymentStatus(config, { customer: "cus_123abc", hash: HASH }, evil as unknown as typeof fetch)).toEqual({ failing: false });
+    const down = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    expect(await paymentStatus(config, { customer: "cus_123abc", hash: HASH }, down as unknown as typeof fetch)).toEqual({ failing: false });
+  });
+
+  it("renders nothing while no payment is failing", async () => {
+    vi.stubGlobal("fetch", answer({ failing: false }));
+    await act(async () => root.render(<PaymentBanner {...config} customer="cus_123abc" hash={HASH} className="note" />));
+    await act(async () => Promise.resolve());
+    expect(host.innerHTML).toBe("");
+  });
+
+  it("shows the amount and the update-card link, and stays dismissed for the session", async () => {
+    vi.stubGlobal("fetch", answer(failing));
+    await act(async () => root.render(<PaymentBanner {...config} customer="cus_123abc" hash={HASH} className="note" />));
+    await act(async () => Promise.resolve());
+    const box = host.querySelector<HTMLDivElement>('[role="status"]')!;
+    expect(box.className).toBe("note");
+    expect(box.textContent).toContain("$29.00");
+    expect(box.querySelector("a")!.getAttribute("href")).toBe(failing.url);
+    await act(async () => box.querySelector("button")!.click());
+    expect(host.innerHTML).toBe("");
+    expect(sessionStorage.getItem("openretain-banner:in_1abc")).toBe("1");
+    await act(async () => root.render(<PaymentBanner {...config} customer="cus_123abc" hash={"b".repeat(64)} />));
+    await act(async () => Promise.resolve());
+    expect(host.innerHTML).toBe("");
   });
 });
