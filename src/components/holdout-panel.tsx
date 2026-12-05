@@ -82,3 +82,57 @@ export function HoldoutPanel({ side, kind }: { side: HoldoutSide; kind: "cancel"
     </Panel>
   );
 }
+
+/**
+ * The Overview's first panel: what OpenRetain adds over doing nothing, measured against the random holdout groups
+ * (incremental), before the attributed totals below it. Each side shows its lift with the 95% interval, or why there
+ * is none yet.
+ */
+export function IncrementalPanel({ cancel, recovery }: { cancel: HoldoutSide; recovery: HoldoutSide }) {
+  const any = cancel.since || recovery.since;
+  const cell = (side: HoldoutSide, kind: "cancel" | "recovery") => {
+    const label = kind === "cancel" ? "Customers kept by save offers" : "Payments recovered by emails, banner and retry";
+    const l = side.lift;
+    return (
+      <div className="min-w-0" data-testid={`incremental-${kind}`}>
+        <dt className="text-[12.5px] text-muted">{label}</dt>
+        {l ? (
+          <>
+            <dd className="text-[22px] font-semibold tabular-nums text-fg">{pts(l.lift)}</dd>
+            <dd className="text-[12.5px] text-muted">
+              95% interval {pts(l.low)} to {pts(l.high)}
+              {l.significant ? "" : ", includes zero: not proven yet"} · {pct1(l.treated.rate)} vs {pct1(l.holdout.rate)} in the holdout ({n(l.treated.n + l.holdout.n)} counted)
+            </dd>
+          </>
+        ) : (
+          <dd className="text-[13px] text-fg-2">
+            {side.since ? "Not enough data yet: both groups need a finished case." : side.pct ? "Holdout on; the first case starts the comparison." : "Not measured: the holdout is off."}
+          </dd>
+        )}
+      </div>
+    );
+  };
+  return (
+    <Panel className="mb-5 min-w-0 xl:mb-6" data-testid="incremental">
+      <PanelHeader
+        title="Incremental: what OpenRetain adds"
+        description={
+          any
+            ? "Measured against random holdout groups that got no offer or no OpenRetain email, all time. The totals below are attributed: everything that happened after an offer or an email, including customers who would have stayed or paid anyway."
+            : "To measure it, set a holdout share on the Safety page: a random few cancel attempts get no offer and a few failed payments get no email, and the difference is OpenRetain's. Until then the totals below are attributed: everything that happened after an offer or an email, including customers who would have stayed or paid anyway."
+        }
+        actions={
+          <Link href="/safety" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+            Holdout settings
+          </Link>
+        }
+      />
+      <PanelBody>
+        <dl className="grid gap-4 sm:grid-cols-2">
+          {cell(cancel, "cancel")}
+          {cell(recovery, "recovery")}
+        </dl>
+      </PanelBody>
+    </Panel>
+  );
+}

@@ -12,8 +12,9 @@ import { MoneyCell } from "@/components/ui/money";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { ptsChange, realizedData, relChange, retentionOverview, saveDurability } from "@/lib/data";
+import { holdoutData, ptsChange, realizedData, relChange, retentionOverview, saveDurability } from "@/lib/data";
 import { stillActive } from "@/components/durability";
+import { IncrementalPanel } from "@/components/holdout-panel";
 import { fmtDateTime, integer, money, moneyCell, kpiMoney } from "@/lib/format";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
@@ -29,12 +30,13 @@ const OFFER_LABEL: Record<string, string> = { discount: "Discount", pause: "Paus
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = resolveRange(await searchParams);
-  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }, durability, real] = await Promise.all([
+  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }, durability, real, holdout] = await Promise.all([
     retentionOverview(range),
     currentTheme(),
     themeSlots(),
     saveDurability(),
     realizedData(),
+    holdoutData(),
   ]);
   const durable = stillActive(durability.overall, 90);
   const cur = fx.reporting;
@@ -73,7 +75,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <Panel>
       <PanelHeader
         title={chartWeekly(daily, range.days > 120).weekly ? "Week by week" : "Day by day"}
-        description={`${integer(t.saved)} customers kept and ${integer(t.canceled)} cancelled; ${integer(t.recovered)} failed payments recovered, ${integer(t.byCause.openretain.count)} of them after an OpenRetain email or card update.`}
+        description={`${integer(t.saved)} customers kept and ${integer(t.canceled)} cancelled; ${integer(t.recovered)} failed payments recovered, ${integer(t.byCause.openretain.count)} of them after an OpenRetain email or card update (attributed).`}
       />
       <div className="pb-4">
         <DailyChart data={daily} style={CHART_STYLE[theme]} weekly={range.days > 120} />
@@ -133,7 +135,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           delta: ptsChange(t.recoveryRate, p.recoveryRate),
           deltaKind: "pts",
           vs,
-          hint: "Recovered ÷ (recovered + lost), over failed payments that are closed. Open ones are left out until they settle.",
+          hint: "Attributed: recovered ÷ (recovered + lost), over failed payments that are closed and not in the holdout group. Open ones are left out until they settle. What OpenRetain adds over Stripe's retries alone is in the Incremental panel.",
         },
         {
           label: "Days to recover",
@@ -348,7 +350,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             No cancel flows and no failed payments in this range. Pick a later range, or go back to the last 30 days.
           </EmptyState>
         </Panel>
-      ) : side ? (
+      ) : null}
+      {started && t.sessions + t.failed > 0 ? <IncrementalPanel cancel={holdout.cancel} recovery={holdout.recovery} /> : null}
+      {!started || t.sessions + t.failed === 0 ? null : side ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] lg:[grid-template-areas:'hero_kpis'_'chart_chart'] xl:grid-cols-[minmax(0,370px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-6 xl:[grid-template-areas:'hero_chart'_'hero_kpis']">
           <div className="lg:[grid-area:hero] xl:sticky xl:top-6 xl:self-start">{hero}</div>
           <div className="min-w-0 lg:[grid-area:chart]">{chart}</div>

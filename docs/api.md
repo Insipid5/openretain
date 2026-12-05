@@ -129,7 +129,8 @@ invoice paid by hand, or a recovery recorded before 0.3.0 without evidence). See
 
 `change` holds relative changes (`-0.16` = −16 %), except `saveRatePts`, the change of the save rate in points
 (`0.017` = +1.7 points). A change from zero is `null`. `saveRate` is saves out of decisions (saved + cancelled);
-abandoned visits do not count. `recoveryRate` is recovered out of closed payments (recovered + lost).
+abandoned visits do not count. `recoveryRate` is recovered out of closed payments (recovered + lost). Both leave out
+holdout cases, which saw no offer or got no email ([experiments.md](experiments.md#holdout-groups)); the counts include them.
 
 ### `GET /api/v1/why`
 

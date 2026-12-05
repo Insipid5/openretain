@@ -123,4 +123,9 @@ times as many. A larger holdout gets there sooner and costs more.
 
 A holdout costs what OpenRetain would have saved or recovered for those customers, and the customers in it are real:
 they are not shown a discount another customer would get. Keep it small, and turn it off once you have your answer.
-Holdout sessions and payments are still counted in the Overview's save and recovery rates.
+**Incremental and attributed.** The Overview opens with the incremental result: the lift of each holdout comparison
+with its 95% interval, all time. Everything below it is attributed: saves are every customer who took an offer and
+recoveries every payment made after an OpenRetain email or card update, including customers who would have stayed or
+paid anyway. Holdout cases are left out of the save rate, the recovery rate and the A/B and per-flow save rates (they
+saw no offer and got no email, so they say nothing about what the flow did); they stay in the counts and in MRR lost,
+because those customers really did cancel or pay.

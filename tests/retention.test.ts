@@ -188,6 +188,28 @@ describe("retention metrics", () => {
     expect(w[0]!.recovered).toBe(1);
     expect(w[1]!.saved).toBe(1);
   });
+  it("leaves holdout sessions and payments out of the save and recovery rates and the A/B stats, but not out of the totals", () => {
+    const rows = [
+      s({ outcome: "saved", offerShown: true }),
+      s({ outcome: "canceled", offerShown: true }),
+      s({ outcome: "canceled", holdout: true }),
+      s({ outcome: "canceled", holdout: true }),
+      s({ outcome: null, holdout: true }), // abandoned: not a decision either way
+    ];
+    const pays = [
+      { failedAt: new Date("2026-06-01"), status: "recovered" as const, amountCents: 5000, currency: "USD", emailsSent: 1 },
+      { failedAt: new Date("2026-06-01"), status: "recovered" as const, amountCents: 5000, currency: "USD", emailsSent: 0, holdout: true },
+      { failedAt: new Date("2026-06-01"), status: "lost" as const, amountCents: 5000, currency: "USD", emailsSent: 0, holdout: true },
+      { failedAt: new Date("2026-06-01"), status: "lost" as const, amountCents: 5000, currency: "USD", emailsSent: 0, holdout: true },
+    ];
+    const o = overview(rows, pays, fx, now);
+    // Counted as what happened...
+    expect(o).toMatchObject({ saved: 1, canceled: 3, abandoned: 1, lostMrrCents: 30000, recovered: 2, lost: 2, holdoutDecided: 2, holdoutClosed: 3 });
+    // ...but the rates measure the treated groups only (with holdouts included they would read 25% and 50%).
+    expect(o.saveRate).toBe(0.5);
+    expect(o.recoveryRate).toBe(1);
+    expect(byFlow(rows, now).get(1)).toMatchObject({ sessions: 2, saved: 1, canceled: 1, saveRate: 0.5 });
+  });
   it("calls an A/B winner only with enough data", () => {
     const rows = [...Array(40)].map((_, i) => s({ flowId: 1, outcome: i < 24 ? "saved" : "canceled" })).concat([...Array(40)].map((_, i) => s({ flowId: 2, outcome: i < 10 ? "saved" : "canceled" })));
     const m = byFlow(rows, now);

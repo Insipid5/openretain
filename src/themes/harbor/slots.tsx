@@ -82,7 +82,7 @@ function HarborOverviewHero(p: OverviewHeroProps) {
         <div className="py-1.5">
           <Row label="MRR saved" value={p.savedMrr} tone="good" hint="Projected, a monthly run rate: MRR still billed after the offer (discounts at the discounted price, pauses and trials at the price they resume at). What Stripe really collected is under Revenue from saves, realized." />
           <Row label="MRR lost" value={p.lostMrr} />
-          <Row label={`Recovered by OpenRetain (${integer(p.recovered)} of ${integer(p.recoveredAll)})`} value={p.recoveredAmount} hint="Paid after the customer opened an OpenRetain update-card link or added a new card; Stripe's retries alone are not counted here." />
+          <Row label={`Recovered by OpenRetain (${integer(p.recovered)} of ${integer(p.recoveredAll)})`} value={p.recoveredAmount} hint="Paid after the customer opened an OpenRetain update-card link or added a new card; Stripe's retries alone are not counted here. Attributed, not incremental: what OpenRetain adds over Stripe's retries alone is in the Incremental panel." />
           <Row label={`At risk (${integer(p.openPayments)} open)`} value={p.atRisk} tone={p.openPayments ? "bad" : undefined} />
         </div>
         {p.topReasons.length ? (

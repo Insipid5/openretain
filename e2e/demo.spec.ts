@@ -49,6 +49,11 @@ test("the demo is read-only and reports in one currency", async ({ page }) => {
   await expect(page.getByText(/last 30 days, in USD/)).toBeVisible();
   await expect(page.getByText(/Add a rate for/)).toHaveCount(0);
   await expect(page.getByTestId("mrr-per-save")).toHaveText(/\$\d/);
+  // The Overview leads with what is incremental (here: not measured, no holdout in the demo) and calls the rest attributed.
+  const incremental = page.getByTestId("incremental");
+  await expect(incremental).toContainText("Incremental: what OpenRetain adds");
+  await expect(incremental.getByTestId("incremental-cancel")).toContainText("Not measured: the holdout is off.");
+  await expect(incremental).toContainText("the totals below are attributed");
 });
 
 test("the Overview shows the realized revenue of saves: collected after the save, less refunds, until cancellation", async ({ page }) => {

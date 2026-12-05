@@ -20,6 +20,8 @@ export interface SessionRow {
   offerShown: boolean;
   flowId: number | null;
   themes: string[];
+  /** In the random holdout group (shown no offer): left out of the save rate, which measures what the flow did. */
+  holdout?: boolean;
 }
 
 export interface PaymentRow {
@@ -32,6 +34,8 @@ export interface PaymentRow {
   interval?: string | null;
   /** Why a recovered payment came back (recovery.ts); null for rows from before it was recorded (counted as "other"). */
   recoveredBy?: string | null;
+  /** In the random holdout group (no OpenRetain email): left out of the recovery rate. */
+  holdout?: boolean;
 }
 
 export type CauseSplit = Record<RecoveryCause, { count: number; cents: number }>;
@@ -60,15 +64,20 @@ export interface Overview {
   saved: number;
   canceled: number;
   abandoned: number;
-  /** saved / (saved + canceled): abandoned visits are not decisions. */
+  /** saved / (saved + canceled) over sessions shown the flow: abandoned visits are not decisions, holdout sessions saw no offer. */
   saveRate: number | null;
+  /** Decided sessions in the holdout group (counted in saved/canceled and MRR, not in the save rate). */
+  holdoutDecided: number;
   savedMrrCents: number;
   lostMrrCents: number;
   failed: number;
   recovered: number;
   lost: number;
   open: number;
+  /** recovered / (recovered + lost), holdout payments left out. */
   recoveryRate: number | null;
+  /** Closed payments in the holdout group (not in the recovery rate). */
+  holdoutClosed: number;
   /** Every recovered payment, whatever brought it back. */
   recoveredCents: number;
   /** Recovered payments split by cause: OpenRetain's share is `byCause.openretain`, the headline "recovered by OpenRetain". */
@@ -84,6 +93,7 @@ export function overview(sessions: SessionRow[], payments: PaymentRow[], fx: Fx,
     canceled: 0,
     abandoned: 0,
     saveRate: null,
+    holdoutDecided: 0,
     savedMrrCents: 0,
     lostMrrCents: 0,
     failed: payments.length,
@@ -91,24 +101,41 @@ export function overview(sessions: SessionRow[], payments: PaymentRow[], fx: Fx,
     lost: 0,
     open: 0,
     recoveryRate: null,
+    holdoutClosed: 0,
     recoveredCents: 0,
     byCause: emptySplit(),
     atRiskCents: 0,
     unconverted: [],
   };
   const miss = new Set<string>();
+  let treatedSaved = 0;
+  let treatedDecided = 0;
   for (const s of sessions) {
     const out = outcomeOf(s, now);
     if (out === "open") continue;
     o[out]++;
     if (out === "abandoned") continue;
+    if (s.holdout) o.holdoutDecided++;
+    else {
+      treatedDecided++;
+      if (out === "saved") treatedSaved++;
+    }
     const m = money(out === "saved" ? (s.keptMrrCents ?? s.mrrCents) : s.mrrCents, s.currency, fx);
     if (m === null) miss.add(s.currency);
     else if (out === "saved") o.savedMrrCents += m;
     else o.lostMrrCents += m;
   }
+  let treatedRecovered = 0;
+  let treatedClosed = 0;
   for (const p of payments) {
     o[p.status === "open" ? "open" : p.status]++;
+    if (p.status !== "open") {
+      if (p.holdout) o.holdoutClosed++;
+      else {
+        treatedClosed++;
+        if (p.status === "recovered") treatedRecovered++;
+      }
+    }
     const cause = p.status === "recovered" ? o.byCause[causeOf(p.recoveredBy)] : null;
     if (cause) cause.count++;
     const m = money(p.amountCents, p.currency, fx);
@@ -120,10 +147,8 @@ export function overview(sessions: SessionRow[], payments: PaymentRow[], fx: Fx,
     if (cause) cause.cents += m;
     if (p.status === "open") o.atRiskCents += m;
   }
-  const decided = o.saved + o.canceled;
-  o.saveRate = decided ? o.saved / decided : null;
-  const closed = o.recovered + o.lost;
-  o.recoveryRate = closed ? o.recovered / closed : null;
+  o.saveRate = treatedDecided ? treatedSaved / treatedDecided : null;
+  o.recoveryRate = treatedClosed ? treatedRecovered / treatedClosed : null;
   o.unconverted = [...miss].sort();
   return o;
 }
@@ -269,7 +294,8 @@ export interface FlowStat {
 export function byFlow(sessions: SessionRow[], now = new Date()): Map<number, FlowStat> {
   const m = new Map<number, FlowStat>();
   for (const s of sessions) {
-    if (s.flowId == null) continue;
+    // Holdout sessions saw no offer: they say nothing about the flow (and would blur an A/B test).
+    if (s.flowId == null || s.holdout) continue;
     const st = m.get(s.flowId) ?? { flowId: s.flowId, sessions: 0, saved: 0, canceled: 0, saveRate: null };
     st.sessions++;
     const r = outcomeOf(s, now);

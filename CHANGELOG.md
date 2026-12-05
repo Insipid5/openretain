@@ -46,6 +46,10 @@ Trust and reliability:
 - **Export everything and an uninstall guide**: Settings › Export everything (`/api/export?kind=workspace`, owners and
   admins) downloads the whole workspace as JSON without keys, secrets or link hashes; [docs/uninstall.md](docs/uninstall.md)
   lists what keeps working in Stripe without OpenRetain, what stops, and the keys to revoke.
+- **Overview leads with the incremental result**: a first panel shows the holdout lift with its 95% interval for save
+  offers and for recovery, and says the totals below are attributed. Holdout cancel attempts and failed payments are
+  left out of the save rate, the recovery rate and the A/B and per-flow save rates (they were counted before, which
+  understated both rates and blurred A/B tests); they stay in the counts and MRR lost.
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue

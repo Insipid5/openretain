@@ -98,6 +98,8 @@ test("an owner sets holdout groups; Cancel flows and Failed payments show the co
     await expect(page.getByTestId("holdout-cancel")).toContainText("10% of cancel attempts shown no offer, picked at random.");
     await page.goto("/recovery");
     await expect(page.getByTestId("holdout-recovery")).toContainText("5% of failed payments left to Stripe's retries alone");
+    await page.goto("/");
+    await expect(page.getByTestId("incremental-cancel")).not.toContainText("Not measured");
   } finally {
     await page.goto("/safety");
     await form.getByLabel("Cancel attempts shown no offer (%)").fill("0");

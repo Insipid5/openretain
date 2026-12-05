@@ -42,7 +42,7 @@ export function StampOverviewHero(p: OverviewHeroProps) {
           label={
             <>
               Recovered by OpenRetain
-              <Info className="ml-1">Failed payments paid after the customer opened an OpenRetain update-card link or added a new card. Payments Stripe&apos;s retries brought back alone are on Failed payments, not here.</Info>
+              <Info className="ml-1">Failed payments paid after the customer opened an OpenRetain update-card link or added a new card. Payments Stripe&apos;s retries brought back alone are on Failed payments, not here. Attributed, not incremental: what OpenRetain adds over Stripe&apos;s retries alone is in the Incremental panel.</Info>
             </>
           }
           sub={<span className="uppercase">&nbsp;&nbsp;{integer(p.recovered)} of {integer(p.recoveredAll)} recovered invoices</span>}
