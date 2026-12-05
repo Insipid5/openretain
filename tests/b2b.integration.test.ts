@@ -88,8 +88,18 @@ describe("seats", () => {
 });
 
 describe("subscription schedules", () => {
-  it("does not offer a plan switch or a longer trial, and releases the schedule before cancelling", async () => {
+  it("does not offer a plan switch, a longer trial or a discount, and releases the schedule before cancelling, keeping its later phases on record", async () => {
     fake.live.set("cus_sched12345", [sub("sub_schedB2b", { scheduleId: "sub_sched1" })]);
+    const day = (s: string) => new Date(`${s}T00:00:00Z`);
+    // A negotiated ramp: this year at 5 seats, next year 8 seats with a 15% coupon.
+    fake.schedules.set("sub_sched1", {
+      id: "sub_sched1",
+      endBehavior: "release",
+      phases: [
+        { start: day("2026-01-01"), end: day("2027-01-01"), items: [{ price: "price_team_annual", quantity: 5 }], discounts: [], trialEnd: null },
+        { start: day("2099-01-01"), end: day("2100-01-01"), items: [{ price: "price_team_annual", quantity: 8 }], discounts: ["ramp15"], trialEnd: null },
+      ],
+    });
     // rnd 0.9: the second demo flow, whose "missing a feature" answer offers a plan switch and "not using" picks between a pause and a switch.
     const id = await start("cus_sched12345", undefined, 0.9);
     const s = await session(id);
@@ -98,9 +108,49 @@ describe("subscription schedules", () => {
     expect(await svc.answer(id, "missing", "SSO")).toBeNull();
     fake.calls.length = 0;
     await svc.confirmCancel(id);
-    expect(fake.calls).toEqual(["release sub_sched1", "cancel sub_schedB2b"]);
+    // Read first, then release (Stripe refuses cancel_at_period_end on a scheduled subscription), then cancel.
+    expect(fake.calls).toEqual(["schedule sub_sched1", "release sub_sched1", "cancel sub_schedB2b"]);
+    const { getDb } = await import("@/db");
+    const { events } = await import("@/db/schema");
+    const { and, eq } = await import("drizzle-orm");
+    const [ev] = await (await getDb()).select().from(events).where(and(eq(events.type, "schedule_released"), eq(events.customerId, s.customerId!)));
+    expect(ev?.detail).toContain("current terms kept");
+    expect(ev?.detail).toContain("2099-01-01 to 2100-01-01: price_team_annual x 8, discounts ramp15");
+    expect(ev?.detail).not.toContain("2026-01-01 to");
     const id2 = await start("cus_sched12345", undefined, 0.9);
     expect((await svc.answer(id2, "not-using", ""))?.kind).toBe("pause");
+    // The discount the flow offers for "price" would be replaced by the next phase's discounts: not shown.
+    const id3 = await start("cus_sched12345", undefined, 0.9);
+    expect(await svc.answer(id3, "price", "")).toBeNull();
+  });
+
+  it("still cancels when the schedule cannot be read, and says so on the timeline", async () => {
+    fake.live.set("cus_sched67890", [sub("sub_schedB2c", { scheduleId: "sub_sched2" })]);
+    fake.schedules.set("sub_sched2", "throw");
+    const id = await start("cus_sched67890", undefined, 0.9);
+    await svc.answer(id, "missing", "");
+    fake.calls.length = 0;
+    await svc.confirmCancel(id);
+    expect(fake.calls).toEqual(["schedule sub_sched2", "release sub_sched2", "cancel sub_schedB2c"]);
+    const { getDb } = await import("@/db");
+    const { events } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const rows = await (await getDb()).select().from(events).where(eq(events.type, "schedule_released"));
+    expect(rows.some((r) => r.detail?.includes("could not be read"))).toBe(true);
+  });
+
+  it("reads a raw Stripe schedule into phases", async () => {
+    const { readSchedule, laterPhases } = await import("@/lib/stripe");
+    const snap = readSchedule({
+      id: "sub_sched_raw",
+      end_behavior: "release",
+      phases: [
+        { start_date: 1_700_000_000, end_date: 1_800_000_000, items: [{ price: { id: "price_a" }, quantity: 3 }], discounts: [{ coupon: "c1" }] },
+        { start_date: 4_000_000_000, end_date: null, trial_end: 4_000_086_400, items: [{ price: "price_b", quantity: 1 }], discounts: [{ discount: { id: "di_2" } }, { promotion_code: "promo_3" }] },
+      ],
+    });
+    expect(snap.phases[0]).toMatchObject({ items: [{ price: "price_a", quantity: 3 }], discounts: ["c1"] });
+    expect(laterPhases(snap, new Date(1_750_000_000_000))).toEqual(["2096-10-02 to open end: price_b, discounts di_2, promo_3, trial to 2096-10-03"]);
   });
 });
 

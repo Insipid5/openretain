@@ -321,6 +321,10 @@ describe(`Stripe contract (${spec.info.version})`, () => {
     await stripe.switchPlan("sub_c", "si_c", "price_c", w);
     await stripe.extendTrial("sub_c", 14, w);
     await stripe.cancelAtPeriodEnd("sub_c", w);
+    // A scheduled subscription's cancel: its phases are read, then the schedule released.
+    const snap = await stripe.scheduleSnapshot("sub_sched_c");
+    expect(Array.isArray(snap.phases)).toBe(true);
+    await stripe.releaseSchedule("sub_sched_c", w);
     await stripe.updateCardUrl("cus_c", "https://retain.example.com/back");
     await stripe.invoiceStatus("in_c");
     await stripe.paymentFailureReason("in_c");
@@ -352,6 +356,8 @@ describe(`Stripe contract (${spec.info.version})`, () => {
         "/v1/billing_portal/configurations",
         "/v1/payment_methods",
         "/v1/payment_intents",
+        "/v1/subscription_schedules/{schedule}",
+        "/v1/subscription_schedules/{schedule}/release",
       ]),
     );
     expect(calls.flatMap((c) => c.problems.map((p) => `${c.method.toUpperCase()} ${c.path}: ${p}`))).toEqual([]);

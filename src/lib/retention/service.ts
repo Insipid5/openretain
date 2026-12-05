@@ -9,7 +9,7 @@ import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
 import { enqueueWebhook } from "@/lib/notify/webhooks";
-import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo, type WriteOpts } from "@/lib/stripe";
+import { cardOf, DemoStripe, laterPhases, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo, type WriteOpts } from "@/lib/stripe";
 import { chooseAdaptive, horizonOf, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
@@ -350,8 +350,12 @@ export function cancelTarget(subs: SubscriptionInfo[], subscriptionId?: string |
   );
 }
 
-/** Offers a subscription schedule would undo at its next phase (it sets price and trial per phase): not shown for one. */
-export const SCHEDULE_BLOCKED_KINDS = ["switch_plan", "extend_trial"];
+/**
+ * Offers not shown for a subscription a schedule manages: each phase sets the price, the discounts and the trial, so
+ * the next phase would undo a plan switch, a longer trial or a discount (or the offer would rewrite negotiated terms).
+ * A pause (pause_collection) is not a phase setting and stays; so does a "talk to us" link.
+ */
+export const SCHEDULE_BLOCKED_KINDS = ["switch_plan", "extend_trial", "discount"];
 
 /** An admin preview of a flow: no Stripe, nothing is charged or cancelled, not counted in metrics. */
 export async function startPreview(workspaceId: number, flowId: number, locale = "en"): Promise<string> {
@@ -621,10 +625,25 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
   } else try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
-    // A schedule's next phase would restart the subscription: release it first (the current period is kept).
+    // Stripe refuses cancel_at_period_end on a subscription a schedule manages, and the schedule's next phase would
+    // restart it: release the schedule first. The subscription keeps its current price, quantity and discounts to the
+    // end of the period. The phases that had not started are read first and written to the customer's timeline, so
+    // negotiated terms are on record and can be recreated if the customer stays after all (docs/b2b.md).
     const w = actionOf(session);
-    if (session.subscriptionScheduleId) await stripe.releaseSchedule(session.subscriptionScheduleId, w);
+    let later: string[] | null = null;
+    if (session.subscriptionScheduleId) {
+      later = await stripe.scheduleSnapshot(session.subscriptionScheduleId).then((s) => laterPhases(s), () => null);
+      await stripe.releaseSchedule(session.subscriptionScheduleId, w);
+    }
     endsAt = await stripe.cancelAtPeriodEnd(session.subscriptionId!, w);
+    if (session.subscriptionScheduleId)
+      await addEvent(
+        session.workspaceId,
+        session.customerId,
+        "schedule_released",
+        `Released subscription schedule ${session.subscriptionScheduleId} to cancel at period end; current terms kept until then. ` +
+          (later === null ? "Its phases could not be read from Stripe: check the schedule's history in Stripe." : later.length ? `Phases that had not started: ${later.join("; ")}.` : "No phase had yet to start."),
+      );
   } catch (err) {
     await unclaim(sessionId);
     throw err;

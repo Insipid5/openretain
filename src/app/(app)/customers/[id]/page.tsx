@@ -50,6 +50,7 @@ const EVENT: Record<string, { label: string; icon: LucideIcon; tone: "good" | "b
   unsubscribed: { label: "Unsubscribed from marketing emails", icon: Mail, tone: "neutral" },
   subscription_started: { label: "Subscription started", icon: CircleCheck, tone: "good" },
   resubscribed: { label: "Came back", icon: Undo2, tone: "good" },
+  schedule_released: { label: "Subscription schedule released (later phases on record)", icon: CalendarClock, tone: "neutral" },
 };
 
 const monthYear = (m: number | null, y: number | null) => (m && y ? `${String(m).padStart(2, "0")}/${y}` : "–");

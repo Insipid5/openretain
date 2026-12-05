@@ -380,7 +380,7 @@ features:
       - {path: tests/smtp.test.ts, pattern: "reads SMTP_URL, with implicit TLS on smtps and STARTTLS required for a remote server"}
   - id: b2b
     title: Several subscriptions, seats, schedules and hand-paid invoices
-    claim: "a signed link can name the subscription; without one the flow picks a paying one by MRR; offers and cancels touch only that subscription; MRR counts every seat; plan-switch and trial offers are hidden on schedule-managed subscriptions and the schedule is released before a cancel; send_invoice invoices are never charged when a card is added"
+    claim: "a signed link can name the subscription; without one the flow picks a paying one by MRR; offers and cancels touch only that subscription; MRR counts every seat; discount, plan-switch and trial offers are hidden on schedule-managed subscriptions, and before a cancel the schedule is released with its later phases kept on the customer timeline; send_invoice invoices are never charged when a card is added"
     status: shipped
     evidence:
       - {path: src/lib/retention/service.ts, pattern: "export function cancelTarget"}

@@ -14,6 +14,11 @@ Trust and reliability:
 - **Cancel fallback after 4 seconds instead of 8** (embed.js `data-timeout`, `<CancelButton timeoutMs>`). New
   end-to-end tests: OpenRetain refusing connections, a response slower than the timeout, a slow response inside it, a
   cancel page whose scripts never load, a 200 page that never reports ready, and a 5xx answer.
+- **Subscription schedules keep their negotiated terms.** Discount offers are no longer shown for a subscription a
+  schedule manages (the next phase would replace the discount), next to plan switches and longer trials. Before a
+  cancel releases the schedule, OpenRetain reads it and writes the phases that had not started (prices, quantities,
+  discounts, trial) to the customer's timeline, so they can be recreated; the subscription's current terms are kept to
+  the end of the period. The Stripe contract test now covers the schedule read and release.
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue

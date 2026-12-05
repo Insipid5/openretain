@@ -47,16 +47,23 @@ subscriptions is live.
 ## Subscription schedules
 
 A subscription managed by a [subscription schedule](https://docs.stripe.com/billing/subscriptions/subscription-schedules)
-gets its price, trial and other settings from the schedule's phases, and the next phase would undo some offers.
+gets its price, discounts, trial and other settings from the schedule's phases. These are often negotiated terms (a
+price ramp, a contracted seat count), so OpenRetain does not rewrite them.
 
-- **Plan-switch and longer-trial offers are not shown** for such a subscription (the next phase would set its own price
-  or trial). An adaptive answer picks among its other candidates; an answer with only such an offer goes straight to
-  the cancel confirmation.
-- **Discounts and pauses** are applied to the subscription. A phase that sets discounts of its own replaces them at
-  the phase change, so keep save discounts off schedules whose later phases carry discounts.
-- **Cancelling releases the schedule first** (`POST /v1/subscription_schedules/{id}/release`), then sets the
-  subscription to cancel at period end, so no later phase restarts billing. The customer keeps what they paid for until
-  the period ends.
+- **Discount, plan-switch and longer-trial offers are not shown** for such a subscription: each phase sets its own
+  price, discounts and trial, so the next phase would undo the offer, or the offer would overwrite negotiated terms. An
+  adaptive answer picks among its other candidates; an answer with only such an offer goes straight to the cancel
+  confirmation.
+- **A pause** (`pause_collection`) is not a phase setting, so it is offered and applied as usual; a "talk to us" link
+  changes nothing in Stripe.
+- **Cancelling.** Stripe refuses `cancel_at_period_end` on a subscription a schedule manages, and the next phase would
+  restart billing, so OpenRetain reads the schedule (`GET /v1/subscription_schedules/{id}`), releases it
+  (`POST .../release`, which leaves the subscription's current price, quantity and discounts as they are) and sets the
+  subscription to cancel at period end. The customer keeps what they paid for until the period ends. The phases that
+  had not started yet (dates, prices, quantities, discounts, trial) are written to the customer's timeline as
+  "schedule released", so the negotiated terms are on record: if the customer stays after all, an admin can recreate
+  the schedule from them in Stripe. If Stripe cannot be read at that moment, the cancellation still goes through and the
+  timeline says so.
 
 ## Invoices paid by hand (`send_invoice`)
 

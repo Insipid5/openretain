@@ -41,6 +41,8 @@ const PATHS = [
   "/v1/checkout/sessions",
   "/v1/payment_methods",
   "/v1/payment_intents",
+  "/v1/subscription_schedules/{schedule}",
+  "/v1/subscription_schedules/{schedule}/release",
   // Only for the list of event types an endpoint can send.
   "/v1/webhook_endpoints",
 ];

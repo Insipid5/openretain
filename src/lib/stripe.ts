@@ -157,6 +157,8 @@ export interface StripeApi {
   cancelAtPeriodEnd(subId: string, o?: WriteOpts): Promise<Date | null>;
   /** Releases a subscription schedule: the subscription keeps its current settings and no later phase starts. */
   releaseSchedule(scheduleId: string, o?: WriteOpts): Promise<void>;
+  /** A subscription schedule's phases as Stripe holds them (read before a release, so its terms are kept on record). */
+  scheduleSnapshot(scheduleId: string): Promise<ScheduleSnapshot>;
   /** A Stripe-hosted page where the customer updates their card. */
   updateCardUrl(customerId: string, returnUrl: string): Promise<string>;
   /** Retries an open invoice now (after the card was updated). */
@@ -426,6 +428,10 @@ export class RestStripe implements StripeApi {
     await this.call("POST", `/subscription_schedules/${encodeURIComponent(scheduleId)}/release`, { preserve_cancel_date: true }, idempotencyKey(o.actionId, "release"));
   }
 
+  async scheduleSnapshot(scheduleId: string) {
+    return readSchedule(await this.call<Parameters<typeof readSchedule>[0]>("GET", `/subscription_schedules/${encodeURIComponent(scheduleId)}`));
+  }
+
   async updateCardUrl(customerId: string, returnUrl: string) {
     const s = await this.call<{ url: string }>("POST", "/billing_portal/sessions", {
       customer: customerId,
@@ -513,6 +519,59 @@ export class RestStripe implements StripeApi {
   }
 }
 
+/** One phase of a subscription schedule: when it runs and the terms it sets. */
+export interface SchedulePhase {
+  start: Date | null;
+  end: Date | null;
+  items: { price: string; quantity: number | null }[];
+  /** Coupon, discount or promotion code ids the phase applies. */
+  discounts: string[];
+  trialEnd: Date | null;
+}
+export interface ScheduleSnapshot {
+  id: string;
+  endBehavior: string | null;
+  phases: SchedulePhase[];
+}
+
+const idOf = (v: unknown): string | null => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string }).id : null);
+const dateOf = (v: unknown): Date | null => (typeof v === "number" ? new Date(v * 1000) : null);
+
+/** Reads a raw subscription schedule into its phases (pure, so it is unit-tested). */
+export function readSchedule(raw: {
+  id: string;
+  end_behavior?: string | null;
+  phases?: { start_date?: number | null; end_date?: number | null; trial_end?: number | null; items?: { price?: unknown; quantity?: number | null }[]; discounts?: { coupon?: unknown; discount?: unknown; promotion_code?: unknown }[] }[];
+}): ScheduleSnapshot {
+  return {
+    id: raw.id,
+    endBehavior: raw.end_behavior ?? null,
+    phases: (raw.phases ?? []).map((p) => ({
+      start: dateOf(p.start_date),
+      end: dateOf(p.end_date),
+      trialEnd: dateOf(p.trial_end),
+      items: (p.items ?? []).map((i) => ({ price: idOf(i.price) ?? "?", quantity: typeof i.quantity === "number" ? i.quantity : null })),
+      discounts: (p.discounts ?? []).map((d) => idOf(d.coupon) ?? idOf(d.discount) ?? idOf(d.promotion_code)).filter((x): x is string => Boolean(x)),
+    })),
+  };
+}
+
+/**
+ * The phases of a schedule that had not started yet, in words, for the customer's timeline: what a release before a
+ * cancellation keeps from being lost (an admin can recreate them in Stripe if the customer stays after all).
+ */
+export function laterPhases(s: ScheduleSnapshot, now = new Date()): string[] {
+  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "open end");
+  return s.phases
+    .filter((p) => p.start && p.start.getTime() > now.getTime())
+    .map(
+      (p) =>
+        `${day(p.start)} to ${day(p.end)}: ${p.items.map((i) => `${i.price}${i.quantity && i.quantity !== 1 ? ` x ${i.quantity}` : ""}`).join(", ") || "no items"}` +
+        (p.discounts.length ? `, discounts ${p.discounts.join(", ")}` : "") +
+        (p.trialEnd ? `, trial to ${day(p.trialEnd)}` : ""),
+    );
+}
+
 /** Demo and preview mode: no network, every action "succeeds" and is recorded. */
 export class DemoStripe implements StripeApi {
   readonly mode = "demo" as const;
@@ -579,6 +638,10 @@ export class DemoStripe implements StripeApi {
   async releaseSchedule(scheduleId: string, o?: WriteOpts) {
     this.record(o);
     this.calls.push(`release ${scheduleId}`);
+  }
+  async scheduleSnapshot(scheduleId: string): Promise<ScheduleSnapshot> {
+    this.calls.push(`schedule ${scheduleId}`);
+    return { id: scheduleId, endBehavior: "release", phases: [] };
   }
   async updateCardUrl(_c: string, returnUrl: string) {
     return returnUrl;

@@ -1,5 +1,5 @@
 import { OutboundError } from "@/lib/outbound";
-import { DemoStripe, type CustomerInfo, type SubscriptionInfo } from "@/lib/stripe";
+import { DemoStripe, type CustomerInfo, type ScheduleSnapshot, type SubscriptionInfo } from "@/lib/stripe";
 
 /** A Stripe whose customers the test chooses: `live[cus]` is the list of live subscriptions (none when absent). */
 export class FakeStripe extends DemoStripe {
@@ -10,6 +10,14 @@ export class FakeStripe extends DemoStripe {
   invoices = new Map<string, string>();
   /** invoice id -> why its payment failed. */
   reasons = new Map<string, string>();
+  /** schedule id -> its phases; "throw" makes reading it fail. Unknown schedules have none. */
+  schedules = new Map<string, ScheduleSnapshot | "throw">();
+  async scheduleSnapshot(id: string): Promise<ScheduleSnapshot> {
+    this.calls.push(`schedule ${id}`);
+    const s = this.schedules.get(id);
+    if (s === "throw") throw new Error("Stripe is down");
+    return s ?? { id, endBehavior: "release", phases: [] };
+  }
   async paymentFailureReason(invoiceId: string): Promise<string | null> {
     return this.reasons.get(invoiceId) ?? null;
   }
