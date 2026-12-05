@@ -276,6 +276,63 @@ describe("lifecycle emails", () => {
     expect((await post(valid)).status).toBe(200);
   });
 
+  it("an abandoned checkout is never a customer, a cancellation, an alert or a win-back (v2 review round 3, P1 1)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const { alertFacts } = await import("@/lib/notify/send");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const row = async (id: string) => (await db.select().from(customers).where(eq(customers.stripeId, id)))[0];
+    const t = Math.floor(now.getTime() / 1000) - 33 * 86_400;
+    const ev = (type: string, status: string, customer: string, created: number) => ({
+      id: `evt_${type}_${status}_${customer}`,
+      type,
+      created,
+      data: { object: { id: `sub_${customer}`, customer, status, items: { data: [{ price: { id: "price_team_m", unit_amount: 49_900, recurring: { interval: "month" } }, quantity: 1 }] } } },
+    });
+    // The reviewer's scenario A, with a Stripe key: Stripe holds the payment form's subscription as incomplete...
+    fake.live.set("cus_lc_abandon", [sub("sub_cus_lc_abandon", { status: "incomplete", mrrCents: 49_900 })]);
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.created", "incomplete", "cus_lc_abandon", t))).toBe("ignored: no live subscription");
+    expect(await row("cus_lc_abandon")).toBeUndefined();
+    // ...and expires it 23 hours later.
+    fake.live.set("cus_lc_abandon", [sub("sub_cus_lc_abandon", { status: "incomplete_expired", mrrCents: 49_900 })]);
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.updated", "incomplete_expired", "cus_lc_abandon", t + 23 * 3600))).toBe("ignored: no live subscription");
+    expect(await row("cus_lc_abandon")).toBeUndefined();
+    // The same without a Stripe key: the payload of a subscription that never started changes nothing.
+    svc.setStripeForTests(() => null);
+    try {
+      await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_lc_abandon2", name: "Abandon Two", email: "abandon2@lifecycle.test", status: "active", mrrCents: 9900, priceId: "price_team_m" });
+      for (const [type, status, at] of [["customer.subscription.created", "incomplete", t], ["customer.subscription.updated", "incomplete_expired", t + 23 * 3600], ["customer.subscription.deleted", "incomplete_expired", t + 23 * 3600]] as const) {
+        expect(await svc.handleStripeEvent(1, ev(type, status, "cus_lc_abandon2", at))).toMatch(/^ignored: subscription never started/);
+      }
+      expect(await row("cus_lc_abandon2")).toMatchObject({ status: "active", canceledAt: null });
+    } finally {
+      svc.setStripeForTests(() => fake);
+    }
+    // A row an older version wrote for an incomplete subscription: its expiry is no cancellation either.
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_lc_abandon3", name: "Abandon Three", email: "abandon3@lifecycle.test", status: "incomplete", mrrCents: 99_900, priceId: "price_team_m" });
+    fake.live.set("cus_lc_abandon3", [sub("sub_cus_lc_abandon3", { status: "incomplete_expired", mrrCents: 99_900 })]);
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.updated", "incomplete_expired", "cus_lc_abandon3", t + 23 * 3600))).toMatch(/^ignored: subscription never started/);
+    expect((await row("cus_lc_abandon3"))!.canceledAt).toBeNull();
+    // A canceled customer whose comeback payment is still incomplete is not "already back", and its expiry does not
+    // move the old cancellation date.
+    const before = (await row("cus_lc_backsoon"))!;
+    fake.live.set("cus_lc_backsoon", [sub("sub_cus_lc_backsoon", { status: "incomplete" })]);
+    expect(svc.mainSubscription(fake.live.get("cus_lc_backsoon")!)).toBeNull();
+    fake.live.set("cus_lc_backsoon", [sub("sub_cus_lc_backsoon", { status: "incomplete_expired" })]);
+    expect(await svc.handleStripeEvent(1, ev("customer.subscription.updated", "incomplete_expired", "cus_lc_backsoon", t + 30 * 86_400))).toBe("already ended");
+    expect((await row("cus_lc_backsoon"))!.canceledAt?.getTime()).toBe(before.canceledAt!.getTime());
+    fake.live.delete("cus_lc_backsoon");
+    // 32 days later: no win-back for any of them, and no "cancelled in Stripe" alert.
+    const later = new Date(now.getTime() + 32 * DAY);
+    const f = fakeMailer();
+    await svc.runLifecycle(later, { mailer: f.mailer, publicUrl: PUBLIC });
+    expect(f.mine().map((m) => m.to).filter((x) => x.startsWith("abandon"))).toEqual([]);
+    const facts = await alertFacts(1, new Date((t + 24 * 3600) * 1000));
+    expect(facts.cancels.map((c) => c.name)).not.toEqual(expect.arrayContaining(["Abandon Three"]));
+    expect(facts.cancels.some((c) => c.name === null || /abandon/i.test(c.name ?? ""))).toBe(false);
+  });
+
   it("a saved win-back template without {unsubscribe} still gets the link", () => {
     expect(svc.withUnsubscribe("Hi {name}\n{link}").endsWith("Unsubscribe from these emails: {unsubscribe}")).toBe(true);
     expect(svc.withUnsubscribe("Bye {unsubscribe}")).toBe("Bye {unsubscribe}");

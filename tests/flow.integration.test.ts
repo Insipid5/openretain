@@ -364,10 +364,10 @@ describe("Stripe webhooks", () => {
       expect(await svc.handleStripeEvent(1, { ...ev("customer.discount.created", { id: "di_45", customer: "cus_demo1045", subscription: "sub_c45", end: 1_950_000_000 }), created: t - 60 })).toBe("discount end recorded");
     });
 
-    it("unpaid, paused and incomplete subscriptions are not cancellations (P2 5)", async () => {
+    it("unpaid and paused subscriptions are not cancellations (P2 5; incomplete is an abandoned checkout, see lifecycle tests)", async () => {
       await live("cus_demo1046");
       await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_unpaid_1", customer: "cus_demo1046", amount_due: 2900, currency: "usd", subscription: "sub_u46" }));
-      for (const status of ["unpaid", "paused", "incomplete"]) {
+      for (const status of ["unpaid", "paused"]) {
         fake.live.set("cus_demo1046", [sub("sub_u46", { status })]);
         expect(await svc.handleStripeEvent(1, { ...ev("customer.subscription.updated", { id: "sub_u46", customer: "cus_demo1046", status }), created: nowSec() })).toBe("status updated");
         expect(await row("cus_demo1046")).toMatchObject({ status, canceledAt: null });

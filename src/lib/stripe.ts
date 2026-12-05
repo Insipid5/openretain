@@ -161,10 +161,11 @@ interface RawSub {
 
 /**
  * Subscription statuses that are not over: a paying (or about to pay) customer, and the ones Stripe holds open after
- * failed payments or a trial without a card (unpaid, paused, incomplete): a new card can still bring them back, so
- * they are not cancellations. Only canceled and incomplete_expired end a subscription.
+ * failed payments or a trial without a card (unpaid, paused): a new card can still bring them back, so they are not
+ * cancellations. `incomplete` is not here: its first payment never went through (an abandoned checkout or payment
+ * form), so it is not a customer yet, and when Stripe expires it (`incomplete_expired`) nobody cancelled anything.
  */
-export const LIVE_STATUSES = ["active", "trialing", "past_due", "unpaid", "paused", "incomplete"];
+export const LIVE_STATUSES = ["active", "trialing", "past_due", "unpaid", "paused"];
 const LIVE = LIVE_STATUSES;
 
 interface RawCustomer {

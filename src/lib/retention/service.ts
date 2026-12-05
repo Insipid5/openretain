@@ -121,7 +121,7 @@ export async function upsertCustomer(
   return row?.id ?? (await customerIdByStripe(workspaceId, c.id))!;
 }
 
-/** Paying (or about to pay) before held open after failed payments (unpaid, paused, incomplete). */
+/** Paying (or about to pay) before held open after failed payments (unpaid, paused). */
 const statusRank = (status: string) => (["active", "trialing", "past_due"].includes(status) ? 0 : 1);
 
 /**
@@ -585,8 +585,13 @@ async function applyEventUpdate(customerId: number, kind: EventKind, ev: StripeE
   return rows.length > 0;
 }
 
-/** Subscription statuses that are over: the payload of an update can already say so. */
-const ENDED_STATUSES = ["canceled", "incomplete_expired"];
+/**
+ * Subscription statuses that are over: the payload of an update can already say so. `incomplete_expired` is not one:
+ * a subscription whose first payment never went through (an abandoned checkout) was never live, so its expiry is not a
+ * cancellation (see subscriptionEvent).
+ */
+const ENDED_STATUSES = ["canceled"];
+const NEVER_STARTED = ["incomplete", "incomplete_expired"];
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
@@ -711,7 +716,14 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   const db = await getDb();
   const o = ev.data.object;
   const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
-  const payloadEnded = ev.type === "customer.subscription.deleted" || ENDED_STATUSES.includes(str(o.status) ?? "");
+  const payloadStatus = str(o.status) ?? "";
+  // An abandoned checkout (incomplete, then incomplete_expired) never started: it is not a customer, and its expiry
+  // dates no cancellation. Only a row that was live before can be ended by it (with a key, when Stripe has no live
+  // subscription left); without a key the payload of a subscription that never started changes nothing.
+  const neverStarted = NEVER_STARTED.includes(payloadStatus);
+  const wasLive = Boolean(cust && LIVE_STATUSES.includes(cust.status));
+  const payloadEnded =
+    (ev.type === "customer.subscription.deleted" && (!neverStarted || wasLive)) || ENDED_STATUSES.includes(payloadStatus) || (payloadStatus === "incomplete_expired" && wasLive);
   const ended = payloadEnded ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
   const stripe = await stripeFor(workspaceId);
   if (stripe) {
@@ -724,6 +736,8 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
     if (r.kind === "none") return "ignored: no live subscription";
     if (r.kind === "ended") {
       if (r.before.status === "canceled") return r.dated ? "cancellation date recorded" : "already ended";
+      // A row written by 0.2.0 for a checkout that never completed: no subscription ever ran, so nothing ended.
+      if (NEVER_STARTED.includes(r.before.status) && !r.dated) return "ignored: subscription never started (first payment not completed)";
       const lost = await db
         .update(failedPayments)
         .set({ status: "lost", resolvedAt: new Date() })
@@ -749,6 +763,8 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   }
   // No Stripe key saved: the payload is all there is, ordered by the created time of the last subscription event.
   if (!cust) return "unknown customer";
+  // The payload knows one subscription only: one that never started can neither end nor change this customer.
+  if (neverStarted) return "ignored: subscription never started (first payment not completed)";
   if (supersededFor("sub", ev, cust)) return STALE;
   if (ended) {
     if (cust.status === "canceled" && cust.canceledAt && cust.endedSubscriptionId === ended.subscriptionId) return "already ended";
