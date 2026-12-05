@@ -1132,3 +1132,27 @@ describe("Stripe customer import under trouble (v2 review round 2, P1 2)", () =>
   });
 });
 
+
+describe("workspace export (docs/uninstall.md)", () => {
+  it("holds every customer, session, failed payment and timeline event of the workspace, and no secret", async () => {
+    const { workspaceExport, EXPORT_FORMAT } = await import("@/lib/export");
+    const { count } = await import("drizzle-orm");
+    const n = async (table: typeof S.customers | typeof S.cancelSessions | typeof S.failedPayments | typeof S.events) => (await db.select({ n: count() }).from(table).where(eq(table.workspaceId, ws)))[0]!.n;
+    // A link hash on the failed payments, so the test proves it is dropped.
+    await db.update(S.failedPayments).set({ linkHash: "f".repeat(64) }).where(eq(S.failedPayments.workspaceId, ws));
+    const data = await workspaceExport(ws);
+    expect(data.format).toBe(EXPORT_FORMAT);
+    expect(data.customers).toHaveLength(await n(S.customers));
+    expect(data.cancelSessions).toHaveLength(await n(S.cancelSessions));
+    expect(data.failedPayments).toHaveLength(await n(S.failedPayments));
+    expect(data.timeline).toHaveLength(await n(S.events));
+    expect(data.members.some((m) => m.email === "owner@example.com" && m.role === "owner")).toBe(true);
+    const sessionIds = (await db.select({ id: S.cancelSessions.id }).from(S.cancelSessions).where(eq(S.cancelSessions.workspaceId, ws))).map((r) => r.id);
+    const text = JSON.stringify(data);
+    for (const id of sessionIds.slice(0, 20)) expect(text).not.toContain(id);
+    for (const key of ["passwordHash", "tokenHash", "linkHash", "cardLinkHash", "totpSecret", "linkNonce", "payload"]) expect(text).not.toContain(`"${key}"`);
+    expect(text).not.toContain("f".repeat(64));
+    // Only this workspace.
+    expect(data.customers.every((c) => c.workspaceId === ws)).toBe(true);
+  });
+});

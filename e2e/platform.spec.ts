@@ -164,4 +164,24 @@ test.describe("password install", () => {
     // It went through, so it left the Failed filter.
     await expect(buttons).toHaveCount(before - 1);
   });
+
+  test("an owner downloads the whole workspace as JSON, without secrets; signed out it is refused", async ({ page, playwright, baseURL }) => {
+    const anon = await playwright.request.newContext({ baseURL });
+    expect((await anon.get("/api/export?kind=workspace")).status()).toBe(401);
+    await anon.dispose();
+    await signInToOverview(page);
+    await page.goto("/settings");
+    await expect(page.getByTestId("workspace-export").getByRole("link", { name: "Download the workspace export (JSON)" })).toHaveAttribute("href", "/api/export?kind=workspace");
+    const res = await page.request.get("/api/export?kind=workspace");
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-disposition"]).toMatch(/openretain-workspace-\d+-\d{4}-\d{2}-\d{2}\.json/);
+    const data = await res.json();
+    expect(data.format).toBe("openretain.workspace-export.v1");
+    expect(data.customers.length).toBeGreaterThan(0);
+    expect(data.cancelSessions.length).toBeGreaterThan(0);
+    expect(data.cancelSessions[0].ref).toBeTruthy();
+    expect(data.cancelSessions[0].id).toBeUndefined();
+    const text = JSON.stringify(data);
+    for (const secret of ["passwordHash", "tokenHash", "linkHash", "cardLinkHash", "totpSecret", "linkNonce", "secretKey", "webhookSecret"]) expect(text).not.toContain(`"${secret}"`);
+  });
 });

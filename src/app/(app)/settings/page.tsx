@@ -8,6 +8,7 @@ import { workspaces } from "@/db/schema";
 import { requireViewer } from "@/lib/auth";
 import { currencyStatus, getInstance } from "@/lib/data";
 import { env } from "@/lib/env";
+import { brand } from "@/config/brand";
 import { PICKER_ENABLED } from "@/themes/registry";
 import { currentTheme } from "@/themes/server";
 
@@ -24,7 +25,7 @@ export default async function SettingsPage() {
     .join(", ");
   return (
     <>
-      <PageHeader editable title="Settings" description="Appearance for this browser, currencies for reports, and workspaces." />
+      <PageHeader editable title="Settings" description="Appearance for this browser, currencies for reports, workspaces, and an export of everything." />
       <div className="grid gap-5">
         {PICKER_ENABLED ? (
           <Panel>
@@ -58,6 +59,26 @@ export default async function SettingsPage() {
             </Panel>
           ) : null}
         </div>
+        <Panel id="export" className="scroll-mt-6" data-testid="workspace-export">
+          <PanelHeader
+            title="Export everything"
+            description="Every customer, cancel-flow session, answer, offer, failed payment, timeline event, flow and setting of this workspace in one JSON file. Keys, secrets and link hashes are left out. Use it to keep a copy, move to another tool, or before you uninstall."
+          />
+          <PanelBody>
+            <p className="text-[13.5px] text-fg-2">
+              {v.canEdit ? (
+                <a href="/api/export?kind=workspace" download className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                  Download the workspace export (JSON)
+                </a>
+              ) : (
+                "Owners and admins can download it."
+              )}{" "}
+              <a href={`${brand.repo}/blob/main/docs/uninstall.md`} target="_blank" rel="noreferrer" className="underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                Uninstalling OpenRetain ↗
+              </a>
+            </p>
+          </PanelBody>
+        </Panel>
       </div>
     </>
   );

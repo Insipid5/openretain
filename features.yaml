@@ -502,6 +502,17 @@ features:
     tests:
       - {path: tests/reconcile.test.ts, pattern: "latest decision only"}
       - {path: tests/reconcile.integration.test.ts, pattern: "writes nothing"}
+  - id: workspace-export
+    title: Export everything and leave cleanly
+    claim: "one JSON file with every customer, cancel-flow session, failed payment, timeline event, flow and setting of a workspace (keys, secrets and link hashes left out), and an uninstall guide: every offer a customer accepted is an ordinary Stripe setting that keeps working without OpenRetain"
+    status: shipped
+    evidence:
+      - {path: src/lib/export.ts, pattern: "export async function workspaceExport"}
+      - {path: src/app/api/export/route.ts, pattern: "await workspaceExport"}
+      - {path: docs/uninstall.md, pattern: "What keeps working without OpenRetain"}
+    tests:
+      - {path: tests/platform.integration.test.ts, pattern: "holds every customer, session, failed payment and timeline event"}
+      - {path: e2e/platform.spec.ts, pattern: "an owner downloads the whole workspace as JSON"}
 never_say:
   - "AI-powered"
   - "guaranteed"

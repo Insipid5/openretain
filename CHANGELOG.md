@@ -43,6 +43,9 @@ Trust and reliability:
   email), and [docs/stripe-dunning.md](docs/stripe-dunning.md) explains how the two stay out of each other's way.
 - **[docs/testing.md](docs/testing.md)**: every suite, what it shows, the Stripe edge cases with the test for each, and
   how to run the opt-in Stripe test-mode suite.
+- **Export everything and an uninstall guide**: Settings › Export everything (`/api/export?kind=workspace`, owners and
+  admins) downloads the whole workspace as JSON without keys, secrets or link hashes; [docs/uninstall.md](docs/uninstall.md)
+  lists what keeps working in Stripe without OpenRetain, what stops, and the keys to revoke.
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue
