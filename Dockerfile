@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage build: deps -> build -> minimal runtime (Next.js standalone output).
 
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 # Version-skew protection: one deployment id per build (Railway sets these at build time).
 ARG RAILWAY_GIT_COMMIT_SHA
@@ -18,7 +18,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine AS runtime
+FROM node:25-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
