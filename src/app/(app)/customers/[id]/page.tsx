@@ -24,7 +24,7 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 import { RiskCard } from "@/components/risk";
 import { customerRisk, getCustomer } from "@/lib/data";
-import { fmtDate, fmtDateTime, money } from "@/lib/format";
+import { fmtDate, fmtDateTime, money, kpiMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +65,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   if (!data) notFound();
   const { customer: c, timeline, sessions, payments } = data;
   const saved = sessions.filter((s) => s.outcome === "saved").length;
+  // Every email the customer got: the failed-payment emails and the lifecycle ones on the timeline.
+  const recoveryEmails = payments.reduce((n, p) => n + p.emailsSent, 0);
+  const lifecycleEmails = timeline.filter((e) => ["card_expiry_email", "pause_reminder_email", "winback_email"].includes(e.type)).length;
   const name = c.name || c.email || c.stripeId;
   return (
     <>
@@ -112,11 +115,11 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         className="mb-5"
         items={[
           c.status === "canceled"
-            ? { label: "Last MRR", value: money(c.mrrCents, c.currency), sub: `ended ${fmtDate(c.canceledAt)}` }
-            : { label: "MRR", value: money(c.mrrCents, c.currency), sub: c.plan ?? undefined },
+            ? { label: "Last MRR", ...kpiMoney(c.mrrCents, c.currency), sub: `ended ${fmtDate(c.canceledAt)}` }
+            : { label: "MRR", ...kpiMoney(c.mrrCents, c.currency), sub: c.plan ?? undefined },
           { label: "Cancel flows", value: String(sessions.length), sub: `${saved} saved` },
           { label: "Failed payments", value: String(payments.length), sub: `${payments.filter((p) => p.status === "recovered").length} recovered` },
-          { label: "Emails sent", value: String(payments.reduce((n, p) => n + p.emailsSent, 0)), sub: "recovery emails" },
+          { label: "Emails sent", value: String(recoveryEmails + lifecycleEmails), sub: `${lifecycleEmails} lifecycle · ${recoveryEmails} recovery` },
         ]}
       />
       <Panel>

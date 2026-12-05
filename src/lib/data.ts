@@ -125,6 +125,17 @@ async function fxNow(): Promise<Fx> {
   return { reporting: inst.reportingCurrency, table: { base: inst.fxBase ?? inst.reportingCurrency, rates: inst.fxRates } };
 }
 
+/** Median days from a failed payment to its recovery, over recovered payments (null when there are none). */
+function medianRecoverDays(rows: { status: string; failedAt: Date; resolvedAt: Date | null }[]): number | null {
+  const d = rows
+    .filter((p) => p.status === "recovered" && p.resolvedAt)
+    .map((p) => (p.resolvedAt!.getTime() - p.failedAt.getTime()) / 86_400_000)
+    .sort((a, b) => a - b);
+  if (!d.length) return null;
+  const mid = Math.floor(d.length / 2);
+  return d.length % 2 ? d[mid]! : (d[mid - 1]! + d[mid]!) / 2;
+}
+
 /** Change of a figure vs the previous period (null without a previous value). */
 export const relChange = (cur: number, prev: number) => (prev ? (cur - prev) / Math.abs(prev) : null);
 /** Change of a rate in points (null when either side has no rate). */
@@ -176,6 +187,9 @@ export const retentionOverview = cache(async (rangeArg: RangeArg) => {
       now,
     ),
     accepted: offers.reduce((n, o) => n + o.accepted, 0),
+    prevShown: prevOffers.reduce((n, o) => n + o.shown, 0),
+    recoverDays: medianRecoverDays(payments),
+    prevRecoverDays: medianRecoverDays(prevPays.map((p) => p.fp)),
     prevAccepted: prevSessions.length ? prevOffers.reduce((n, o) => n + o.accepted, 0) : null,
     weeks: M.weekly(sessions, payments, range.from, range.to, now),
     daily: M.daily(sessions, payments, range.from, range.to, now, range.days > 120 ? "week" : "day"),
@@ -284,18 +298,38 @@ export const whyData = cache(async (rangeArg: RangeArg) => {
   return { ...result, fx, range };
 });
 
-/** The 50 customers most likely to churn next, with the reasons, and counts per level. */
-export const atRiskCustomers = cache(async (page = 1, pageSize = 50) => {
+export type RiskView = "risk" | "high" | "medium" | "watch";
+
+/**
+ * Customers most likely to churn next, 50 a page, with the reasons and counts per level. The default view is
+ * everyone at risk (high and medium); "watch" lists those with only a weak signal.
+ */
+export const atRiskCustomers = cache(async (page = 1, view: RiskView = "risk", pageSize = 50) => {
   const v = await requireViewer();
   const now = new Date();
-  const scored = (await riskInputs(v.workspaceId)).map((x) => ({ customer: x.customer, risk: riskScore(x.input, now) })).filter((x) => x.risk.score > 0);
+  const inputs = await riskInputs(v.workspaceId);
+  const scored = inputs.map((x) => ({ customer: x.customer, risk: riskScore(x.input, now) })).filter((x) => x.risk.score > 0);
   scored.sort((a, b) => b.risk.score - a.risk.score || b.customer.mrrCents - a.customer.mrrCents || a.customer.id - b.customer.id);
   const fx = await fxNow();
   const mrr = (rows: typeof scored) => rows.reduce((s, x) => s + (convertCents(x.customer.mrrCents, x.customer.currency, fx) ?? 0), 0);
   const high = scored.filter((x) => x.risk.level === "high");
   const medium = scored.filter((x) => x.risk.level === "medium");
-  const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(scored.length / pageSize)));
-  return { top: scored.slice((at - 1) * pageSize, at * pageSize), total: scored.length, page: at, pageSize, high: high.length, medium: medium.length, low: scored.length - high.length - medium.length, highMrrCents: mrr(high), mediumMrrCents: mrr(medium), currency: fx.reporting };
+  const shown = scored.filter((x) => (view === "risk" ? x.risk.level === "high" || x.risk.level === "medium" : view === "watch" ? x.risk.level === "low" : x.risk.level === view));
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(shown.length / pageSize)));
+  return {
+    top: shown.slice((at - 1) * pageSize, at * pageSize),
+    total: shown.length,
+    page: at,
+    pageSize,
+    view,
+    active: inputs.length,
+    high: high.length,
+    medium: medium.length,
+    low: scored.length - high.length - medium.length,
+    highMrrCents: mrr(high),
+    mediumMrrCents: mrr(medium),
+    currency: fx.reporting,
+  };
 });
 
 function convertCents(cents: number, currency: string, fx: Fx): number | null {

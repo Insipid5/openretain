@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_CUSTOMERS, DEMO_DAYS, demoData, demoFlows } from "@/lib/demo/seed";
 import { ADAPTIVE } from "@/db/schema";
+import { AT_RISK, riskScore } from "@/lib/retention/risk";
 
 const today = new Date("2026-12-04T12:00:00Z");
 
@@ -77,6 +78,39 @@ describe("demo data", () => {
   it("has an A/B test: two active flows on the same segment", () => {
     const active = demoFlows().filter((f) => f.status === "active" && Object.keys(f.segment).length === 0);
     expect(active).toHaveLength(2);
+  });
+});
+
+describe("demo customers look like real people", () => {
+  it("never repeat a full name", () => {
+    const d = demoData(today);
+    expect(new Set(d.people.map((p) => p.name)).size).toBe(d.people.length);
+  });
+  it("put a believable 3 to 8% of active customers at risk, in a mix of reasons", () => {
+    const d = demoData(today);
+    const since60 = today.getTime() - 60 * 86_400_000;
+    const open = new Map<number, number>();
+    for (const p of d.payments) if (p.status === "open") open.set(p.person, (open.get(p.person) ?? 0) + 1);
+    const last = new Map<number, { at: Date; outcome: string | null; offerKind: string | null }>();
+    const down = new Map<number, Date>();
+    for (const s of [...d.sessions].sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())) {
+      if (s.startedAt.getTime() < since60 - 30 * 86_400_000) continue;
+      last.set(s.person, { at: s.startedAt, outcome: s.outcome, offerKind: s.offerKind });
+      if (s.outcome === "saved" && s.offerKind === "switch_plan") down.set(s.person, s.startedAt);
+    }
+    const active = d.people.map((p, i) => ({ p, i })).filter(({ p }) => p.status !== "canceled");
+    const scored = active.map(({ p, i }) =>
+      riskScore(
+        { status: p.status, customerSince: p.customerSince, openFailedPayments: open.get(i) ?? 0, cardExpMonth: p.cardExpMonth, cardExpYear: p.cardExpYear, pauseResumesAt: p.pauseResumesAt, discountEndsAt: p.discountEndsAt, lastAttempt: last.get(i) ?? null, downgradedAt: down.get(i) ?? p.downgradedAt ?? null },
+        today,
+      ),
+    );
+    const atRisk = scored.filter((r) => r.score >= AT_RISK);
+    expect(atRisk.length / active.length).toBeGreaterThan(0.03);
+    expect(atRisk.length / active.length).toBeLessThan(0.08);
+    expect(atRisk.some((r) => r.level === "high")).toBe(true);
+    const patterns = new Set(atRisk.map((r) => r.reasons.map((x) => x.key).join("+")));
+    expect(patterns.size).toBeGreaterThanOrEqual(6);
   });
 });
 

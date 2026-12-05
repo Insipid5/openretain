@@ -8,7 +8,7 @@ import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { DunningEditor } from "@/components/settings-forms";
 import { requireViewer } from "@/lib/auth";
 import { ptsChange, recoveryData, relChange } from "@/lib/data";
-import { fmtDay, integer, money } from "@/lib/format";
+import { fmtDay, integer, kpiMoney } from "@/lib/format";
 import { MoneyCell } from "@/components/ui/money";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
@@ -46,9 +46,9 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
       <KpiGrid
         className="mb-5"
         items={[
-          { label: "Recovered", value: money(t.recoveredCents, cur), delta: rel(t.recoveredCents, p?.recoveredCents), vs, sub: `${integer(t.recovered)} payments`, hint: "Every failed invoice from this period that was paid later, by any means." },
+          { label: "Recovered", ...kpiMoney(t.recoveredCents, cur), delta: rel(t.recoveredCents, p?.recoveredCents), vs, sub: `${integer(t.recovered)} payments`, hint: "Every failed invoice from this period that was paid later, by any means." },
           { label: "Recovery rate", value: pct(t.recoveryRate), delta: ptsChange(t.recoveryRate, p?.recoveryRate ?? null), deltaKind: "pts", vs, sub: `of ${integer(t.recovered + t.lost)} closed`, hint: "Recovered ÷ (recovered + lost). Open payments are left out until they settle." },
-          { label: "Still open", value: money(t.atRiskCents, cur), delta: rel(t.atRiskCents, p?.atRiskCents), goodWhen: "down", vs, sub: `${integer(t.open)} payments`, hint: "Stripe is still retrying these, and recovery emails are going out." },
+          { label: "Still open", ...kpiMoney(t.atRiskCents, cur), delta: rel(t.atRiskCents, p?.atRiskCents), goodWhen: "down", vs, sub: `${integer(t.open)} payments`, hint: "Stripe is still retrying these, and recovery emails are going out." },
           { label: "Lost", value: integer(t.lost), delta: rel(t.lost, p?.lost), goodWhen: "down", vs, sub: "ended unpaid", hint: "The subscription ended after its last retry without a payment." },
         ]}
       />
@@ -70,12 +70,12 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
               ),
             }}
             columns={[
-              { key: "customer", label: "Customer", width: "20%" },
-              { key: "failed", label: "Failed", hideOnMobile: true, width: "11%" },
-              { key: "why", label: "Why", hideOnMobile: true },
-              { key: "emails", label: "Emails", numeric: true, hideOnMobile: true, width: "8%" },
-              { key: "status", label: "Status", width: "20%" },
-              { key: "amount", label: "Amount", numeric: true, width: "13%" },
+              { key: "customer", label: "Customer", width: "20%", wrap: true },
+              { key: "failed", label: "Failed", hideBelow: "2xl", width: "11%" },
+              { key: "why", label: "Why", hideBelow: "4xl" },
+              { key: "emails", label: "Emails", numeric: true, hideBelow: "3xl", width: "8%" },
+              { key: "status", label: "Status", width: "20%", wrap: true },
+              { key: "amount", label: "Amount", numeric: true, width: "13%", wrap: true, className: "@xl:whitespace-nowrap" },
             ]}
             rows={rows.map(({ fp, name, email, customerId }) => ({
               id: fp.id,
@@ -90,7 +90,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
                   ),
                   sort: (name || email || "").toLowerCase(),
                 },
-                failed: { node: <span className="text-muted">{fmtDay(fp.failedAt)}</span>, sort: fp.failedAt.getTime() },
+                failed: { node: <span className="text-muted num">{fmtDay(fp.failedAt)}</span>, sort: fp.failedAt.getTime() },
                 why: (
                   <span className="block max-w-[34ch] truncate text-fg-2" title={fp.failureReason ?? undefined}>
                     {fp.failureReason ?? "–"}
@@ -99,9 +99,9 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
                 emails: { node: fp.emailsSent, sort: fp.emailsSent },
                 status: {
                   node: (
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <StatusBadge status={fp.status} />
-                      {fp.resolvedAt && fp.status === "recovered" ? <span className="text-[12px] text-muted">{afterDays(fp.failedAt, fp.resolvedAt)}</span> : null}
+                      {fp.resolvedAt && fp.status === "recovered" ? <span className="text-[12px] whitespace-nowrap text-muted">{afterDays(fp.failedAt, fp.resolvedAt)}</span> : null}
                     </span>
                   ),
                   sort: fp.status,

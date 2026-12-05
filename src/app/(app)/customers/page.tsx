@@ -10,8 +10,9 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { KpiGrid } from "@/components/kpi";
 import { RiskMeter } from "@/components/risk";
 import { requireViewer } from "@/lib/auth";
-import { atRiskCustomers, currencyStatus, listCustomers } from "@/lib/data";
-import { fmtDate, integer, money, relativeTime } from "@/lib/format";
+import { atRiskCustomers, currencyStatus, listCustomers, type RiskView } from "@/lib/data";
+import { AT_RISK, HIGH_RISK } from "@/lib/retention/risk";
+import { fmtDate, integer, money, relativeTime, kpiMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   await requireViewer();
   const sp = await searchParams;
   const pageArg = Number(sp.page ?? 1);
-  if (sp.view === "at-risk") return <AtRisk page={pageArg} />;
+  if (sp.view === "at-risk") return <AtRisk page={pageArg} level={String(sp.level ?? "risk")} />;
   const q = String(sp.q ?? "").slice(0, 80);
   const status = String(sp.status ?? "");
   const [{ rows, total, page, pageSize }, { reporting }] = await Promise.all([listCustomers(q, status, pageArg), currencyStatus()]);
@@ -92,12 +93,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
               : { title: "No customers yet", children: "Customers appear when they open a cancel flow or Stripe reports a failed payment.", action: <Link href="/install" className="text-[13px] font-medium text-fg underline decoration-border-strong underline-offset-[3px]">Open Install</Link> }
           }
           columns={[
-            { key: "customer", label: "Customer", width: "30%" },
-            { key: "plan", label: "Plan", hideOnMobile: true, width: "16%" },
-            { key: "status", label: "Status", width: "16%" },
-            { key: "mrr", label: "MRR", numeric: true, width: "13%" },
-            { key: "flows", label: "Cancel flows", numeric: true, hideOnMobile: true, width: "10%" },
-            { key: "last", label: "Last activity", hideOnMobile: true, align: "right", width: "15%" },
+            { key: "customer", label: "Customer", width: "30%", wrap: true },
+            { key: "plan", label: "Plan", hideBelow: "3xl", width: "16%" },
+            { key: "status", label: "Status", hideBelow: "md", width: "16%" },
+            { key: "mrr", label: "MRR", numeric: true, width: "13%", wrap: true, className: "@xl:whitespace-nowrap" },
+            { key: "flows", label: "Cancel flows", numeric: true, hideBelow: "3xl", width: "10%" },
+            { key: "last", label: "Last activity", hideBelow: "lg", align: "right", width: "15%" },
           ]}
           rows={rows.map(({ c, lastAt, flows }) => ({
             id: c.id,
@@ -108,7 +109,8 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                     <Link href={`/customers/${c.id}`} className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
                       {c.name || c.email || c.stripeId}
                     </Link>
-                    <span className="block max-w-[260px] truncate text-[12px] text-muted max-sm:max-w-[150px]">{c.email}</span>
+                    <span className="block max-w-[260px] truncate text-[12px] text-muted max-sm:max-w-[48vw]">{c.email}</span>
+                    <StatusBadge status={c.status} className="mt-1 @md:hidden" />
                   </span>
                 ),
                 sort: (c.name || c.email || c.stripeId).toLowerCase(),
@@ -135,13 +137,25 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   );
 }
 
-async function AtRisk({ page: pageArg }: { page: number }) {
-  const { top, total, page, pageSize, high, medium, low, highMrrCents, mediumMrrCents, currency } = await atRiskCustomers(pageArg);
+const LEVEL_TONE = { high: "bad", medium: "warn", low: "neutral", none: "neutral" } as const;
+const VIEWS: { id: RiskView; label: string }[] = [
+  { id: "risk", label: "At risk" },
+  { id: "high", label: "High" },
+  { id: "medium", label: "Medium" },
+  { id: "watch", label: "Watch" },
+];
+
+async function AtRisk({ page: pageArg, level }: { page: number; level: string }) {
+  const view: RiskView = VIEWS.some((v) => v.id === level) ? (level as RiskView) : "risk";
+  const { top, total, page, pageSize, high, medium, low, active, highMrrCents, mediumMrrCents, currency } = await atRiskCustomers(pageArg, view);
+  const count: Record<RiskView, number> = { risk: high + medium, high, medium, watch: low };
+  const href = (v: RiskView, p = 1) => `/customers?view=at-risk${v !== "risk" ? `&level=${v}` : ""}${p > 1 ? `&page=${p}` : ""}`;
+  const share = active ? (high + medium) / active : 0;
   return (
     <>
       <PageHeader
         title="Customers"
-        description="The customers most likely to churn next, scored 0–100 from failed payments, expiring cards, discounts and pauses that end soon, recent cancel attempts, downgrades and tenure."
+        description="The customers most likely to churn next, scored 0–100 from failed payments, expired cards, discounts and pauses that end soon, recent cancel attempts, downgrades and tenure. One weak signal only puts a customer on the watch list."
       />
       <nav aria-label="Status" className="mb-4 flex flex-wrap gap-1.5">
         {STATUSES.map((s) => (
@@ -157,28 +171,41 @@ async function AtRisk({ page: pageArg }: { page: number }) {
       <KpiGrid
         className="mb-5"
         items={[
-          { label: "High risk", value: integer(high), sub: "score 50 or more", hint: "Several signals at once, usually a failing payment plus an expiring card or a recent cancel attempt." },
-          { label: "MRR at high risk", short: "High-risk MRR", value: money(highMrrCents, currency), sub: `${currency} per month` },
-          { label: "Medium risk", value: integer(medium), sub: "score 25 to 49" },
-          { label: "Watch", value: integer(low), sub: `${money(mediumMrrCents, currency)} MRR at medium risk`, hint: "Customers with one small signal, like a new sign-up or a discount that ends next month." },
+          {
+            label: "At risk",
+            value: integer(high + medium),
+            sub: `${(share * 100).toFixed(1)}% of ${integer(active)} active customers`,
+            hint: `A score of ${AT_RISK} or more: a failing payment or an expired card on its own, otherwise two signals at once.`,
+          },
+          { label: "MRR at risk", short: "MRR at risk", ...kpiMoney(highMrrCents + mediumMrrCents, currency), sub: `${money(highMrrCents, currency)} of it at high risk` },
+          { label: "High risk", value: integer(high), sub: `score ${HIGH_RISK} or more`, hint: "Several signals at once, usually a failing payment on a card that has expired." },
+          { label: "Watch", value: integer(low), sub: "one weak signal, not at risk yet", hint: "A new sign-up, a discount or pause that ends soon, a card that expires this month, one cancel click: worth a look, not an alarm." },
         ]}
       />
       <Panel className="pt-1">
         <PanelHeader
-          title="Customers at risk"
-          description="Highest score first. Points: payment failing 35 · card expired 25 or expiring 20 · kept by a discount that ends soon 25 · pause ending 20 · cancel attempt in 60 days 15 · downgrade 15 · new customer 10."
+          title={view === "watch" ? "Watch list" : view === "high" ? "High risk" : view === "medium" ? "Medium risk" : "Customers at risk"}
+          description={`Highest score first. Points: payment failing 40 · card expired 30 or expiring 15 · kept by a discount that ends soon 20 · pause ending 15 · cancel attempt in 60 days 15 · downgrade 15 · new customer 10. At risk from ${AT_RISK}, high from ${HIGH_RISK}.`}
         />
+        <nav aria-label="Risk level" className="flex flex-wrap gap-1.5 px-5 pb-3">
+          {VIEWS.map((v) => (
+            <Link key={v.id} href={href(v.id)} aria-current={view === v.id ? "true" : undefined} className={cn(chip(view === v.id), "h-7 px-2.5 text-[12.5px]")} data-testid={`risk-view-${v.id}`}>
+              {v.label}
+              <span className={cn("num", view === v.id ? "opacity-80" : "text-muted")}>{integer(count[v.id])}</span>
+            </Link>
+          ))}
+        </nav>
         <DataTable
           caption="Customers at risk"
           testId="at-risk"
           initialSort={{ key: "score", dir: "desc" }}
-          empty={{ title: "Nobody is at risk right now", children: "No failing payments, expiring cards, ending discounts or recent cancel attempts among active customers.", icon: <ShieldCheck /> }}
+          empty={{ title: view === "watch" ? "Nobody on the watch list" : "Nobody is at risk right now", children: "No failing payments, expired cards, ending discounts or recent cancel attempts among active customers.", icon: <ShieldCheck /> }}
           columns={[
-            { key: "customer", label: "Customer", width: "22%" },
-            { key: "score", label: "Risk", numeric: true, width: "12%" },
-            { key: "why", label: "Why", hideOnMobile: true, sortable: false, wrap: true },
-            { key: "plan", label: "Plan", hideOnMobile: true, width: "11%" },
-            { key: "mrr", label: "MRR", numeric: true, width: "13%" },
+            { key: "customer", label: "Customer", wrap: true },
+            { key: "score", label: "Risk", numeric: true },
+            { key: "why", label: "Why", hideBelow: "xl", sortable: false, wrap: true },
+            { key: "plan", label: "Plan", hideBelow: "3xl" },
+            { key: "mrr", label: "MRR", numeric: true, wrap: true, className: "@xl:whitespace-nowrap" },
           ]}
           rows={top.map(({ customer: c, risk }) => ({
             id: c.id,
@@ -189,16 +216,16 @@ async function AtRisk({ page: pageArg }: { page: number }) {
                     <Link href={`/customers/${c.id}`} className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
                       {c.name || c.email || c.stripeId}
                     </Link>
-                    <span className="block max-w-[170px] truncate text-[12px] text-muted sm:hidden">{risk.reasons[0]?.label}</span>
+                    <span className="block max-w-[40vw] truncate text-[12px] text-muted @xl:hidden">{risk.reasons.map((r) => r.label).join(" · ")}</span>
                   </span>
                 ),
                 sort: (c.name || c.email || c.stripeId).toLowerCase(),
               },
               score: { node: <RiskMeter score={risk.score} level={risk.level} />, sort: risk.score },
               why: (
-                <span className="flex max-w-[420px] flex-wrap gap-1">
+                <span className="flex max-w-[460px] flex-wrap gap-1">
                   {risk.reasons.map((r) => (
-                    <Badge key={r.label} tone={r.points >= 25 ? "bad" : r.points >= 15 ? "warn" : "neutral"}>
+                    <Badge key={r.label} tone={LEVEL_TONE[risk.level]}>
                       {r.label}
                     </Badge>
                   ))}
@@ -209,7 +236,7 @@ async function AtRisk({ page: pageArg }: { page: number }) {
             },
           }))}
         />
-        <Pager page={page} pageSize={pageSize} total={total} href={(p) => `/customers?view=at-risk${p > 1 ? `&page=${p}` : ""}`} />
+        <Pager page={page} pageSize={pageSize} total={total} href={(p) => href(view, p)} />
       </Panel>
     </>
   );

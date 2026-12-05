@@ -46,7 +46,7 @@ export function RiskCard({ risk }: { risk: Risk }) {
         <ul className="flex flex-wrap gap-1.5">
           {risk.reasons.map((r) => (
             <li key={r.label}>
-              <Badge tone={r.points >= 25 ? "bad" : r.points >= 15 ? "warn" : "neutral"}>
+              <Badge tone={risk.level === "high" ? "bad" : risk.level === "medium" ? "warn" : "neutral"}>
                 {r.label} <span className="opacity-70 num">+{r.points}</span>
               </Badge>
             </li>

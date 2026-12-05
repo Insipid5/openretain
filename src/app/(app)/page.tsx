@@ -1,5 +1,6 @@
-import { DoorOpen, Gift, MessageSquareText, TriangleAlert } from "lucide-react";
+import { CalendarX2, DoorOpen, Gift, MessageSquareText, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { chartWeekly } from "@/components/charts/buckets";
 import { DailyChart } from "@/components/charts/daily-chart";
 import { KpiGrid } from "@/components/kpi";
 import { PageHeader } from "@/components/shell/page-header";
@@ -12,7 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
 import { ptsChange, relChange, retentionOverview } from "@/lib/data";
-import { fmtDateTime, integer, money, moneyCell } from "@/lib/format";
+import { fmtDateTime, integer, money, moneyCell, kpiMoney } from "@/lib/format";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
 import { CHART_STYLE } from "@/themes/registry";
@@ -27,7 +28,7 @@ const OFFER_LABEL: Record<string, string> = { discount: "Discount", pause: "Paus
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = resolveRange(await searchParams);
-  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, daily, reasons, offers, recent }, { theme }, { OverviewHero }] = await Promise.all([
+  const [{ fx, started, totals: t, previous: p, accepted, prevAccepted, prevShown, recoverDays, prevRecoverDays, daily, reasons, offers, recent }, { theme }, { OverviewHero }] = await Promise.all([
     retentionOverview(range),
     currentTheme(),
     themeSlots(),
@@ -66,7 +67,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const chart = (
     <Panel>
       <PanelHeader
-        title={range.days > 120 ? "Week by week" : "Day by day"}
+        title={chartWeekly(daily, range.days > 120).weekly ? "Week by week" : "Day by day"}
         description={`${integer(t.saved)} customers kept and ${integer(t.canceled)} cancelled; ${integer(t.recovered)} failed payments recovered.`}
       />
       <div className="pb-4">
@@ -75,39 +76,48 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     </Panel>
   );
 
+  // The slip already prints MRR saved, save rate, attempts, recoveries and the money at risk: the cards add
+  // what it does not have.
+  const perSave = t.saved ? t.savedMrrCents / t.saved : null;
+  const prevPerSave = p.saved ? p.savedMrrCents / p.saved : null;
+  const takeRate = shown ? accepted / shown : null;
+  const prevTake = prevShown && prevAccepted !== null ? prevAccepted / prevShown : null;
+  const days = (d: number | null) => (d === null ? "–" : `${d < 10 ? d.toFixed(1) : Math.round(d)} ${d === 1 ? "day" : "days"}`);
   const kpis = (
     <KpiGrid
+      columns={3}
       items={[
         {
-          label: "MRR saved",
-          value: money(t.savedMrrCents, cur),
-          delta: rel(t.savedMrrCents, p.savedMrrCents),
+          label: "MRR per save",
+          ...(perSave === null ? { value: "–" } : kpiMoney(perSave, cur)),
+          delta: perSave !== null && prevPerSave !== null && hasPrev ? relChange(perSave, prevPerSave) : null,
           vs,
-          testId: "saved-mrr",
-          hint: "MRR still billed after the offer: discounts at the discounted price, pauses and trials at the price they resume at, “talk to us” clicks at zero.",
+          testId: "mrr-per-save",
+          hint: "MRR saved ÷ customers kept: what one save is worth a month, after the offer.",
         },
         {
-          label: "Save rate",
-          value: pct(t.saveRate),
-          delta: ptsChange(t.saveRate, p.saveRate),
+          label: "Offers shown",
+          value: integer(shown),
+          delta: hasPrev && prevShown ? relChange(shown, prevShown) : null,
+          goodWhen: "neutral",
+          vs,
+          hint: "Cancel flows in this range that showed a save offer (discount, pause, plan switch, longer trial or a call).",
+        },
+        {
+          label: "Offer take rate",
+          value: pct(takeRate),
+          delta: hasPrev ? ptsChange(takeRate, prevTake) : null,
           deltaKind: "pts",
           vs,
-          hint: "Customers kept out of those who decided: saved ÷ (saved + cancelled). Abandoned visits are not decisions.",
-        },
-        { label: "Cancel attempts", value: integer(t.sessions), delta: rel(t.sessions, p.sessions), goodWhen: "down", vs, hint: "Customers who clicked Cancel and opened a cancel flow." },
-        {
-          label: "Offers accepted",
-          value: integer(accepted),
-          delta: hasPrev && prevAccepted !== null ? relChange(accepted, prevAccepted) : null,
-          vs,
-          hint: `Save offers taken (discount, pause, plan switch, longer trial, a call): ${integer(accepted)} of ${integer(shown)} shown.`,
+          hint: `Offers taken ÷ offers shown: ${integer(accepted)} of ${integer(shown)}.`,
         },
         {
-          label: "Payments recovered",
-          value: money(t.recoveredCents, cur),
-          delta: rel(t.recoveredCents, p.recoveredCents),
+          label: "Failed payments",
+          value: integer(t.failed),
+          delta: rel(t.failed, p.failed),
+          goodWhen: "down",
           vs,
-          hint: "Failed invoices from this period that were paid later: by a Stripe retry, a new card or a recovery email.",
+          hint: "Invoices that failed in this range, recovered or not.",
         },
         {
           label: "Recovery rate",
@@ -117,8 +127,15 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           vs,
           hint: "Recovered ÷ (recovered + lost), over failed payments that are closed. Open ones are left out until they settle.",
         },
-        { label: "At-risk revenue", short: "At risk", value: money(t.atRiskCents, cur), delta: rel(t.atRiskCents, p.atRiskCents), goodWhen: "down", vs, hint: `${integer(t.open)} failed payments from this period are still open.` },
-        { label: "Abandoned", value: integer(t.abandoned), delta: rel(t.abandoned, p.abandoned), goodWhen: "down", vs, hint: "Cancel flows closed without a decision for two hours. The subscription stays as it was." },
+        {
+          label: "Days to recover",
+          short: "To recover",
+          value: days(recoverDays),
+          delta: hasPrev && recoverDays !== null && prevRecoverDays ? relChange(recoverDays, prevRecoverDays) : null,
+          goodWhen: "down",
+          vs,
+          hint: "Median time from a failed payment to its recovery, over the payments recovered in this range.",
+        },
       ]}
     />
   );
@@ -155,8 +172,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         empty={{ title: "No offers shown yet", children: "Each answer in a cancel flow can lead to an offer: a discount, a pause, a plan switch or a call.", icon: <Gift /> }}
         columns={[
           { key: "offer", label: "Offer" },
-          { key: "shown", label: "Shown", numeric: true, hideOnMobile: true },
-          { key: "accepted", label: "Accepted", numeric: true },
+          { key: "shown", label: "Shown", numeric: true, hideBelow: "lg" },
+          { key: "accepted", label: "Accepted", numeric: true, hideBelow: "md" },
           { key: "rate", label: "Rate", numeric: true },
           { key: "kept", label: "MRR kept", numeric: true },
         ]}
@@ -167,7 +184,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             shown: { node: integer(o.shown), sort: o.shown },
             accepted: { node: integer(o.accepted), sort: o.accepted },
             rate: { node: pct(o.rate), sort: o.rate },
-            kept: { node: moneyCell(o.savedMrrCents, cur), sort: o.savedMrrCents },
+            // A call keeps no MRR by itself: the customer is still deciding, so a dash reads better than $0.00.
+            kept:
+              o.kind === "contact"
+                ? { node: <span className="text-muted" title="A call does not change the subscription by itself: what it keeps shows in MRR saved once the customer stays.">–</span>, sort: -1 }
+                : { node: moneyCell(o.savedMrrCents, cur), sort: o.savedMrrCents },
           },
         }))}
       />
@@ -191,9 +212,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         }}
         columns={[
           { key: "customer", label: "Customer" },
-          { key: "when", label: "When", hideOnMobile: true },
-          { key: "answer", label: "Answer", hideOnMobile: true },
-          { key: "offer", label: "Offer", hideOnMobile: true },
+          { key: "when", label: "When", hideBelow: "2xl" },
+          { key: "answer", label: "Answer", hideBelow: "3xl" },
+          { key: "offer", label: "Offer", hideBelow: "4xl" },
           { key: "outcome", label: "Outcome" },
           { key: "mrr", label: "MRR", numeric: true },
         ]}
@@ -260,6 +281,17 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             </div>
           </div>
         </Panel>
+      ) : t.sessions + t.failed === 0 ? (
+        // A range with nothing in it: say so, instead of a slip of zeros and eight $0.00 cards.
+        <Panel data-testid="empty-range">
+          <EmptyState icon={<CalendarX2 />} title={`Nothing in ${range.preset ? "the " : ""}${range.label}`} action={
+            <Button asChild variant="quiet">
+              <Link href="/">Show the last 30 days</Link>
+            </Button>
+          }>
+            No cancel flows and no failed payments in this range. Pick a later range, or go back to the last 30 days.
+          </EmptyState>
+        </Panel>
       ) : side ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)] lg:[grid-template-areas:'chart_chart'_'hero_kpis'] xl:grid-cols-[minmax(0,370px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:gap-6 xl:[grid-template-areas:'hero_chart'_'hero_kpis']">
           <div className="lg:[grid-area:hero] xl:sticky xl:top-6 xl:self-start">{hero}</div>
@@ -273,11 +305,15 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           {chart}
         </div>
       )}
-      <div className="mt-5 grid items-start gap-5 lg:grid-cols-2 xl:mt-6 xl:gap-6">
-        {why}
-        {offerTable}
-      </div>
-      <div className="mt-5 xl:mt-6">{latest}</div>
+      {started && t.sessions + t.failed === 0 ? null : (
+        <>
+          <div className="mt-5 grid items-start gap-5 xl:mt-6 xl:grid-cols-2 xl:gap-6">
+            {why}
+            {offerTable}
+          </div>
+          <div className="mt-5 xl:mt-6">{latest}</div>
+        </>
+      )}
     </>
   );
 }

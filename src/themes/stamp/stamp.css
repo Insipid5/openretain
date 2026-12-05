@@ -209,13 +209,3 @@ html:not([data-printed]) .slip[data-print] .rubber {
   --control-edge: #8d816f;
   --ring: #b1261c;
 }
-
-/* The offer is a gift, not an alert: paper with a green ledger edge, not a pink box with a red dash. */
-[data-theme="stamp"] .flow-offer {
-  background: var(--surface);
-  border: 1.5px solid color-mix(in oklab, var(--good) 45%, var(--border));
-  box-shadow: inset 0 0 0 4px color-mix(in oklab, var(--good) 6%, transparent);
-}
-[data-theme="stamp"] .flow-offer .flow-eyebrow {
-  color: var(--good);
-}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { CancelFlow } from "@/components/cancel-flow";
+import { ResultCard } from "@/components/result-card";
 import { getDb } from "@/db";
 import { customers } from "@/db/schema";
 import { isPreview, loadSession } from "@/lib/retention/service";
@@ -28,14 +29,7 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
   // The customer-facing flow is always light (it is framed inside the customer's own app), in the theme's
   // light tokens: data-theme/data-mode on the wrapper re-declare them, whatever the admin's mode is.
   if (!loaded) {
-    return (
-      <main className="flow-page" data-theme={theme} data-mode="light">
-        <section className="flow-card flow-done" role="alert">
-          <h1>This link is not valid</h1>
-          <p>Open the cancel page again from your account settings.</p>
-        </section>
-      </main>
-    );
+    return <ResultCard theme={theme} tone="bad" title="This link is not valid" body="It may have expired. Open the cancel page again from your account settings." />;
   }
   const { session, content, settings, expired } = loaded;
   const finished = session.outcome === "saved" || session.outcome === "canceled" ? session.outcome : null;

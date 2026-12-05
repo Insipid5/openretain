@@ -331,14 +331,21 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
   return offer.kind === "contact" ? { contactUrl: offer.contactUrl } : {};
 }
 
-/** The customer confirmed the cancellation: cancel at period end in Stripe. */
-export async function confirmCancel(sessionId: string): Promise<void> {
+/**
+ * The customer confirmed the cancellation: cancel at period end in Stripe. Returns the day the subscription
+ * ends, so the last screen can say until when it stays active (a preview: a month from now, like its $99 plan).
+ */
+export async function confirmCancel(sessionId: string): Promise<Date | null> {
   const { session } = await openSession(sessionId);
   await claim(sessionId);
-  if (!isPreview(sessionId)) try {
+  let endsAt: Date | null = null;
+  if (isPreview(sessionId)) {
+    endsAt = new Date();
+    endsAt.setUTCMonth(endsAt.getUTCMonth() + 1);
+  } else try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
-    await stripe.cancelAtPeriodEnd(session.subscriptionId!);
+    endsAt = await stripe.cancelAtPeriodEnd(session.subscriptionId!);
   } catch (err) {
     await unclaim(sessionId);
     throw err;
@@ -354,6 +361,7 @@ export async function confirmCancel(sessionId: string): Promise<void> {
       currency: session.currency,
     });
   }
+  return endsAt;
 }
 
 /**

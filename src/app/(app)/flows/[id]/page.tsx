@@ -10,7 +10,6 @@ import { Panel, PanelHeader } from "@/components/ui/panel";
 import { adaptiveStats, getFlow, workspaceSettings, type ArmView } from "@/lib/data";
 import { currentTheme } from "@/themes/server";
 import { integer } from "@/lib/format";
-import { pct } from "@/lib/retention/metrics";
 import { cn } from "@/lib/utils";
 import { describeSegment } from "@/lib/retention/segment";
 
@@ -110,6 +109,9 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
   );
 }
 
+/** One decimal, always: 98.1% and 1.9%, never 98.1% next to 2%. */
+const pct1 = (x: number | null) => (x === null ? "–" : `${(x * 100).toFixed(1)}%`);
+
 function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
   const lead = [...arms].sort((a, b) => b.pBest - a.pBest)[0];
   const total = arms.reduce((n, a) => n + a.shown, 0);
@@ -118,13 +120,13 @@ function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
       <h3 className="text-[14px] font-semibold text-fg">“{label}”</h3>
       <p className="mt-0.5 text-[12.5px] text-muted">
         {total ? `${integer(total)} times shown. ` : "Not shown yet: every candidate starts even. "}
-        {lead && total ? `${lead.label} leads with a ${pct(lead.pBest)} chance of being the best.` : null}
+        {lead && total ? `${lead.label} leads with a ${pct1(lead.pBest)} chance of being the best.` : null}
       </p>
-      <table className="mt-3 w-full max-w-[760px] text-[13px]">
+      <table className="mt-3 w-full table-fixed text-[13px]">
         <caption className="sr-only">Candidates for “{label}”</caption>
         <thead>
           <tr className="text-left text-muted label">
-            <th scope="col" className="py-1.5 pr-2 font-normal">
+            <th scope="col" className="w-[44%] py-1.5 pr-4 font-normal">
               Offer
             </th>
             <th scope="col" className="py-1.5 pr-2 text-right font-normal">
@@ -137,23 +139,26 @@ function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
               Rate
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              P(best)
+              <span className="max-sm:hidden">Chance it is best</span>
+              <abbr title="Chance it is best" className="no-underline sm:hidden">
+                Best
+              </abbr>
             </th>
           </tr>
         </thead>
         <tbody>
           {arms.map((a) => (
             <tr key={a.offerId} className="border-t border-border">
-              <td className="max-w-[180px] py-2 pr-2">
+              <td className="py-2 pr-4">
                 <span className="block truncate font-medium text-fg">{a.label}</span>
-                <span className="block h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+                <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden>
                   <span className={cn("block h-full rounded-full", a === lead && total ? "bg-[var(--chart-recovered)]" : "bg-border-strong")} style={{ width: `${Math.max(3, a.pBest * 100)}%` }} />
                 </span>
               </td>
               <td className="py-2 pr-2 text-right num">{integer(a.shown)}</td>
               <td className="py-2 pr-2 text-right num">{integer(a.accepted)}</td>
-              <td className="hidden py-2 pr-2 text-right num sm:table-cell">{pct(a.rate)}</td>
-              <td className="py-2 text-right font-semibold num">{pct(a.pBest)}</td>
+              <td className="hidden py-2 pr-2 text-right num sm:table-cell">{pct1(a.rate)}</td>
+              <td className="py-2 text-right font-semibold num">{pct1(a.pBest)}</td>
             </tr>
           ))}
         </tbody>

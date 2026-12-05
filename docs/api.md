@@ -148,7 +148,8 @@ cancel attempt, failed payments and the newest 100 timeline events. Unknown: `40
 ### `GET /api/v1/at-risk`
 
 Active customers most likely to churn next, highest score first (the **At risk** page). Scores are 0 to 100: `high`
-from 50, `medium` from 25. Each row is a customer with `risk`.
+from 60, `medium` from 30, `low` (the watch list: one weak signal) below that. `level=risk` (default) lists high and
+medium, `level=high`, `level=medium` or `level=watch` one level. Each row is a customer with `risk`.
 
 ```json
 {
@@ -204,7 +205,7 @@ read-only and use the same token.
 | `get_workspace` | none | `/api/v1/workspace` |
 | `get_metrics` | `range` or `from`/`to` | `/api/v1/metrics` |
 | `explain_churn_change` | `range` or `from`/`to` | `/api/v1/why` |
-| `list_at_risk_customers` | `page`, `limit` | `/api/v1/at-risk` |
+| `list_at_risk_customers` | `page`, `limit`, `level` | `/api/v1/at-risk` |
 | `list_customers` | `q`, `status`, `page`, `limit` | `/api/v1/customers` |
 | `get_customer` | `id` (required: an id or `cus_…`) | `/api/v1/customers/:id` |
 | `list_cancel_attempts` | range, `outcome`, `page`, `limit` | `/api/v1/cancel-flows` |

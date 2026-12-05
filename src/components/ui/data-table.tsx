@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
-import { isValidElement, useMemo, useState, type ReactNode } from "react";
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { EmptyState, type EmptyStateProps } from "./empty-state";
 import { Pager } from "./pager";
@@ -16,6 +16,12 @@ export interface Column {
   hint?: string;
   /** Hidden below 640 px (secondary columns), so phones keep the essentials without scrolling. */
   hideOnMobile?: boolean;
+  /**
+   * Hidden while the table's own box is narrower than this container size (Tailwind @-sizes: lg = 512px,
+   * xl = 576px, 2xl = 672px, 3xl = 768px, 4xl = 896px). Low-value columns go first, so money and status
+   * always fit without a sideways scroll.
+   */
+  hideBelow?: keyof typeof HIDE_BELOW;
   /** Cells stay on one line unless the column allows wrapping (long text, badge lists). */
   wrap?: boolean;
   /** Right-aligned without the number face (dates, relative times at the end of a row). */
@@ -34,6 +40,49 @@ export interface Cell {
 export interface Row {
   id: string | number;
   cells: Record<string, Cell | ReactNode>;
+}
+
+const HIDE_BELOW = {
+  md: "@max-md:hidden",
+  lg: "@max-lg:hidden",
+  xl: "@max-xl:hidden",
+  "2xl": "@max-2xl:hidden",
+  "3xl": "@max-3xl:hidden",
+  "4xl": "@max-4xl:hidden",
+} as const;
+
+const hideCls = (c: Column) => cn(c.hideOnMobile && "max-sm:hidden", c.hideBelow && HIDE_BELOW[c.hideBelow]);
+
+/**
+ * A table box clips sideways overflow (no scroll container, so the sticky header follows the window). Only
+ * when the columns really do not fit does it become a scroller (data-scroll), with data-more="right|left|both"
+ * so CSS fades the edge that hides columns.
+ */
+function useScrollHint<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      if (max > 1) el.dataset.scroll = "";
+      else if (!el.style.maxHeight) delete el.dataset.scroll;
+      const right = max > 1 && el.scrollLeft < max - 1;
+      const left = max > 1 && el.scrollLeft > 1;
+      const v = right && left ? "both" : right ? "right" : left ? "left" : "";
+      if (v) el.dataset.more = v;
+      else delete el.dataset.more;
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+  return ref;
 }
 
 const isCell = (c: unknown): c is Cell => typeof c === "object" && c !== null && "node" in c;
@@ -68,6 +117,7 @@ export function DataTable({
 }) {
   const [sort, setSort] = useState(initialSort ?? null);
   const [page, setPage] = useState(1);
+  const scroller = useScrollHint<HTMLDivElement>();
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const dir = sort.dir === "asc" ? 1 : -1;
@@ -91,20 +141,17 @@ export function DataTable({
 
   return (
     <>
+    <div className="@container min-w-0">
     <div
-      // Without a height cap the header sticks to the window (no scroll container on wide screens); phones scroll sideways.
-      className={cn("overscroll-x-contain", maxHeight ? "overflow-auto" : "max-xl:overflow-x-auto")}
+      ref={scroller}
+      // Without a height cap the header sticks to the window (no scroll container on wide screens). Columns
+      // drop out with the box width (hideBelow), so a sideways scroll is the exception, and it is marked.
+      className={cn("scroll-fade overscroll-x-contain", maxHeight ? "overflow-auto" : "overflow-x-clip")}
       style={maxHeight ? { maxHeight } : undefined}
       data-testid={testId}
     >
       <table className="w-full border-collapse text-[13px]">
-        {columns.some((c) => c.width) ? (
-          <colgroup>
-            {columns.map((c) => (
-              <col key={c.key} style={c.width ? { width: c.width } : undefined} className={c.hideOnMobile ? "max-sm:hidden" : undefined} />
-            ))}
-          </colgroup>
-        ) : null}
+        {/* Widths sit on the header cells, not on <col>: a hidden column must not keep its share of the width. */}
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
@@ -116,11 +163,14 @@ export function DataTable({
                   key={c.key}
                   scope="col"
                   aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}
+                  // Fixed shares only once the box is wide enough to show every column; narrower, the browser sizes them.
+                  style={c.width ? ({ "--col-w": c.width } as React.CSSProperties) : undefined}
                   className={cn(
                     "sticky top-0 z-10 border-b border-border bg-surface pt-1 pb-2 whitespace-nowrap text-muted label",
-                    i === 0 ? "pr-3 pl-5 text-left" : c.numeric || c.align === "right" ? "px-3 text-right" : "px-3 text-left",
-                    i === columns.length - 1 && "pr-5",
-                    c.hideOnMobile && "max-sm:hidden",
+                    c.width && "@4xl:w-(--col-w)",
+                    i === 0 ? "pr-3 pl-5 text-left @max-md:pl-3" : c.numeric || c.align === "right" ? "px-3 text-right" : "px-3 text-left",
+                    i === columns.length - 1 && "pr-5 @max-md:pr-3",
+                    hideCls(c),
                     c.className,
                   )}
                 >
@@ -160,11 +210,11 @@ export function DataTable({
                 const content = nodeOf(r.cells[c.key]);
                 const cls = cn(
                   "py-2.5 align-middle",
-                  i === 0 ? "pr-3 pl-5 text-left" : "px-3",
-                  i === columns.length - 1 && "pr-5",
+                  i === 0 ? "pr-3 pl-5 text-left @max-md:pl-3" : "px-3",
+                  i === columns.length - 1 && "pr-5 @max-md:pr-3",
                   c.numeric ? "text-right num text-[12.5px]" : c.align === "right" ? "text-right" : "text-left",
                   !c.wrap && "whitespace-nowrap",
-                  c.hideOnMobile && "max-sm:hidden",
+                  hideCls(c),
                   c.className,
                 );
                 return i === 0 ? (
@@ -181,6 +231,7 @@ export function DataTable({
           ))}
         </tbody>
       </table>
+    </div>
     </div>
     {pageSize ? <Pager page={at} pageSize={pageSize} total={sorted.length} onPage={setPage} /> : null}
     </>

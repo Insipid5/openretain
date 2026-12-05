@@ -150,10 +150,14 @@ export async function customerReport(ref: string) {
   };
 }
 
-/** GET /api/v1/at-risk */
+const RISK_VIEWS = ["risk", "high", "medium", "watch"] as const;
+
+/** GET /api/v1/at-risk?level=risk|high|medium|watch (default risk: high and medium). */
 export async function atRiskReport(args: Args) {
   const { page, limit } = apiPage(args);
-  const r = await atRiskCustomers(page, limit);
+  const level = str(args.level) ?? "risk";
+  if (!(RISK_VIEWS as readonly string[]).includes(level)) throw new ApiInputError(`level must be one of ${RISK_VIEWS.join(", ")}.`);
+  const r = await atRiskCustomers(page, level as (typeof RISK_VIEWS)[number], limit);
   return {
     summary: { total: r.total, high: r.high, medium: r.medium, low: r.low, highMrrCents: r.highMrrCents, mediumMrrCents: r.mediumMrrCents, currency: r.currency },
     data: r.top.map((x) => ({ ...customerJson(x.customer), risk: { score: x.risk.score, level: x.risk.level, reasons: x.risk.reasons.map((y) => ({ key: y.key, label: y.label, points: y.points })) } })),

@@ -43,7 +43,7 @@ export const MCP_TOOLS: McpTool[] = [
     name: "list_at_risk_customers",
     title: "At-risk customers",
     description: "Customers most likely to churn next, highest score first, each with a 0-100 score, a level and the reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer).",
-    inputSchema: schema(PAGE),
+    inputSchema: schema({ ...PAGE, level: { type: "string", enum: ["risk", "high", "medium", "watch"], description: "risk (default): high and medium; watch: only a weak signal." } }),
     handler: async (args) => atRiskReport(args),
   },
   {

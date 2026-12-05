@@ -27,6 +27,11 @@
   --primary: light-dark(#0d1312, #eef4f2);
   --on-primary: light-dark(#f9fbfa, #060808);
 
+  /* the cancel flow's main button: ink, so Continue / Accept offer never look like the red destructive
+     "Cancel subscription" (a workspace brand colour still overrides it) */
+  --flow-primary: var(--primary);
+  --on-flow-primary: var(--on-primary);
+
   --accent: light-dark(#d93a40, #ff6b6f);
   --on-accent: light-dark(#ffffff, #060808);
 

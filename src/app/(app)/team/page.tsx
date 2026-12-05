@@ -36,15 +36,20 @@ export default async function TeamPage() {
             empty={{ title: "No members yet", children: "The first owner is created at the first sign-in with ADMIN_PASSWORD." }}
             columns={[
               { key: "name", label: "Name" },
-              { key: "email", label: "Email" },
+              { key: "email", label: "Email", hideBelow: "lg" },
               { key: "role", label: "Role" },
-              { key: "totp", label: "2FA", hideOnMobile: true },
+              { key: "totp", label: "2FA", hideBelow: "md" },
               ...(manage ? [{ key: "actions", label: "", sortable: false }] : []),
             ]}
             rows={team.members.map((m) => ({
               id: m.id,
               cells: {
-                name: <span className="font-medium text-fg">{m.name}</span>,
+                name: (
+                  <span className="block min-w-0">
+                    <span className="font-medium text-fg">{m.name}</span>
+                    <span className="block truncate text-[12px] text-muted @lg:hidden">{m.email}</span>
+                  </span>
+                ),
                 email: m.email,
                 role: { node: <Badge tone={m.role === "owner" ? "accent" : m.role === "admin" ? "good" : "neutral"}>{m.role}</Badge>, sort: m.role },
                 totp: {
