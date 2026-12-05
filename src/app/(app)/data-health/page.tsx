@@ -8,7 +8,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
 import { Notice, Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { outgoingWebhooks, replayedEvent, setupChecks, stripeImportData, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
+import { outgoingWebhooks, replayedEvent, scheduledJobsView, setupChecks, stripeImportData, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
+import type { JobState } from "@/lib/jobs";
 import { fmtDateTime, integer, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +29,22 @@ function inTime(at: Date, now: Date): string {
   return m < 60 ? `in ${m} min` : `in ${Math.round(m / 60)} h`;
 }
 
+const JOB_STATE: Record<JobState, { tone: "good" | "warn" | "bad" | "neutral"; label: string }> = {
+  ok: { tone: "good", label: "OK" },
+  running: { tone: "neutral", label: "Running" },
+  late: { tone: "warn", label: "Late" },
+  never: { tone: "warn", label: "Never ran" },
+  failing: { tone: "bad", label: "Failed" },
+};
+
+/** "1.2 s", "340 ms", "2 min". */
+function duration(ms: number | null): string {
+  if (ms === null) return "–";
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${Math.round(ms / 60_000)} min`;
+}
+
 const FILTER_LABEL: Record<string, string> = {
   all: "All",
   failed: "Failed",
@@ -39,12 +56,13 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
   const v = await requireViewer();
   const sp = await searchParams;
   const status = (WEBHOOK_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
-  const [checks, log, replayed, imp, out] = await Promise.all([
+  const [checks, log, replayed, imp, out, jobs] = await Promise.all([
     setupChecks(),
     webhookLog(status, Number(sp.page) || 1),
     sp.replayed ? replayedEvent(Number(sp.replayed)) : null,
     stripeImportData(),
     outgoingWebhooks(),
+    scheduledJobsView(),
   ]);
   const problems = checks.filter((c) => c.status !== "ok").length;
   const now = new Date();
@@ -107,6 +125,53 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
               );
             })}
           </ul>
+        </Panel>
+
+        <Panel id="jobs" className="scroll-mt-6" data-testid="scheduled-jobs">
+          <PanelHeader
+            title="Scheduled jobs"
+            description={`What each call of /api/cron ran, install-wide. One run at a time: a call while another runs is skipped. A job that fails is shown here and the jobs after it still run; a job with no run for ${jobs.staleHours} hours is late (JOB_STALE_HOURS). /api/health/jobs answers 503 then, for an uptime monitor.`}
+          />
+          <DataTable
+            caption="Scheduled jobs"
+            initialSort={null}
+            testId="jobs-table"
+            empty={{ title: "No job yet", children: "Schedule POST /api/cron every hour.", icon: <Inbox /> }}
+            columns={[
+              { key: "job", label: "Job", width: "28%" },
+              { key: "state", label: "Status", width: "120px" },
+              { key: "last", label: "Last run", hideOnMobile: true, wrap: true },
+              { key: "duration", label: "Took", numeric: true, width: "88px", hideOnMobile: true },
+              { key: "day", label: "Last 24 h", numeric: true, width: "120px" },
+            ]}
+            rows={jobs.jobs.map((j) => ({
+              id: j.job,
+              cells: {
+                job: (
+                  <span className="grid justify-items-start">
+                    <span className="text-fg">{j.label}</span>
+                    <code className="text-[11.5px] text-muted">{j.job}</code>
+                  </span>
+                ),
+                state: {
+                  node: (
+                    <Badge tone={JOB_STATE[j.state].tone} dot>
+                      {JOB_STATE[j.state].label}
+                    </Badge>
+                  ),
+                  sort: j.state,
+                },
+                last: (
+                  <span className={cn("leading-snug [overflow-wrap:anywhere]", j.state === "failing" ? "text-bad" : "text-fg-2")} data-job-state={j.state}>
+                    {j.lastStartedAt ? fmtDateTime(j.lastStartedAt, now) : "Never"}
+                    {j.state === "failing" && j.lastError ? <span className="block text-[12px]">{j.lastError}</span> : null}
+                  </span>
+                ),
+                duration: { node: <span className="num">{duration(j.lastDurationMs)}</span>, sort: j.lastDurationMs ?? -1 },
+                day: { node: <span className="num">{`${j.runs24h} run${j.runs24h === 1 ? "" : "s"}${j.failures24h ? `, ${j.failures24h} failed` : ""}`}</span>, sort: j.failures24h },
+              },
+            }))}
+          />
         </Panel>
 
         <Panel id="import" className="scroll-mt-6" data-testid="stripe-import">

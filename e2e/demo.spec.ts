@@ -157,6 +157,9 @@ test("recoveries are split by cause, saves are followed for 180 days, and outgoi
   const outgoing = page.getByTestId("outgoing-webhooks");
   await expect(outgoing).toBeVisible();
   await expect(outgoing.getByTestId("delivery-log")).toBeVisible();
+  const jobs = page.getByTestId("scheduled-jobs");
+  await expect(jobs.getByTestId("jobs-table")).toContainText("Recovery emails");
+  await expect(page.locator('[data-check="jobs"]')).toHaveAttribute("data-status", "ok");
 
   await page.goto("/install");
   await expect(page.getByTestId("dunning-settings")).toContainText("Smart Retries");

@@ -31,6 +31,7 @@ import { deliveryLog } from "@/lib/notify/webhooks";
 import { digestInput, lastWebhookAt } from "@/lib/notify/send";
 import { buildDigest, lastWeek } from "@/lib/notify/digest";
 import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
+import { CRON_JOBS, JOB_LABELS, scheduledJobs, staleHours, type JobHealth } from "@/lib/jobs";
 
 /*
  * EVERY exported loader starts with `await requireViewer()` and filters by the viewer's workspace.
@@ -808,7 +809,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
   const v = await requireViewer();
   const db = await getDb();
   const demo = v.kind === "demo";
-  const [stripe, last, [embed], [failed], seenTypes, sync, [olderFailures], [retried], settings] = await Promise.all([
+  const [stripe, last, [embed], [failed], seenTypes, sync, [olderFailures], [retried], settings, jobs] = await Promise.all([
     connectionView(v.workspaceId, "stripe"),
     lastWebhookAt(v.workspaceId),
     db
@@ -834,6 +835,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       .from(stripeEvents)
       .where(and(eq(stripeEvents.workspaceId, v.workspaceId), eq(stripeEvents.type, "invoice.payment_failed"), eq(stripeEvents.result, "already recorded"), gte(stripeEvents.receivedAt, since(90)))),
     getSettings(v.workspaceId),
+    scheduledJobsView(),
   ]);
   const env_ = (ok: boolean) => (demo ? true : ok);
   let mail: { status: CheckStatus; detail: string };
@@ -919,8 +921,44 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
           : `Last opened by a customer ${relativeTime(embedAt)}.${embedDays! > 30 ? " Nothing for a month: check that the button still loads embed.js." : ""}`,
       fix: embedDays !== null && embedDays <= 30 ? undefined : { href: "/install", label: "Install the button" },
     },
+    jobsCheck(env_(Boolean(env.cronSecret)), jobs.jobs, jobs.staleHours),
     legacyHashCheck(legacyHashesAllowed(settings), settings.legacyHashUsedAt),
   ];
+});
+
+/** Scheduled jobs (Data health): the worst state of the jobs /api/cron runs. */
+export function jobsCheck(cronOn: boolean, jobs: JobHealth[], stale: number): SetupCheck {
+  const base = { id: "jobs", label: "Scheduled jobs", fix: { href: "/data-health#jobs", label: "Show the jobs" } };
+  if (!cronOn) return { ...base, status: "bad", detail: "Off until CRON_SECRET is set." };
+  const failing = jobs.filter((j) => j.state === "failing");
+  const late = jobs.filter((j) => j.state === "late" || j.state === "never");
+  if (failing.length) return { ...base, status: "bad", detail: `${failing.map((j) => j.label).join(", ")} failed on the last run. The error is below; the other jobs still ran.` };
+  if (late.length === jobs.length) return { ...base, status: "bad", detail: jobs.some((j) => j.lastStartedAt) ? `No run for more than ${stale} hours: check that the scheduler still calls /api/cron.` : "No run recorded yet: schedule POST /api/cron every hour." };
+  if (late.length) return { ...base, status: "warn", detail: `${late.map((j) => j.label).join(", ")} did not run for more than ${stale} hours.` };
+  const last = jobs.map((j) => j.lastStartedAt).filter((d): d is Date => d !== null).sort((a, b) => b.getTime() - a.getTime())[0];
+  return { ...base, status: "ok", fix: undefined, detail: `Every job ran${last ? ` (last run ${relativeTime(last)})` : ""} and succeeded. One run at a time: an overlapping call is skipped.` };
+}
+
+/** Data health, Scheduled jobs: each job's last run, duration and failures (install-wide; sample runs in the demo). */
+export const scheduledJobsView = cache(async () => {
+  const v = await requireViewer();
+  if (v.kind === "demo") {
+    const now = Date.now();
+    const durations: Record<string, number> = { "stripe-sync": 18_400, dunning: 1_250, lifecycle: 2_100, digest: 40, alerts: 310, "webhook-retries": 520, prune: 95 };
+    const jobs: JobHealth[] = CRON_JOBS.map((job) => ({
+      job,
+      label: JOB_LABELS[job] ?? job,
+      state: "ok",
+      lastStartedAt: new Date(now - 23 * 60_000),
+      lastFinishedAt: new Date(now - 23 * 60_000 + (durations[job] ?? 100)),
+      lastDurationMs: durations[job] ?? 100,
+      lastError: null,
+      runs24h: 24,
+      failures24h: job === "webhook-retries" ? 1 : 0,
+    }));
+    return { jobs, staleHours: staleHours(), healthy: true };
+  }
+  return scheduledJobs();
 });
 
 /**

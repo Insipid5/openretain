@@ -29,6 +29,11 @@ Trust and reliability:
 - **Usage and health signals for the at-risk score**: `POST /api/v1/customers/:id/signals` (scope `signals:write`)
   takes `last_active_at`, `usage_trend` and `health_score`. They add at most 30 points, are ignored after 45 days, and
   change nothing for customers without them ([docs/api.md](docs/api.md#post-apiv1customersidsignals)).
+- **Scheduled jobs: one run at a time, and job health**: `/api/cron` takes a lease, so an overlapping call is skipped
+  (`"skipped": true`) instead of sending emails twice; a crashed run's lease expires after 15 minutes. Each job is
+  timed and recorded; a failing job no longer stops the ones after it and the call answers `500`. Data health shows a
+  *Scheduled jobs* panel, and `GET /api/health/jobs` answers `503` when a job is late (`JOB_STALE_HOURS`, default 3),
+  failing or never ran, for an uptime monitor ([docs/operations.md](docs/operations.md#scheduled-jobs)).
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue

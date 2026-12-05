@@ -1,14 +1,37 @@
 # Operations
 
-Backups, restores, secret rotation and the emergency brake for a self-hosted OpenRetain. Every recipe below is the one
-the tests run: `scripts/backup-restore-check.mjs` (Postgres, in CI), `tests/backup-restore.test.ts` (embedded
-database), `tests/secret-rotation.test.ts`, `tests/links.integration.test.ts` and `tests/safety.integration.test.ts`.
+Scheduled jobs, backups, restores, secret rotation and the emergency brake for a self-hosted OpenRetain. Every recipe
+below is the one the tests run: `tests/jobs.integration.test.ts`, `scripts/backup-restore-check.mjs` (Postgres, in CI),
+`tests/backup-restore.test.ts` (embedded database), `tests/secret-rotation.test.ts`, `tests/links.integration.test.ts`
+and `tests/safety.integration.test.ts`.
 
+- [Scheduled jobs](#scheduled-jobs)
 - [Backups](#backups)
 - [Restoring](#restoring)
 - [Rotating secrets](#rotating-secrets)
 - [Emergency rollback](#emergency-rollback)
 - [Upgrading and rolling back a release](#upgrading-and-rolling-back-a-release)
+
+## Scheduled jobs
+
+`POST /api/cron` with `Authorization: Bearer $CRON_SECRET`, every hour, runs the jobs in this order: Stripe customer
+import, recovery emails, lifecycle emails, weekly digest, alerts, outgoing webhook retries, then log pruning (and the
+secret re-encryption during an `APP_SECRET` rotation).
+
+- **One run at a time.** A run takes a lease (a row in `job_locks`) and renews it after each job. A call that arrives
+  while another run holds it does nothing and answers `200` with `"skipped": true`, so a slow run and the next tick, or
+  two schedulers pointed at the same install, never send an email twice. A run that crashes leaves its lease to expire
+  after 15 minutes; the next call then takes it over. Tested with two runs at once on PGlite and on Postgres.
+- **A failing job does not stop the others.** Each job is timed and recorded in `job_runs` (kept 30 days). A job that
+  throws is recorded with its error, the jobs after it still run, and the call answers `500` with the failed jobs listed,
+  so the scheduler (GitHub Actions, Railway cron, a crontab with `curl --fail`) shows the failure.
+- **Seeing it.** Data health has a *Scheduled jobs* panel: each job's last run, how long it took, and its runs and
+  failures in the last 24 hours. Its setup check turns red when a job failed and amber when one is late.
+- **Being alerted when the scheduler stops.** A stopped scheduler cannot report itself, so point an uptime monitor
+  (UptimeRobot, Better Stack, Healthchecks.io or your own) at `GET /api/health/jobs`. It answers `200` while every job
+  ran in the last `JOB_STALE_HOURS` hours (default `3`) and its last run succeeded, and `503` when a job is late, failing
+  or never ran, or `CRON_SECRET` is not set. It shows job names, states and times only: no error text and no customer
+  data. Keep `/api/health` for the container's liveness check; it does not look at the jobs.
 
 ## Backups
 

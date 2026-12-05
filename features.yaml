@@ -403,14 +403,17 @@ features:
   - id: data-health
     title: Data health
     shot: data-health
-    claim: "a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix"
+    claim: "a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, setup checks with a link to each fix, and the scheduled jobs (one run at a time; last run, duration and failures of each, and /api/health/jobs for an uptime monitor)"
     status: shipped
     evidence:
       - {path: src/lib/retention/webhook-log.ts, pattern: "export async function replayStripeEvent"}
       - {path: src/lib/data.ts, pattern: "export const setupChecks"}
       - {path: "src/app/(app)/data-health/page.tsx", pattern: "Setup checks"}
+      - {path: src/lib/jobs.ts, pattern: "export async function runJobs"}
+      - {path: src/app/api/health/jobs/route.ts, pattern: "export async function GET"}
     tests:
       - {path: tests/platform.integration.test.ts, pattern: "replays it once fixed"}
+      - {path: tests/jobs.integration.test.ts, pattern: "two concurrent runs: one runs every job once"}
       - {path: e2e/platform.spec.ts, pattern: "an owner replays a failed Stripe event"}
   - id: demo
     title: Demo mode

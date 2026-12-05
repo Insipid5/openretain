@@ -698,3 +698,35 @@ export const webhookDeliveries = pgTable(
   },
   (t) => [index("webhook_deliveries_ws_created_idx").on(t.workspaceId, t.createdAt), index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt)],
 );
+
+/**
+ * Scheduled jobs (/api/cron): one row per job per run, for the Scheduled jobs panel on Data health and /api/health/jobs.
+ * Kept 30 days. Install-wide (the jobs run for every workspace).
+ */
+export const jobRuns = pgTable(
+  "job_runs",
+  {
+    id: serial("id").primaryKey(),
+    /** stripe-sync, dunning, lifecycle, digest, alerts, webhook-retries, secrets, prune. */
+    job: text("job").notNull(),
+    /** The run this job was part of (every job of one /api/cron call shares it). */
+    runId: text("run_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    durationMs: integer("duration_ms"),
+    ok: boolean("ok"),
+    error: text("error"),
+  },
+  (t) => [index("job_runs_job_started_idx").on(t.job, t.startedAt)],
+);
+
+/**
+ * Leases for scheduled work: a run holds its row until it finishes or `expiresAt` passes (a crashed run frees it). A
+ * row rather than an advisory lock, so it also excludes a second run on PGlite's single connection.
+ */
+export const jobLocks = pgTable("job_locks", {
+  name: text("name").primaryKey(),
+  holder: text("holder").notNull(),
+  acquiredAt: timestamp("acquired_at", { withTimezone: true }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});

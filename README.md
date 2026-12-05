@@ -88,7 +88,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 - **Email through Brevo, Resend or SMTP**: recovery, lifecycle, digest and alert emails go out through Brevo or Resend over HTTPS, or any SMTP server (Amazon SES, Postmark, Mailgun or your own) set by SMTP_URL or SMTP_HOST and friends, with STARTTLS required for a remote server.
 - **Several subscriptions, seats, schedules and hand-paid invoices**: a signed link can name the subscription; without one, a customer with several is asked which to cancel (never picked silently); offers and cancels touch only that subscription; MRR counts every seat; discount, plan-switch and trial offers are hidden on schedule-managed subscriptions, and before a cancel the schedule is released with its later phases kept on the customer timeline; send_invoice invoices are never charged when a card is added.
 - **Stripe webhooks**: failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook.
-- **Data health**: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix.
+- **Data health**: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, setup checks with a link to each fix, and the scheduled jobs (one run at a time; last run, duration and failures of each, and /api/health/jobs for an uptime monitor).
 - **Demo mode**: `npm run demo` starts the app with generated data; no API keys needed.
 - **One-container self-hosting**: Docker Compose with Postgres, or a single Node process with the embedded database.
 - **Team logins with roles**: owners invite admins and viewers by link or email; every session can be signed out on the server.
@@ -120,7 +120,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/digest-dark.png"><img src="docs/images/digest-light.png" alt="Weekly digest: a weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app"></picture><p align="center"><b>The weekly digest slip and the alert rules</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/data-health-dark.png"><img src="docs/images/data-health-light.png" alt="Data health: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix"></picture><p align="center"><b>Data health: every Stripe webhook event, replay for a failed one, and the outgoing webhook log</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/data-health-dark.png"><img src="docs/images/data-health-light.png" alt="Data health: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, setup checks with a link to each fix, and the scheduled jobs (one run at a time; last run, duration and failures of each, and /api/health/jobs for an uptime monitor)"></picture><p align="center"><b>Data health: every Stripe webhook event, replay for a failed one, and the outgoing webhook log</b></p></td>
   </tr>
 </table>
 

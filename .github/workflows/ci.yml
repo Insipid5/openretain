@@ -96,7 +96,7 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       - name: Integration tests on Postgres (raw SQL of the webhook, import and lifecycle paths; one database per file)
         run: |
-          for t in flow lifecycle platform mail-events reconcile; do
+          for t in flow lifecycle platform mail-events reconcile jobs; do
             db="it_${t//-/_}"
             PGPASSWORD=postgres psql -h localhost -U postgres -qc "create database $db"
             DATABASE_URL=postgres://postgres:postgres@localhost:5432/$db npx vitest run tests/$t.integration.test.ts
