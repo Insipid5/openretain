@@ -148,8 +148,13 @@ interface RawSub {
   items: { data: (StripeItemLike & { id: string; price: StripeItemLike["price"] & { id: string; nickname?: string | null; product?: string | { name?: string } } })[] };
 }
 
-/** Subscription statuses that count as a paying (or about to pay) customer. */
-const LIVE = ["active", "trialing", "past_due"];
+/**
+ * Subscription statuses that are not over: a paying (or about to pay) customer, and the ones Stripe holds open after
+ * failed payments or a trial without a card (unpaid, paused, incomplete): a new card can still bring them back, so
+ * they are not cancellations. Only canceled and incomplete_expired end a subscription.
+ */
+export const LIVE_STATUSES = ["active", "trialing", "past_due", "unpaid", "paused", "incomplete"];
+const LIVE = LIVE_STATUSES;
 
 interface RawCustomer {
   id: string;
