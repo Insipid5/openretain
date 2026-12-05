@@ -10,6 +10,11 @@ Fixes:
 - The scheduled Stripe import takes turns one page at a time across workspaces, so every workspace mid-import gets an
   equal share and time left by finished imports goes to the others.
 
+Tests:
+- A Stripe contract test checks every request and every field read from responses and webhook payloads against
+  Stripe's OpenAPI spec for the pinned API version (a trimmed copy is committed), and an opt-in suite runs the client
+  and the cancel, recovery and import flows against stripe-mock (also a CI job).
+
 ## 0.2.0
 
 Retention:

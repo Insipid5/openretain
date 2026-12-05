@@ -299,8 +299,8 @@ export class RestStripe implements StripeApi {
     }
     const names = Object.fromEntries(products);
     return {
+      // The list never holds deleted customers (they are not Customer objects there), so there is nothing to filter.
       customers: page.data
-        .filter((c) => !c.deleted)
         .map((c) => {
           const subs = live(c);
           return {

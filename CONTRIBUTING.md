@@ -21,6 +21,11 @@ npm run build && npm run test:e2e   # end-to-end, including the auth leak tests
 - Pages must not scroll sideways at 390px.
 - Raw `sql` templates never get a JS `Date`: use `tsParam()` / `dayParam()` from `src/db/sql-params.ts` (Postgres rejects it; PGlite does not).
 - Every field in `src/config/providers.json` has "Where do I find this?" steps.
+- Every Stripe request (path, method, form and query parameters, `expand[]`) and every field read from a Stripe
+  response or webhook payload exists in Stripe's OpenAPI spec for the pinned API version (`tests/stripe-contract.test.ts`
+  against `tests/stripe-spec/spec.json`; refresh it with `node scripts/stripe-spec.mjs` when `STRIPE_API_VERSION`
+  changes). The same client and flows also run against [stripe-mock](https://github.com/stripe/stripe-mock):
+  `STRIPE_MOCK_URL=http://localhost:12111 npx vitest run tests/stripe-mock.integration.test.ts`.
 
 ## How changes reach production
 

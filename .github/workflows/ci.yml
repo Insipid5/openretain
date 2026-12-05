@@ -36,6 +36,26 @@ jobs:
         env:
           NEXT_DEPLOYMENT_ID: ci-${{ github.sha }}
 
+  stripe-mock:
+    name: Stripe client and flows against stripe-mock
+    # stripe-mock checks every request against Stripe's newest OpenAPI spec; tests/stripe-contract.test.ts (in npm test)
+    # checks the pinned version without the network.
+    runs-on: ubuntu-latest
+    services:
+      stripe-mock:
+        image: stripe/stripe-mock:latest
+        ports: ["12111:12111"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run tests/stripe-mock.integration.test.ts
+        env:
+          STRIPE_MOCK_URL: http://localhost:12111
+
   postgres:
     name: Tests and e2e on Postgres 16 (what production runs)
     # PGlite accepts things postgres-js refuses (a JS Date inside a raw sql`` template crashed OpenMargin in
