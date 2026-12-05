@@ -1,9 +1,9 @@
 import { cn } from "@/lib/utils";
-import { CreditCard, Hash, Webhook, type LucideIcon } from "lucide-react";
+import { CreditCard, Hash, TriangleAlert, Webhook, type LucideIcon } from "lucide-react";
 import { ConnectionForm } from "@/components/forms";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Panel } from "@/components/ui/panel";
+import { Notice, Panel } from "@/components/ui/panel";
 import { PROVIDERS } from "@/config/providers";
 import { requireViewer } from "@/lib/auth";
 import { listConnectionViews, shellData } from "@/lib/data";
@@ -43,6 +43,15 @@ export default async function ConnectionsPage() {
                   <p className="mt-0.5 text-[13px] text-muted">{p.description}</p>
                 </div>
               </div>
+              {p.id === "stripe" && view.savedSecrets.includes("webhookSecret") && !view.savedSecrets.includes("secretKey") ? (
+                <Notice className="mb-4" data-testid="stripe-key-missing">
+                  <TriangleAlert aria-hidden />
+                  <span>
+                    The signing secret is saved but the API key is not. Events arrive, but a customer OpenRetain does not know yet cannot be read from Stripe, so their
+                    failed payments and new subscriptions are ignored and get no recovery email. Save the restricted key below.
+                  </span>
+                </Notice>
+              ) : null}
               <ConnectionForm provider={p} values={view.values} savedSecrets={view.savedSecrets} readOnly={!v.canEdit} masks={view.masks} />
             </Panel>
           );

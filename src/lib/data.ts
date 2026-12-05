@@ -684,7 +684,7 @@ function eventTypesCheck(seen: string[], anyEvent: boolean): SetupCheck {
 function importCheck(demo: boolean, keySaved: boolean, row: Awaited<ReturnType<typeof stripeSyncState>>): SetupCheck {
   const base = { id: "stripe-sync", label: "Customer import" };
   if (demo) return { ...base, status: "ok", detail: "Every Stripe customer with a subscription is imported; the last pass finished 3 hours ago." };
-  if (!keySaved) return { ...base, status: "warn", detail: "Waits for the Stripe key. Until then only customers seen in a cancel flow or a failed payment are known.", fix: { href: "/connections", label: "Connect Stripe" } };
+  if (!keySaved) return { ...base, status: "warn", detail: "Waits for the Stripe key. Until then no customer is learned: cancel flows need the key, and failed payments of customers not known yet are ignored.", fix: { href: "/connections", label: "Connect Stripe" } };
   if (row?.lastError) return { ...base, status: "bad", detail: `The last run failed: ${row.lastError}`, fix: { href: "/data-health#import", label: "Sync now" } };
   if (!row?.lastFullAt)
     return {
@@ -761,7 +761,11 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       id: "stripe-key",
       label: "Stripe key",
       status: stripeKey ? "ok" : "bad",
-      detail: stripeKey ? "Saved (encrypted). Offers are applied and cancellations made in Stripe." : "Not saved: cancel flows cannot read subscriptions or apply offers.",
+      detail: stripeKey
+        ? "Saved (encrypted). Offers are applied and cancellations made in Stripe."
+        : whsec
+          ? "Not saved, but the signing secret is: events arrive, yet a customer OpenRetain does not know cannot be read from Stripe, so their failed payments and new subscriptions are ignored (no recovery email). Cancel flows cannot open either."
+          : "Not saved: cancel flows cannot read subscriptions or apply offers.",
       fix: stripeKey ? undefined : { href: "/connections", label: "Connect Stripe" },
     },
     {

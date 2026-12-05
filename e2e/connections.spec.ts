@@ -63,3 +63,29 @@ test("a Slack URL on another host is refused", async ({ page }) => {
   await form.getByRole("button", { name: /onnect Slack/ }).click();
   await expect(form.getByRole("alert")).toContainText("does not look right");
 });
+
+test("a signing secret without the API key is flagged on Connections and Data health (v2 review round 5, P2 4)", async ({ page }) => {
+  await signInToOverview(page);
+  // A workspace of its own, so the seeded one keeps its Stripe key.
+  await page.goto("/settings");
+  const name = `Webhook only ${Date.now() % 100000}`;
+  await page.locator('[data-form="workspace"]').getByLabel("Name").fill(name);
+  await page.getByRole("button", { name: "Add workspace" }).click();
+  await expect(page.getByText(`Created ${name}`)).toBeVisible();
+  await page.goto("/connections");
+  const switcher = page.getByTestId("workspace-switcher");
+  await switcher.getByLabel("Workspace").selectOption({ label: name });
+  await switcher.getByRole("button", { name: "Switch" }).click();
+  await expect(page.getByTestId("workspace-card")).toContainText(name);
+  await expect(page.getByTestId("stripe-key-missing")).toHaveCount(0);
+  const form = page.locator('[data-form="connect-stripe"]');
+  await form.getByLabel("Webhook signing secret").fill("whsec_e2eSigningSecretOnly123");
+  await form.getByRole("button", { name: /onnect Stripe/ }).click();
+  await expect(form.getByRole("status")).toContainText("Saved");
+  await page.reload();
+  await expect(page.getByTestId("stripe-key-missing")).toContainText("ignored");
+  await page.goto("/data-health");
+  const check = page.locator('[data-check="stripe-key"]');
+  await expect(check).toHaveAttribute("data-status", "bad");
+  await expect(check).toContainText("failed payments and new subscriptions are ignored");
+});
