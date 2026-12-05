@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { clientKey } from "@/lib/login-throttle";
 import { seeOther } from "@/lib/public-url";
 import { RateLimiter } from "@/lib/rate-limit";
-import { FlowError, unsubscribe } from "@/lib/retention/service";
+import { FlowError, isUnsubscribeToken, unsubscribe } from "@/lib/retention/service";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +22,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const { token } = await params;
   const body = await req.text().catch(() => "");
   const oneClick = /List-Unsubscribe=One-Click/i.test(body);
-  if (!limiter.take(clientKey(req.headers)).ok) return oneClick ? new Response("Too many requests", { status: 429 }) : seeOther("/u/done?state=busy");
+  // The signature is checked first (an HMAC, no database): a valid link is never rate limited, so junk from the same
+  // address (or from every client, without TRUST_PROXY) cannot block a real unsubscribe. Only invalid links count.
+  if (!isUnsubscribeToken(token)) {
+    if (!limiter.take(clientKey(req.headers)).ok) return oneClick ? new Response("Too many requests", { status: 429 }) : seeOther("/u/done?state=busy");
+    return oneClick ? new Response("Not found", { status: 404 }) : seeOther("/u/done?state=invalid");
+  }
   try {
     const { publicId } = await unsubscribe(token);
     return oneClick ? new Response("Unsubscribed", { status: 200 }) : seeOther(`/u/done?state=unsubscribed&w=${encodeURIComponent(publicId)}`);

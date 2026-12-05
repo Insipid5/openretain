@@ -935,6 +935,11 @@ export function unsubscribeToken(customerId: number): string {
   return `${customerId}.${createHmac("sha256", appSecret()).update(`unsubscribe:c:${customerId}`).digest("base64url").slice(0, 32)}`;
 }
 
+/** Checks an unsubscribe token's signature without touching the database (the route verifies before it rate-limits). */
+export function isUnsubscribeToken(token: string): boolean {
+  return customerOfUnsubscribeToken(token) !== null;
+}
+
 function customerOfUnsubscribeToken(token: string): number | null {
   const m = /^(\d{1,10})\.([A-Za-z0-9_-]{32})$/.exec(token);
   if (!m) return null;
