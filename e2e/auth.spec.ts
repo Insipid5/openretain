@@ -28,7 +28,10 @@ const PAGES = [
   { path: "/alerts", segments: ["alerts"] },
   { path: "/data-health", segments: ["data-health"] },
 ];
-const SECRETS = ["Default flow", "Discount first", "maya@northwind", "Too expensive for a team our size", "owner@e2e.test"];
+// The last three come from the pages added in v0.2: an API token name (/developers), a webhook event id
+// (/data-health, the seeded latest event) and an alert subject (/alerts).
+const NEW_PAGE_SECRETS = { "/developers": "Metabase weekly board", "/data-health": "evt_Xh4rysMFlYsnB3yhNvNfCrrn", "/alerts": "failed payments in 24 hours" };
+const SECRETS = ["Default flow", "Discount first", "maya@northwind", "Too expensive for a team our size", "owner@e2e.test", ...Object.values(NEW_PAGE_SECRETS)];
 
 function rscHeaders(segments: string[]) {
   let tree: unknown = ["__PAGE__", {}];
@@ -96,6 +99,8 @@ test("first sign-in creates the owner; a wrong password is refused; the RSC cont
   expect(await res.text()).toMatch(/\/customers\/\d+/);
   await page.goto("/team");
   await expect(page.getByRole("cell", { name: "owner@e2e.test" })).toBeVisible();
+  // Control for the new pages' strings: signed in, each page shows its own, so the leak checks above are not vacuous.
+  for (const [path, secret] of Object.entries(NEW_PAGE_SECRETS)) expect(await (await page.request.get(path)).text(), path).toContain(secret);
 });
 
 test("signing out ends the session on the server, so a copied cookie stops working", async ({ page, browser }) => {

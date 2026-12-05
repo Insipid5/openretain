@@ -14,9 +14,15 @@ About 2 KB gzipped.
 
 ## Install
 
+The package is not published to npm yet. Until it is, build it from a clone of this repository (after `npm install` in the
+root) and install the folder from your app:
+
 ```bash
-npm install @openretain/react
+npm run build --prefix packages/react
+npm install /path/to/openretain/packages/react
 ```
+
+Once it is published, this becomes `npm install @openretain/react`.
 
 You need three values from the Install page of your OpenRetain: its address (`https://retain.example.com`), the
 workspace id (`ws_…`) and the embed secret (`sk_ret_…`, server only).
