@@ -296,6 +296,18 @@ features:
       - {path: tests/holdout.integration.test.ts, pattern: "holdout failures get no email, no banner and no retry"}
       - {path: e2e/safety.spec.ts, pattern: "an owner sets holdout groups"}
       - {path: tests/retention.test.ts, pattern: "leaves holdout sessions and payments out of the save and recovery rates"}
+  - id: too-few-to-call
+    title: Too few cases to call
+    claim: "the holdout panels and A/B tests work out how many cases each group needs to detect the observed difference (80% power, 5% level) and show a 'too few cases to call' warning next to the 95% interval while either group has fewer; an A/B test names no winner below that count"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/power.ts, pattern: "export function neededPerGroup"}
+      - {path: src/lib/retention/metrics.ts, pattern: "sample.enough"}
+      - {path: src/components/holdout-panel.tsx, pattern: "tooFewText"}
+      - {path: docs/experiments.md, pattern: "Too few to call"}
+    tests:
+      - {path: tests/power.test.ts, pattern: "matches the textbook two-proportion sample size"}
+      - {path: tests/power.test.ts, pattern: "an A/B test names no winner below the needed decisions"}
   - id: offer-guardrails
     title: Offer guardrails
     claim: "server-side limits, checked when an offer is chosen and again when it is accepted: days between offers of one kind per customer (a year by default), minimum customer age, eligible plans, minimum MRR, and the largest discount percent and months"
@@ -384,15 +396,18 @@ features:
       - {path: tests/smtp.test.ts, pattern: "reads SMTP_URL, with implicit TLS on smtps and STARTTLS required for a remote server"}
   - id: b2b
     title: Several subscriptions, seats, schedules and hand-paid invoices
-    claim: "a signed link can name the subscription; without one, a customer with several is asked which to cancel (never picked silently); offers and cancels touch only that subscription; MRR counts every seat; discount, plan-switch and trial offers are hidden on schedule-managed subscriptions, and before a cancel the schedule is released with its later phases kept on the customer timeline; send_invoice invoices are never charged when a card is added"
+    claim: "a signed link can name the subscription; without one, a customer with several is asked which to cancel (never picked silently); offers and cancels touch only that subscription; MRR counts every seat; discount, plan-switch and trial offers are hidden on schedule-managed subscriptions, and before a cancel the schedule is released with its later phases kept on the customer timeline; pause, plan-switch and trial offers are hidden on subscriptions with a usage-based (metered) item, which counts no MRR; send_invoice invoices are never charged when a card is added"
     status: shipped
     evidence:
       - {path: src/lib/retention/service.ts, pattern: "export function cancelTarget"}
       - {path: src/lib/stripe.ts, pattern: "releaseSchedule"}
       - {path: docs/b2b.md, pattern: "Seat-based quantities"}
+      - {path: docs/b2b.md, pattern: "Who may cancel: account owners only"}
+      - {path: src/lib/retention/service.ts, pattern: "export const METERED_BLOCKED_KINDS"}
     tests:
       - {path: tests/b2b.integration.test.ts, pattern: "cancels only that subscription; the customer stays active on the other"}
-      - {path: tests/b2b.integration.test.ts, pattern: "does not offer a plan switch or a longer trial, and releases the schedule before cancelling"}
+      - {path: tests/b2b.integration.test.ts, pattern: "does not offer a plan switch, a longer trial or a discount, and releases the schedule before cancelling"}
+      - {path: tests/b2b.integration.test.ts, pattern: "shows no pause, plan switch or longer trial; a discount and cancelling still work"}
       - {path: tests/b2b.integration.test.ts, pattern: "never charges a hand-paid invoice when a card is added"}
   - id: webhooks
     title: Stripe webhooks
@@ -515,6 +530,37 @@ features:
     tests:
       - {path: tests/platform.integration.test.ts, pattern: "holds every customer, session, failed payment and timeline event"}
       - {path: e2e/platform.spec.ts, pattern: "an owner downloads the whole workspace as JSON"}
+  - id: least-privilege-keys
+    title: Least-privilege Stripe keys
+    claim: "an optional read-only restricted key serves the customer import, webhook processing and the reconciliation report, and the write key is used only by features that change something in Stripe; with only the read-only key, the cancel flow, offers, recovery and lifecycle emails and the payment banner are off and Connections, Safety and Data health say why; Connections lists the key and permissions each feature needs"
+    status: shipped
+    evidence:
+      - {path: src/lib/stripe-requirements.ts, pattern: "export const STRIPE_FEATURES"}
+      - {path: src/lib/retention/service.ts, pattern: "export async function stripeFor\\(workspaceId: number, need"}
+      - {path: src/lib/retention/safety.ts, pattern: "export function withKeyAccess"}
+      - {path: src/app/(app)/connections/page.tsx, pattern: "What each feature needs"}
+    tests:
+      - {path: tests/stripe-keys.integration.test.ts, pattern: "the cancel link sends the customer to the fallback URL instead of opening a flow"}
+      - {path: tests/stripe-keys.integration.test.ts, pattern: "recovery and lifecycle emails are skipped with the reason"}
+  - id: dependency-scanning
+    title: Dependency and code scanning
+    claim: "CI fails on high or critical npm audit findings (production and all dependencies); Dependabot checks npm, GitHub Actions and the Docker base image weekly; a CodeQL workflow scans the code once the repository is public"
+    status: shipped
+    evidence:
+      - {path: .github/workflows/ci.yml, pattern: "npm audit --omit=dev --audit-level=high"}
+      - {path: .github/dependabot.yml, pattern: "package-ecosystem: github-actions"}
+      - {path: .github/workflows/codeql.yml, pattern: "languages: javascript-typescript"}
+    tests:
+      - {path: tests/repo-config.test.ts, pattern: "CodeQL scans javascript-typescript and skips itself on a private repository"}
+  - id: upgrade-runbook
+    title: Upgrade, rollback and incident runbook
+    claim: "docs/operations.md has the upgrade procedure (backup, pinned version, migrations on start, health checks), the rollback (forward-only migrations) and an incident checklist that starts with shadow mode or a kill switch"
+    status: shipped
+    evidence:
+      - {path: docs/operations.md, pattern: "## Incident response checklist"}
+      - {path: docs/operations.md, pattern: "Migrations are \\*\\*forward-only\\*\\*"}
+    tests:
+      - {path: tests/repo-config.test.ts, pattern: "has the upgrade, rollback and incident sections"}
 never_say:
   - "AI-powered"
   - "guaranteed"

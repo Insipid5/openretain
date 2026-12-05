@@ -77,7 +77,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 - **Native cancel fallback**: the cancel button is a link to your billing portal; if OpenRetain does not answer within a timeout (4 seconds by default) or embed.js cannot load, the customer is sent there, in the embed and in `<CancelButton fallbackUrl>`.
 - **Shadow mode and kill switches**: a Safety page (and environment variables) to run flows without writing to Stripe or emailing customers, and to switch off the cancel flow, save offers, recovery emails, the payment banner or lifecycle emails one by one.
 - **Realized revenue per save**: what Stripe collected from saved customers after the save, less refunds, until they cancelled, on the Overview (from `invoice.paid` and `charge.refunded`).
-- **Holdout groups**: a random share of cancel attempts sees no offer and a random share of failed payments gets no OpenRetain email, banner or retry; the Overview leads with the incremental lift and its 95% interval and labels the other totals attributed, the Cancel flows and Failed payments pages show each group's rate, and holdout cases are left out of the save and recovery rates and A/B stats.
+- **Holdout groups**: a random share of cancel attempts sees no offer and a random share of failed payments gets no OpenRetain email, banner or retry; the Overview leads with the incremental lift and its 95% interval and labels the other totals attributed, the Cancel flows and Failed payments pages show each group's rate, and holdout cases are left out of the save and recovery rates and A/B stats. While a group is smaller than a test of the observed rates needs (80% power), the holdout panels and A/B tests say **too few cases to call** next to the interval, and an A/B test names no winner.
 - **Offer guardrails**: server-side limits, checked when an offer is chosen and again when it is accepted: days between offers of one kind per customer (a year by default), minimum customer age, eligible plans, minimum MRR, and the largest discount percent and months.
 - **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server.
 - **Signed, expiring customer links**: the cancel page and the banner open only for a link token signed with your workspace secret (HMAC-SHA256), scoped to the customer and optionally one subscription, valid for at most 7 days, and good for one cancel session (opened again it resumes that session; once the customer decided it is refused). The embed secret rotates with a 7-day overlap.
@@ -196,7 +196,7 @@ docker compose logs app | grep setup   # the one-time setup token
 
 Put the app (port 3000) behind HTTPS (Caddy, nginx or your host's proxy) and set `TRUST_PROXY=1`, so rate limits see the real client address. Open `/login`, enter the one-time setup token from the log with your email and a new password: that creates the owner account, and the token stops working. Owner setup then closes for good: new people join only by invitation. (Alternatives: set `SETUP_TOKEN` to choose the token yourself, or `ADMIN_PASSWORD` to create the owner with the first sign-in.)
 
-Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md); backups, restores, scheduled jobs, secret rotation and the emergency switches are in [docs/operations.md](docs/operations.md). What the tests cover, including the Stripe edge cases (seats, annual plans, schedules, SCA, payments made outside Stripe, crashes and retries), is in [docs/testing.md](docs/testing.md).
+Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md); backups, restores, scheduled jobs, secret rotation, the emergency switches, upgrades and rollbacks, and an incident checklist are in [docs/operations.md](docs/operations.md). What the tests cover, including the Stripe edge cases (seats, annual plans, schedules, SCA, payments made outside Stripe, crashes and retries), is in [docs/testing.md](docs/testing.md).
 
 ## Connect Stripe
 
@@ -252,7 +252,7 @@ const hash = body + "." + createHmac("sha256", process.env.OPENRETAIN_SECRET).up
 
 `signLinkToken` in `@openretain/react/server` does the same; the Install page has a Python version. The older hash (an HMAC of the customer id alone, no expiry) is deprecated and off for new workspaces; a workspace that already used it keeps it, with a warning, until **Install › Also accept legacy customer hashes** is turned off. OpenRetain 0.4.0 removes it.
 
-No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON, retried with backoff until it answers: see [docs/webhooks.md](docs/webhooks.md). Customers with several subscriptions, seats, subscription schedules and invoices paid by hand: [docs/b2b.md](docs/b2b.md).
+No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON, retried with backoff until it answers: see [docs/webhooks.md](docs/webhooks.md). Customers with several subscriptions, seats, subscription schedules, invoices paid by hand and usage-based prices, cancel buttons for account owners only, and keeping your app's entitlements in sync: [docs/b2b.md](docs/b2b.md).
 
 ### Payment-failed banner
 
@@ -318,7 +318,7 @@ For Claude Desktop and other local clients there is a stdio bridge, `bin/openret
 
 ## Security
 
-Stripe access is a restricted key with only the permissions above; stored keys and secrets are encrypted with AES-256-GCM, and session, invitation, API and email-link tokens are stored as hashes. What each credential allows, what to do if one leaks, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md). How each part is protected, with the tests behind it: [docs/security-review.md](docs/security-review.md) (a self-review, not an audit).
+Stripe access is a restricted key with only the permissions above, or a read-only key for the features that only read ([Connect Stripe](#connect-stripe)); CI fails on high or critical `npm audit` findings, Dependabot checks dependencies weekly, and a CodeQL workflow scans the code once the repository is public; stored keys and secrets are encrypted with AES-256-GCM, and session, invitation, API and email-link tokens are stored as hashes. What each credential allows, what to do if one leaks, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md). How each part is protected, with the tests behind it: [docs/security-review.md](docs/security-review.md) (a self-review, not an audit).
 
 ## Themes
 
