@@ -2,11 +2,40 @@
 
 ## 0.2.0
 
-- Why churn changed, at-risk customers, adaptive offers, lifecycle emails (card expiry, pause ending, win-back),
-  the read-only API and MCP server, the weekly digest and alerts, and Data health with the Stripe webhook log.
-- Stripe customer import (a backfill, then a daily pass from `/api/cron`, and "Sync now" on Data health).
-- Security: cancel-session ids never leave the server (a public reference is shown instead); customer text is
-  escaped in Slack; API rate limits per token; win-back emails carry a one-click unsubscribe.
+Retention:
+- **Adaptive offers.** Mark a survey answer Adaptive with 2-4 offers; each customer gets one picked by Thompson
+  sampling on the share of a year's MRR it kept (a cancel counts 0, a discount net of its cost). The flow page shows
+  each offer's numbers and its chance of being best.
+- **Why churn changed.** A receipt of net churn against the previous period whose lines add up, then the changes behind
+  it (plans, cancel attempts, survey answers, offers, payment recovery), biggest MRR effect first.
+- **At-risk customers.** A 0-100 churn-risk score with its reasons for every Stripe customer with a live subscription,
+  on its own list and on every customer page. Stripe customers are imported (a backfill, a daily pass from
+  `/api/cron`, "Sync now" on Data health) and kept current by webhooks.
+- **Lifecycle emails.** A card-expiry email, a reminder before a pause ends, and a win-back email after a cancellation
+  (your link or a Stripe Checkout comeback discount, only once Stripe confirms no live subscription, with a one-click
+  unsubscribe). Each is sent once and logged on the customer's timeline.
+
+Platform:
+- **Read-only API** (`/api/v1`) with per-workspace tokens (SHA-256 hashed, revocable, last use shown, rate limited) and
+  an **MCP server** (`/api/mcp`, eight read-only tools) plus a stdio bridge, `bin/openretain-mcp.mjs`. See `docs/api.md`.
+- **Weekly digest** by email and Slack, printed as a slip in the app, and **alerts** (high-MRR cancellation, save rate
+  drop, failed-payment spike, silent Stripe webhooks, failed webhook event) with thresholds per rule.
+- **Data health:** setup checks with a link to each fix, a log of every Stripe webhook event, and replay of a failed one.
+- **`@openretain/react`** (MIT, in `packages/react`, not on npm yet): `<CancelButton>`, `useOpenRetain` and
+  `signCustomer`.
+
+Design:
+- A design system with three themes, Stamp (the new default: paper slips and a rubber stamp), Harbor and Pulse, each in
+  light, dark and system modes. Everyone picks their own; the owner sets the install default.
+- The Overview's retention slip, ticket-stub KPIs and the KEPT stamp; a gift-style offer card in the cancel flow.
+
+Security and fixes:
+- Cancel-session ids never leave the server (a public reference is shown instead); customer text is escaped in Slack;
+  API rate limits per token; one Stripe requirement list (`src/lib/stripe-requirements.ts`) drives the Connections
+  help, the Install page, Data health and `docs/webhooks.md`.
+- A failed payment's reason comes from the payment intent's last payment error.
+
+Docs: README, landing page and every screenshot, banner, social preview and demo GIF regenerated for 0.2.0.
 
 ## 0.1.0
 
