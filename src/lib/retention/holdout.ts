@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sampleCheck, type SampleCheck } from "./power";
 
 /*
  * Holdout groups (docs/experiments.md, "Holdout groups"): a random share of cancel sessions sees no save offer, and a
@@ -33,6 +34,8 @@ export interface Lift {
   high: number;
   /** The interval excludes 0. */
   significant: boolean;
+  /** Whether both groups have the cases a test of the observed rates needs (80% power): else "too few cases to call". */
+  sample: SampleCheck;
 }
 
 const Z = 1.959964;
@@ -61,7 +64,7 @@ export function liftOf(treated: Group, holdout: Group): Lift | null {
   const d = p1 - p2;
   const low = d - Math.sqrt((p1 - l1) ** 2 + (u2 - p2) ** 2);
   const high = d + Math.sqrt((u1 - p1) ** 2 + (p2 - l2) ** 2);
-  return { treated: { ...treated, rate: p1 }, holdout: { ...holdout, rate: p2 }, lift: d, low, high, significant: low > 0 || high < 0 };
+  return { treated: { ...treated, rate: p1 }, holdout: { ...holdout, rate: p2 }, lift: d, low, high, significant: low > 0 || high < 0, sample: sampleCheck(treated, holdout) };
 }
 
 /** A payment failure counts for the recovery lift once it is this old (or settled): Stripe's retries take weeks. */

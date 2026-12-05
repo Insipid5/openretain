@@ -11,6 +11,7 @@ import { HoldoutPanel } from "@/components/holdout-panel";
 import { holdoutData, listFlowsWithStats } from "@/lib/data";
 import { integer } from "@/lib/format";
 import { abVerdict, pct } from "@/lib/retention/metrics";
+import { tooFewText } from "@/lib/retention/power";
 import { describeSegment } from "@/lib/retention/segment";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,7 @@ export const metadata = { title: "Cancel flows" };
 
 type Stat = { saved: number; canceled: number; saveRate: number | null } | null | undefined;
 
-/** "Discount first is ahead by 6.2 points; about 340 more decisions needed" (z stays in the tooltip). */
+/** "Discount first is ahead by 6.2 points so far." (z stays in the tooltip; the sample it needs is the line under it). */
 function standing(names: [string, string], a: Stat, b: Stat): string | null {
   if (!a || !b) return null;
   const na = a.saved + a.canceled;
@@ -29,11 +30,9 @@ function standing(names: [string, string], a: Stat, b: Stat): string | null {
   const pb = b.saved / nb;
   const diff = Math.abs(pa - pb);
   if (diff < 0.001) return "Both flows save the same share so far.";
-  const p = (a.saved + b.saved) / (na + nb);
-  const perFlow = 2 * p * (1 - p) * (1.96 / diff) ** 2;
-  const more = Math.max(0, Math.ceil((2 * perFlow - (na + nb)) / 10) * 10);
   const leader = pa > pb ? names[0] : names[1];
-  return `${leader} is ahead by ${(diff * 100).toFixed(1)} points${more ? `; about ${integer(more)} more decisions needed to be sure` : ""}.`;
+  // How many decisions it takes to be sure is the "too few to call" line under it (power.ts, 80% power).
+  return `${leader} is ahead by ${(diff * 100).toFixed(1)} points so far.`;
 }
 
 export default async function FlowsPage() {
@@ -79,6 +78,10 @@ export default async function FlowsPage() {
                     <Badge tone="good">
                       <Trophy className="size-3" aria-hidden /> {byId.get(verdict.winner)!.name} wins
                     </Badge>
+                  ) : verdict && !verdict.sample.enough ? (
+                    <Badge tone="warn" dot>
+                      Too few to call
+                    </Badge>
                   ) : (
                     <Badge tone="neutral" dot>
                       Running
@@ -116,6 +119,11 @@ export default async function FlowsPage() {
                     : verdict.winner
                       ? `${byId.get(verdict.winner)!.name} saves more customers, with about 95% confidence.`
                       : (standing([a!.name, b!.name], a?.stats, b?.stats) ?? "Not enough decisions yet.")}
+                  {verdict && tooFewText(verdict.sample, "decisions") ? (
+                    <span className="mt-1 block font-medium text-warn" data-testid="ab-too-few">
+                      {tooFewText(verdict.sample, "decisions")}
+                    </span>
+                  ) : null}
                 </p>
               </Panel>
             );

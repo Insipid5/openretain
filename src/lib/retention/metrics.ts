@@ -1,3 +1,4 @@
+import { sampleCheck, type SampleCheck } from "./power";
 import { convert, type FxTable } from "@/lib/fx";
 import { causeOf, type RecoveryCause } from "./recovery";
 
@@ -309,9 +310,10 @@ export function byFlow(sessions: SessionRow[], now = new Date()): Map<number, Fl
 
 /**
  * Two-proportion z-test between the two best-sampled flows of an A/B test: |z| >= 1.96 is about 95% confidence.
- * Returns null when either side has fewer than 20 decisions (too early to call).
+ * Returns null when either side has fewer than 20 decisions (too early to call). A winner is named only when both flows
+ * also have the decisions a test of the observed rates needs (power.ts, 80% power); `sample` says how many that is.
  */
-export function abVerdict(a: FlowStat, b: FlowStat): { z: number; winner: number | null } | null {
+export function abVerdict(a: FlowStat, b: FlowStat): { z: number; winner: number | null; sample: SampleCheck } | null {
   const na = a.saved + a.canceled;
   const nb = b.saved + b.canceled;
   if (na < 20 || nb < 20) return null;
@@ -319,9 +321,11 @@ export function abVerdict(a: FlowStat, b: FlowStat): { z: number; winner: number
   const pb = b.saved / nb;
   const p = (a.saved + b.saved) / (na + nb);
   const se = Math.sqrt(p * (1 - p) * (1 / na + 1 / nb));
-  if (!se) return { z: 0, winner: null };
+  // Too few decisions for the rates seen (80% power): the page warns next to the result, and names no winner.
+  const sample = sampleCheck({ n: na, k: a.saved }, { n: nb, k: b.saved });
+  if (!se) return { z: 0, winner: null, sample };
   const z = (pa - pb) / se;
-  return { z, winner: Math.abs(z) >= 1.96 ? (z > 0 ? a.flowId : b.flowId) : null };
+  return { z, winner: Math.abs(z) >= 1.96 && sample.enough ? (z > 0 ? a.flowId : b.flowId) : null, sample };
 }
 
 export const pct = (x: number | null) => (x === null ? "–" : `${Math.round(x * 1000) / 10}%`);

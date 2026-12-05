@@ -10,7 +10,13 @@ measure what OpenRetain adds over doing nothing.
 Two active flows on the same segment are an A/B test: each customer gets one of them by the flows' weights. The Cancel
 flows page compares their save rates (saved ÷ (saved + cancelled); abandoned visits are not decisions) with a
 two-proportion z-test, and names a winner at about 95% confidence (|z| ≥ 1.96) once both flows have at least 20
-decisions. Until then it says which flow is ahead and about how many more decisions it needs.
+decisions and enough decisions for the rates seen (below). Until then it says which flow is ahead.
+
+**Too few to call.** A z-test can pass 1.96 by luck on a few dozen decisions. So the page also works out how many
+decisions per flow a test of the save rates seen so far needs to find that difference 80% of the time (two-sided, 5%
+level; the formula under "How much traffic they need", never fewer than 20). While either flow has fewer, the test is
+marked **Too few to call**, names no winner, and says how many it needs and how many the smaller flow has. A difference
+under one point is never called. The same check runs on the holdout panels (below).
 
 ## Adaptive offers
 
@@ -115,7 +121,9 @@ start):
 Each panel shows both rates, the **lift** (the difference, in percentage points) and its **95% interval** (Newcombe's
 interval for a difference of two proportions, which behaves well with small groups). The comparison starts with the
 first item put in the holdout, so both groups cover the same weeks. Until the interval leaves zero, the panel says
-there is not enough data to tell the groups apart.
+there is not enough data to tell the groups apart. Next to the interval, a **Too few cases to call** warning stays up
+while either group (in practice the holdout) has fewer cases than a test of the observed rates needs at 80% power, with
+the number needed per group: an interval that leaves zero on a small holdout is a hint, not an answer.
 
 How much data: with a 10% holdout and about 30% of the holdout not cancelling, an 80% chance of telling a 10-point
 lift from zero takes roughly 1,900 cancel attempts in total (about 190 in the holdout); a 5-point lift takes about four

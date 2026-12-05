@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import type { HoldoutSide } from "@/lib/retention/service";
+import { tooFewText } from "@/lib/retention/power";
 
 const pct1 = (x: number) => `${(Math.round(x * 1000) / 10).toFixed(1)}%`;
 const pts = (x: number) => `${x >= 0 ? "+" : "−"}${(Math.round(Math.abs(x) * 1000) / 10).toFixed(1)} pts`;
@@ -70,6 +71,11 @@ export function HoldoutPanel({ side, kind }: { side: HoldoutSide; kind: "cancel"
                   : "The interval still includes zero: not enough data to tell the groups apart yet."}
                 {side.pending ? ` ${n(side.pending)} more ${kind === "cancel" ? "cancel pages are still open" : "failed payments are too recent to count"}.` : ""}
               </p>
+              {tooFewText(l.sample, kind === "cancel" ? "cancel attempts" : "failed payments") ? (
+                <p className="text-[13px] font-medium text-warn" data-testid={`holdout-${kind}-too-few`}>
+                  {tooFewText(l.sample, kind === "cancel" ? "cancel attempts" : "failed payments")}
+                </p>
+              ) : null}
             </>
           ) : (
             <p className="text-[13px] text-fg-2">
@@ -103,6 +109,11 @@ export function IncrementalPanel({ cancel, recovery }: { cancel: HoldoutSide; re
               95% interval {pts(l.low)} to {pts(l.high)}
               {l.significant ? "" : ", includes zero: not proven yet"} · {pct1(l.treated.rate)} vs {pct1(l.holdout.rate)} in the holdout ({n(l.treated.n + l.holdout.n)} counted)
             </dd>
+            {l.sample.enough ? null : (
+              <dd className="text-[12.5px] font-medium text-warn" data-testid={`incremental-${kind}-too-few`}>
+                Too few cases to call{l.sample.needed ? `: about ${n(l.sample.needed)} per group needed, the smaller has ${n(l.sample.smallest)}` : ""}.
+              </dd>
+            )}
           </>
         ) : (
           <dd className="text-[13px] text-fg-2">
