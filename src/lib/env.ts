@@ -27,7 +27,7 @@ let cachedSecret: string | undefined;
 /**
  * APP_SECRET first, then APP_SECRET_PREVIOUS while a rotation of it is under way: stored secrets encrypted with the
  * previous one are still read (and re-encrypted with the new one by the scheduled job), and links signed with it still
- * verify. Remove APP_SECRET_PREVIOUS once Data health shows nothing left on the old secret (docs/operations.md).
+ * verify. Remove APP_SECRET_PREVIOUS once the scheduled job reports nothing left to move (docs/operations.md).
  */
 export function appSecrets(): string[] {
   const prev = process.env.APP_SECRET_PREVIOUS;

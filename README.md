@@ -188,7 +188,7 @@ docker compose up -d
 
 Put the app (port 3000) behind HTTPS (Caddy, nginx or your host's proxy) and set `TRUST_PROXY=1`, so rate limits see the real client address. Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team. Owner setup closes once the owner exists: new people join only by invitation.
 
-Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md).
+Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md); backups, restores, secret rotation and the emergency switches are in [docs/operations.md](docs/operations.md).
 
 ## Connect Stripe
 
@@ -231,7 +231,7 @@ const body = "t1." + Buffer.from(JSON.stringify(claims)).toString("base64url");
 const hash = body + "." + createHmac("sha256", process.env.OPENRETAIN_SECRET).update(body).digest("base64url");
 ```
 
-`signLinkToken` in `@openretain/react/server` does the same; the Install page has a Python version. The older hash (an HMAC of the customer id alone, no expiry) still works while **Install › Legacy hashes** is on, and is deprecated.
+`signLinkToken` in `@openretain/react/server` does the same; the Install page has a Python version. The older hash (an HMAC of the customer id alone, no expiry) still works while **Install › Also accept legacy customer hashes** is on, and is deprecated.
 
 No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON, retried with backoff until it answers: see [docs/webhooks.md](docs/webhooks.md). Customers with several subscriptions, seats, subscription schedules and invoices paid by hand: [docs/b2b.md](docs/b2b.md).
 

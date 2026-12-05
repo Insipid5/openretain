@@ -90,4 +90,4 @@ It has no access to charges, refunds, payouts, balances, transfers, Connect or a
 3. Use a Stripe **restricted** key with exactly the permissions above, never a secret key.
 4. Turn on 2FA for every account, and give viewers the viewer role.
 5. Keep the embed secret on your server only; sign customer ids there, never in the browser.
-6. Back up the database, and keep backups as private as the database itself.
+6. Back up the database and `APP_SECRET` separately, and keep backups as private as the database itself ([docs/operations.md](docs/operations.md#backups)).

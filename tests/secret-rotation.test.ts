@@ -59,3 +59,19 @@ describe("APP_SECRET rotation", () => {
     expect(svc.isUnsubscribeToken(svc.unsubscribeToken(id))).toBe(true);
   });
 });
+
+describe("Stripe webhook secret rotation", () => {
+  it("while Stripe signs with the old and the new secret, an event verifies with either one saved", async () => {
+    const { signStripePayload, verifyStripeSignature } = await import("@/lib/stripe");
+    const body = JSON.stringify({ id: "evt_roll", type: "invoice.paid" });
+    const t = Math.floor(Date.now() / 1000);
+    const oldSig = signStripePayload(body, "whsec_old_secret", t);
+    const newSig = signStripePayload(body, "whsec_new_secret", t);
+    // During the roll Stripe sends one v1 signature per live secret.
+    const header = `${oldSig},${newSig.split(",")[1]}`;
+    expect(verifyStripeSignature(body, header, "whsec_old_secret", t)).toBe(true);
+    expect(verifyStripeSignature(body, header, "whsec_new_secret", t)).toBe(true);
+    // Once the old secret expires, only the new one signs.
+    expect(verifyStripeSignature(body, newSig, "whsec_old_secret", t)).toBe(false);
+  });
+});

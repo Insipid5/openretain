@@ -3,6 +3,10 @@
 ## Unreleased
 
 Production safety:
+- **Operations guide** ([docs/operations.md](docs/operations.md)): backups (`pg_dump` and the embedded database folder),
+  restores, rotating every secret, the emergency rollback and rolling back a release.
+  `scripts/backup-restore-check.mjs` dumps a Postgres database, restores it into a scratch database and compares every
+  table; CI runs it, and a test runs the embedded-database round trip.
 - **Shadow mode and kill switches** (new **Safety** page, admins). Shadow mode runs cancel flows and records every
   decision, but writes nothing to Stripe and sends no customer email: no offer is shown, the timeline records the offer
   and the cancellation it would have made, and the customer is sent to the fallback cancel URL to cancel there; recovery
@@ -26,7 +30,7 @@ Production safety:
   (at most 7 days ahead) and carries a nonce. One token opens one cancel session: opened again it resumes that session
   while it is undecided, and it is refused once the customer has decided. `signLinkToken()` in
   `@openretain/react/server`; Node and Python snippets on the Install page. The legacy hash (HMAC of the customer id
-  alone) is deprecated: it keeps working while **Install › Legacy hashes** is on (the page shows when one was last
+  alone) is deprecated: it keeps working while **Install › Also accept legacy customer hashes** is on (the page shows when one was last
   used), and `LEGACY_LINK_HASHES=off` refuses it install-wide.
 - **Embed secret rotation with overlap.** **Install › Rotate embed secret** issues a new secret and keeps the previous
   one valid for 7 days; the workspace id and the Stripe webhook URL stay the same. `APP_SECRET_PREVIOUS` keeps links
