@@ -3,6 +3,15 @@
 ## Unreleased
 
 Trust and reliability:
+- **Least-privilege Stripe keys.** Connections takes an optional second, read-only restricted key (Read on Customers,
+  Subscriptions, Coupons, Invoices, Products, PaymentMethods, PaymentIntents). The customer import, webhook processing,
+  checks before each email and the reconciliation report use it; the write key is used only by offers, cancelling,
+  card-update pages, retries and comeback checkouts. With only the read-only key saved, the cancel flow, save offers,
+  recovery and lifecycle emails and the payment banner are off, and Connections, Safety and Data health say why.
+  Connections lists what each feature needs; the README has the same table. Both keys must be of the same mode.
+- **Too few cases to call.** The holdout panels, the Overview's incremental panel and the A/B test now work out how
+  many cases each group needs to detect the observed difference (80% power, 5% level) and warn while either group has
+  fewer, next to the 95% interval. An A/B test no longer names a winner below that count, even past |z| 1.96.
 - **Legacy customer hashes are off for new workspaces.** Workspaces that had them on keep them (an upgrade does not
   break a live cancel button), with a warning on Install and a new Data health check until an admin turns them off.
   Removal schedule: deprecated and off for new workspaces in this release (0.3.0), **removed in 0.4.0**. Installs
