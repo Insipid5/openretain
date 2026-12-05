@@ -1,122 +1,95 @@
 {
   "steps": {
-    "capture": {
-      "shots": 16,
-      "pages_with_console_errors": 0,
-      "errors": [],
-      "must_show_missing": {}
-    },
-    "overflow": [
-      {
-        "path": "/",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/flows",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/flows/1",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/feedback",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/recovery",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/customers",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/install",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/connections",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/settings",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      },
-      {
-        "path": "/team",
-        "ok": true,
-        "scrollWidth": 390,
-        "clientWidth": 390,
-        "offenders": []
-      }
-    ],
-    "gif": {
-      "gif": "docs/images/demo.gif",
-      "gif_mb": 2.41,
-      "mp4": "docs/images/demo.mp4",
-      "mp4_mb": 0.41,
-      "seconds": 13.0,
-      "attempts": [
-        "12fps/960px/256c=2.41MB"
-      ],
-      "ok": true
-    },
     "banner": [
       {
         "file": "docs/images/banner-light.png",
         "size": "1600x400",
-        "kb": 35,
+        "kb": 48,
         "edge": [],
         "ok": true
       },
       {
         "file": "docs/images/banner-dark.png",
         "size": "1600x400",
-        "kb": 35,
+        "kb": 49,
         "edge": [],
         "ok": true
       },
       {
         "file": "docs/images/social-preview.png",
         "size": "1280x640",
-        "kb": 45,
+        "kb": 66,
         "edge": [],
         "ok": true
       }
     ],
     "optimize": [
       {
+        "file": "adaptive-dark.png",
+        "before_kb": 145,
+        "after_kb": 145,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "adaptive-light.png",
+        "before_kb": 145,
+        "after_kb": 145,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "api-dark.png",
+        "before_kb": 506,
+        "after_kb": 192,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "api-light.png",
+        "before_kb": 506,
+        "after_kb": 190,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "at-risk-dark.png",
+        "before_kb": 161,
+        "after_kb": 161,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "at-risk-light.png",
+        "before_kb": 160,
+        "after_kb": 160,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
         "file": "banner-dark.png",
-        "before_kb": 35,
-        "after_kb": 35,
+        "before_kb": 49,
+        "after_kb": 49,
         "action": "ok",
         "size": [
           1600,
@@ -125,8 +98,8 @@
       },
       {
         "file": "banner-light.png",
-        "before_kb": 35,
-        "after_kb": 35,
+        "before_kb": 48,
+        "after_kb": 48,
         "action": "ok",
         "size": [
           1600,
@@ -134,306 +107,486 @@
         ]
       },
       {
-        "file": "customer-dark.png",
-        "before_kb": 274,
-        "after_kb": 105,
+        "file": "cancel-flow-dark.png",
+        "before_kb": 108,
+        "after_kb": 44,
         "action": "palette",
+        "size": [
+          1680,
+          1050
+        ],
+        "ok": true
+      },
+      {
+        "file": "cancel-flow-light.png",
+        "before_kb": 108,
+        "after_kb": 44,
+        "action": "palette",
+        "size": [
+          1680,
+          1050
+        ],
+        "ok": true
+      },
+      {
+        "file": "customer-dark.png",
+        "before_kb": 124,
+        "after_kb": 124,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "customer-light.png",
-        "before_kb": 272,
-        "after_kb": 107,
+        "before_kb": 124,
+        "after_kb": 124,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "data-health-dark.png",
+        "before_kb": 472,
+        "after_kb": 179,
         "action": "palette",
         "size": [
           2880,
           1800
         ],
         "ok": true
+      },
+      {
+        "file": "data-health-light.png",
+        "before_kb": 473,
+        "after_kb": 181,
+        "action": "palette",
+        "size": [
+          2880,
+          1800
+        ],
+        "ok": true
+      },
+      {
+        "file": "digest-dark.png",
+        "before_kb": 385,
+        "after_kb": 385,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "digest-light.png",
+        "before_kb": 384,
+        "after_kb": 384,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "emails-dark.png",
+        "before_kb": 191,
+        "after_kb": 191,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "emails-light.png",
+        "before_kb": 188,
+        "after_kb": 188,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
       },
       {
         "file": "feedback-dark.png",
-        "before_kb": 325,
-        "after_kb": 124,
-        "action": "palette",
+        "before_kb": 148,
+        "after_kb": 148,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "feedback-light.png",
-        "before_kb": 324,
-        "after_kb": 125,
-        "action": "palette",
+        "before_kb": 146,
+        "after_kb": 146,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
-      },
-      {
-        "file": "flow-editor-dark.png",
-        "before_kb": 269,
-        "after_kb": 108,
-        "action": "palette",
-        "size": [
-          2880,
-          1800
-        ],
-        "ok": true
-      },
-      {
-        "file": "flow-editor-light.png",
-        "before_kb": 267,
-        "after_kb": 110,
-        "action": "palette",
-        "size": [
-          2880,
-          1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "flows-dark.png",
-        "before_kb": 219,
-        "after_kb": 87,
-        "action": "palette",
+        "before_kb": 127,
+        "after_kb": 127,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "flows-light.png",
-        "before_kb": 217,
-        "after_kb": 88,
-        "action": "palette",
+        "before_kb": 126,
+        "after_kb": 126,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "install-dark.png",
-        "before_kb": 306,
-        "after_kb": 120,
-        "action": "palette",
+        "before_kb": 207,
+        "after_kb": 207,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "install-light.png",
-        "before_kb": 305,
-        "after_kb": 123,
-        "action": "palette",
+        "before_kb": 204,
+        "after_kb": 204,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "mobile-dark.png",
-        "before_kb": 161,
-        "after_kb": 62,
-        "action": "palette",
+        "before_kb": 285,
+        "after_kb": 285,
+        "action": "ok",
         "size": [
           780,
-          2000
-        ],
-        "ok": true
+          2400
+        ]
       },
       {
         "file": "mobile-light.png",
-        "before_kb": 160,
-        "after_kb": 63,
-        "action": "palette",
+        "before_kb": 288,
+        "after_kb": 288,
+        "action": "ok",
         "size": [
           780,
-          2000
-        ],
-        "ok": true
+          2400
+        ]
       },
       {
         "file": "overview-dark.png",
-        "before_kb": 252,
-        "after_kb": 103,
-        "action": "palette",
+        "before_kb": 399,
+        "after_kb": 399,
+        "action": "ok",
         "size": [
           2880,
-          1800
-        ],
-        "ok": true
+          1860
+        ]
       },
       {
         "file": "overview-light.png",
-        "before_kb": 252,
-        "after_kb": 104,
-        "action": "palette",
+        "before_kb": 408,
+        "after_kb": 408,
+        "action": "ok",
         "size": [
           2880,
-          1800
-        ],
-        "ok": true
+          1860
+        ]
       },
       {
         "file": "recovery-dark.png",
-        "before_kb": 404,
-        "after_kb": 155,
-        "action": "palette",
+        "before_kb": 158,
+        "after_kb": 158,
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "recovery-light.png",
-        "before_kb": 403,
+        "before_kb": 156,
         "after_kb": 156,
-        "action": "palette",
+        "action": "ok",
         "size": [
           2880,
           1800
-        ],
-        "ok": true
+        ]
       },
       {
         "file": "social-preview.png",
-        "before_kb": 45,
-        "after_kb": 45,
+        "before_kb": 66,
+        "after_kb": 66,
         "action": "ok",
         "size": [
           1280,
           640
+        ]
+      },
+      {
+        "file": "theme-harbor-dark.png",
+        "before_kb": 180,
+        "after_kb": 180,
+        "action": "ok",
+        "size": [
+          2880,
+          1860
+        ]
+      },
+      {
+        "file": "theme-harbor-light.png",
+        "before_kb": 183,
+        "after_kb": 183,
+        "action": "ok",
+        "size": [
+          2880,
+          1860
+        ]
+      },
+      {
+        "file": "theme-pulse-dark.png",
+        "before_kb": 204,
+        "after_kb": 204,
+        "action": "ok",
+        "size": [
+          2880,
+          1860
+        ]
+      },
+      {
+        "file": "theme-pulse-light.png",
+        "before_kb": 195,
+        "after_kb": 195,
+        "action": "ok",
+        "size": [
+          2880,
+          1860
+        ]
+      },
+      {
+        "file": "why-dark.png",
+        "before_kb": 440,
+        "after_kb": 440,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
+        ]
+      },
+      {
+        "file": "why-light.png",
+        "before_kb": 448,
+        "after_kb": 448,
+        "action": "ok",
+        "size": [
+          2880,
+          1800
         ]
       }
     ]
   },
   "rows": [
     [
+      "adaptive-dark.png",
+      "2880x1800",
+      145,
+      "ok"
+    ],
+    [
+      "adaptive-light.png",
+      "2880x1800",
+      145,
+      "ok"
+    ],
+    [
+      "api-dark.png",
+      "2880x1800",
+      192,
+      "ok"
+    ],
+    [
+      "api-light.png",
+      "2880x1800",
+      190,
+      "ok"
+    ],
+    [
+      "at-risk-dark.png",
+      "2880x1800",
+      161,
+      "ok"
+    ],
+    [
+      "at-risk-light.png",
+      "2880x1800",
+      160,
+      "ok"
+    ],
+    [
       "banner-dark.png",
       "1600x400",
-      35,
+      49,
       "ok"
     ],
     [
       "banner-light.png",
       "1600x400",
-      35,
+      48,
+      "ok"
+    ],
+    [
+      "cancel-flow-dark.png",
+      "1680x1050",
+      44,
+      "ok"
+    ],
+    [
+      "cancel-flow-light.png",
+      "1680x1050",
+      44,
       "ok"
     ],
     [
       "customer-dark.png",
       "2880x1800",
-      105,
+      124,
       "ok"
     ],
     [
       "customer-light.png",
       "2880x1800",
-      107,
+      124,
+      "ok"
+    ],
+    [
+      "data-health-dark.png",
+      "2880x1800",
+      179,
+      "ok"
+    ],
+    [
+      "data-health-light.png",
+      "2880x1800",
+      181,
       "ok"
     ],
     [
       "demo.gif",
       "960x600",
-      2356,
+      2926,
       "ok"
     ],
     [
       "demo.mp4",
       "-",
-      402,
+      546,
+      "ok"
+    ],
+    [
+      "digest-dark.png",
+      "2880x1800",
+      385,
+      "ok"
+    ],
+    [
+      "digest-light.png",
+      "2880x1800",
+      384,
+      "ok"
+    ],
+    [
+      "emails-dark.png",
+      "2880x1800",
+      191,
+      "ok"
+    ],
+    [
+      "emails-light.png",
+      "2880x1800",
+      188,
       "ok"
     ],
     [
       "feedback-dark.png",
       "2880x1800",
-      124,
+      148,
       "ok"
     ],
     [
       "feedback-light.png",
       "2880x1800",
-      125,
-      "ok"
-    ],
-    [
-      "flow-editor-dark.png",
-      "2880x1800",
-      108,
-      "ok"
-    ],
-    [
-      "flow-editor-light.png",
-      "2880x1800",
-      110,
+      146,
       "ok"
     ],
     [
       "flows-dark.png",
       "2880x1800",
-      87,
+      127,
       "ok"
     ],
     [
       "flows-light.png",
       "2880x1800",
-      88,
+      126,
       "ok"
     ],
     [
       "install-dark.png",
       "2880x1800",
-      120,
+      207,
       "ok"
     ],
     [
       "install-light.png",
       "2880x1800",
-      123,
+      204,
       "ok"
     ],
     [
       "mobile-dark.png",
-      "780x2000",
-      62,
+      "780x2400",
+      285,
       "ok"
     ],
     [
       "mobile-light.png",
-      "780x2000",
-      63,
+      "780x2400",
+      288,
       "ok"
     ],
     [
       "overview-dark.png",
-      "2880x1800",
-      103,
+      "2880x1860",
+      399,
       "ok"
     ],
     [
       "overview-light.png",
-      "2880x1800",
-      104,
+      "2880x1860",
+      408,
       "ok"
     ],
     [
       "recovery-dark.png",
       "2880x1800",
-      155,
+      158,
       "ok"
     ],
     [
@@ -445,70 +598,46 @@
     [
       "social-preview.png",
       "1280x640",
-      45,
+      66,
       "ok"
     ],
     [
-      "390px /",
-      390,
-      "-",
+      "theme-harbor-dark.png",
+      "2880x1860",
+      180,
       "ok"
     ],
     [
-      "390px /flows",
-      390,
-      "-",
+      "theme-harbor-light.png",
+      "2880x1860",
+      183,
       "ok"
     ],
     [
-      "390px /flows/1",
-      390,
-      "-",
+      "theme-pulse-dark.png",
+      "2880x1860",
+      204,
       "ok"
     ],
     [
-      "390px /feedback",
-      390,
-      "-",
+      "theme-pulse-light.png",
+      "2880x1860",
+      195,
       "ok"
     ],
     [
-      "390px /recovery",
-      390,
-      "-",
+      "why-dark.png",
+      "2880x1800",
+      440,
       "ok"
     ],
     [
-      "390px /customers",
-      390,
-      "-",
-      "ok"
-    ],
-    [
-      "390px /install",
-      390,
-      "-",
-      "ok"
-    ],
-    [
-      "390px /connections",
-      390,
-      "-",
-      "ok"
-    ],
-    [
-      "390px /settings",
-      390,
-      "-",
-      "ok"
-    ],
-    [
-      "390px /team",
-      390,
-      "-",
+      "why-light.png",
+      "2880x1800",
+      448,
       "ok"
     ]
   ],
-  "seconds": 77,
+  "seconds": 8,
   "ok": true
 }
