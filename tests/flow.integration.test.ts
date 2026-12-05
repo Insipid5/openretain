@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeStripe, sub } from "./fake-stripe";
 
 /*
@@ -32,7 +32,7 @@ describe("demo data", () => {
   it("leaves a handful of customers due for each lifecycle email, so the Emails page shows what the next run sends (round 3, P2 10)", async () => {
     const due = await svc.lifecycleDueCounts(1, new Date());
     for (const n of Object.values(due)) {
-      expect(n).toBeGreaterThan(0);
+      expect(n).toBeGreaterThanOrEqual(2);
       expect(n).toBeLessThan(20);
     }
   });
@@ -474,3 +474,51 @@ describe("the public demo's shared API token (v2 review round 2, P2 6)", () => {
   });
 });
 
+
+// Last in this file: these re-seed the demo database on other dates.
+describe("demo data on other dates (v2 review round 4, P1 2 and P2 4)", () => {
+  it("leaves customers due for each lifecycle email whatever the date of the seed", async () => {
+    const { getDb } = await import("@/db");
+    const { ensureDemoData, DEMO_MIN_DUE } = await import("@/lib/demo/seed");
+    const db = await getDb();
+    // In date order, more than two days apart, so each one re-seeds. The first two had no pause due before the fix.
+    for (const at of ["2027-01-12T10:00:00Z", "2027-01-30T10:00:00Z", "2027-03-31T03:00:00Z", "2027-06-01T00:30:00Z"]) {
+      const now = new Date(at);
+      vi.useFakeTimers({ now, toFake: ["Date"] });
+      try {
+        await ensureDemoData(db, now);
+        const due = await svc.lifecycleDueCounts(1, now);
+        for (const n of Object.values(due)) {
+          expect(n, `${at} ${JSON.stringify(due)}`).toBeGreaterThanOrEqual(DEMO_MIN_DUE);
+          expect(n, `${at} ${JSON.stringify(due)}`).toBeLessThan(20);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  }, 300_000);
+
+  it("re-seeds a database seeded by another version of the demo at once, settings included", async () => {
+    const { getDb } = await import("@/db");
+    const { ensureDemoData, DEMO_SEED_VERSION } = await import("@/lib/demo/seed");
+    const { customers, instance, retentionSettings } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const now = new Date("2027-06-01T12:00:00Z");
+    const marker = async () => (await db.select().from(customers).where(eq(customers.stripeId, "cus_seed_marker"))).length;
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_seed_marker", name: "Marker", email: "marker@example.com", status: "active", priceId: "price_team_m" });
+    // The same version within two days: nothing happens.
+    await ensureDemoData(db, now);
+    expect(await marker()).toBe(1);
+    // An older demo database (0.2.0 before this version, or an older seed): its emails were off.
+    await db.update(instance).set({ demoSeed: null }).where(eq(instance.id, 1));
+    const [rs] = await db.select().from(retentionSettings).where(eq(retentionSettings.workspaceId, 1));
+    await db.update(retentionSettings).set({ lifecycle: { ...rs!.lifecycle, pauseEnding: { ...rs!.lifecycle.pauseEnding!, enabled: false } } }).where(eq(retentionSettings.workspaceId, 1));
+    await ensureDemoData(db, now);
+    expect(await marker()).toBe(0);
+    const [inst] = await db.select().from(instance).where(eq(instance.id, 1));
+    expect(inst!.demoSeed).toBe(DEMO_SEED_VERSION);
+    const [after] = await db.select().from(retentionSettings).where(eq(retentionSettings.workspaceId, 1));
+    expect(after!.lifecycle.pauseEnding?.enabled).toBe(true);
+  }, 120_000);
+});

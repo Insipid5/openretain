@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_CUSTOMERS, DEMO_DAYS, demoData, demoFlows } from "@/lib/demo/seed";
+import { DEMO_CUSTOMERS, DEMO_DAYS, DEMO_MIN_DUE, demoData, demoFlows, demoLifecycle } from "@/lib/demo/seed";
+import { lifecycleDue } from "@/lib/retention/lifecycle";
 import { ADAPTIVE } from "@/db/schema";
 import { keptShare, probabilityBest, seeded, type Arm } from "@/lib/retention/bandit";
 import { AT_RISK, riskScore } from "@/lib/retention/risk";
@@ -7,6 +8,28 @@ import { AT_RISK, riskScore } from "@/lib/retention/risk";
 const today = new Date("2026-12-04T12:00:00Z");
 
 describe("demo data", () => {
+  it("leaves customers due for each lifecycle email on any date (v2 review round 4, P1 2)", () => {
+    const days = { cardExpiry: 35, pauseEnding: 3, winback: 30 };
+    // The reviewer's dates with no pause due, month ends and starts, a leap day, and every 9 days over a year.
+    const fixed = ["2027-01-12T10:00:00Z", "2027-03-31T03:00:00Z", "2027-01-30T10:00:00Z", "2026-12-31T23:30:00Z", "2027-02-01T00:00:00Z", "2028-02-29T12:00:00Z"].map((d) => new Date(d));
+    const every = Array.from({ length: 41 }, (_, k) => new Date(Date.UTC(2026, 11, 5, 7) + k * 9 * 86_400_000 + k * 3_600_000));
+    for (const now of [...fixed, ...every]) {
+      const { people } = demoData(now);
+      const extra = demoLifecycle(people, now, days);
+      const n = { card: 0, pause: 0, winback: 0 };
+      people.forEach((p, i) => {
+        const x = extra[i]!;
+        const due = lifecycleDue({ ...p, cardNoticeFor: x.cardNoticeFor ?? null, pauseNoticeFor: x.pauseNoticeFor ?? null, winbackSentAt: x.winbackSentAt ?? null, marketingOptOutAt: null }, days, now);
+        if (due.card) n.card++;
+        if (due.pause) n.pause++;
+        if (due.winback) n.winback++;
+      });
+      for (const v of Object.values(n)) {
+        expect(v, `${now.toISOString()} ${JSON.stringify(n)}`).toBeGreaterThanOrEqual(DEMO_MIN_DUE);
+        expect(v, `${now.toISOString()} ${JSON.stringify(n)}`).toBeLessThan(20);
+      }
+    }
+  }, 60_000);
   it("is deterministic so screenshots are stable", () => {
     expect(demoData(today)).toEqual(demoData(today));
   });

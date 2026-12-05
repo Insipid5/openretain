@@ -2,7 +2,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { ADAPTIVE, apiTokens, cancelSessions, customers, events, failedPayments, flows, instance, notifications, retentionSettings, stripeEvents, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
 import { chooseAdaptive, keptShare, seeded } from "@/lib/retention/bandit";
-import { cardExpiresAt, cardKey, longDate } from "@/lib/retention/lifecycle";
+import { cardExpiresAt, cardKey, lifecycleDue, longDate, winbackDue, type LifecycleCustomer } from "@/lib/retention/lifecycle";
 import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
 import { seedPlatform } from "./platform-seed";
@@ -10,7 +10,8 @@ import { seedPlatform } from "./platform-seed";
 /**
  * Demo-data-first: the app must look real with zero API keys (`npm run demo`), because every screenshot,
  * GIF and launch post is made from this data. Deterministic (seeded PRNG) relative to "today", and re-seeded
- * when the newest session is more than a day old, so a long-running public demo never shows an empty month.
+ * when the newest session is more than two days old (so a long-running public demo never shows an empty month) or the
+ * database holds another DEMO_SEED_VERSION.
  * Two currencies on purpose (USD and EUR customers): conversion paths run in every demo.
  */
 /** Two years, so every preset up to 12 months has a full previous period to compare with. */
@@ -18,6 +19,11 @@ export const DEMO_DAYS = 730;
 /** Customers in the demo SaaS: about 20% predate the window, the rest sign up during it, more every month. */
 export const DEMO_CUSTOMERS = 10000;
 export const DEMO_PUBLIC_ID = "ws_demo_acme";
+/**
+ * The version of what this file seeds. A demo database seeded with another version (or by a release before this
+ * existed) is wiped and seeded again on the next start, settings included. Change it whenever the demo data changes.
+ */
+export const DEMO_SEED_VERSION = "0.2.0-4";
 
 /** mulberry32: small, fast and without the serial correlation of a plain LCG (which skewed the A/B and bandit numbers). */
 function prng(seed: number) {
@@ -503,6 +509,95 @@ function addRiskMix(people: DemoPerson[], sessions: DemoSession[], today: Date) 
   }
 }
 
+/** The fewest customers the demo leaves due for each lifecycle email on the next scheduled run, whatever the date. */
+export const DEMO_MIN_DUE = 2;
+
+/**
+ * Lifecycle emails that were already due by `today`, with the claim columns the cron job would have set. A handful that
+ * came due in the last few days are left for the next scheduled run, so the Emails page shows what it would send; when
+ * the generated data leaves fewer than DEMO_MIN_DUE for an email on this date (a day when no generated pause ends
+ * within the notice window), a few customers are made due relative to `today`: a card that expires this month, a pause
+ * that ends tomorrow and the day after, a recent cancellation whose win-back is not sent yet. Mutates `people` for the
+ * cards and pauses it sets. Pure and deterministic for a given day.
+ */
+export function demoLifecycle(people: DemoPerson[], today: Date, days: { cardExpiry: number; pauseEnding: number; winback: number }) {
+  const left = { card: 4, pause: 2, winback: 5 };
+  const leave = (kind: keyof typeof left, dueAt: Date, windowDays: number) => {
+    if (left[kind] <= 0 || dueAt.getTime() <= today.getTime() - windowDays * DAY) return false;
+    left[kind]--;
+    return true;
+  };
+  const extra = people.map((p) => {
+    const row: Partial<typeof customers.$inferInsert> = {};
+    const exp = cardExpiresAt(p.cardExpMonth, p.cardExpYear);
+    const cardSent = new Date(exp.getTime() - days.cardExpiry * DAY + 8 * 3600_000);
+    if (p.status !== "canceled" && cardSent <= today && exp > today && !leave("card", cardSent, 40)) {
+      row.cardNoticeFor = cardKey(p.cardExpMonth, p.cardExpYear);
+      row.cardNoticeAt = cardSent;
+    }
+    if (p.pauseResumesAt) {
+      const sent = new Date(p.pauseResumesAt.getTime() - days.pauseEnding * DAY);
+      if (sent <= today && !leave("pause", sent, 3)) {
+        row.pauseNoticeFor = p.pauseResumesAt;
+        row.cardNoticeAt = sent;
+      }
+    }
+    if (p.canceledAt) {
+      const sent = new Date(p.canceledAt.getTime() + days.winback * DAY);
+      if (sent <= today && !leave("winback", sent, 14)) row.winbackSentAt = sent;
+    }
+    return row;
+  });
+
+  const state = (i: number): LifecycleCustomer => {
+    const p = people[i]!;
+    const x = extra[i]!;
+    return { status: p.status, email: p.email, cardExpMonth: p.cardExpMonth, cardExpYear: p.cardExpYear, cardNoticeFor: x.cardNoticeFor ?? null, pauseResumesAt: p.pauseResumesAt, pauseNoticeFor: x.pauseNoticeFor ?? null, canceledAt: p.canceledAt, winbackSentAt: x.winbackSentAt ?? null, marketingOptOutAt: null };
+  };
+  const due = people.map((_, i) => lifecycleDue(state(i), days, today));
+  const count = { card: due.filter((d) => d.card).length, pause: due.filter((d) => d.pause).length, winback: due.filter((d) => d.winback).length };
+  // Plain paying customers (no pause, no other email due), picked from the end so the named first customers stay as they are.
+  const touched = new Set<number>();
+  const plain = function* () {
+    for (let i = people.length - 1; i >= 0; i--) {
+      const p = people[i]!;
+      if (p.status === "active" && !p.pauseResumesAt && !p.discountEndsAt && !due[i]!.card && !touched.has(i)) yield i;
+    }
+  };
+  const thisMonth = { m: today.getUTCMonth() + 1, y: today.getUTCFullYear() };
+  for (const i of plain()) {
+    if (count.card >= DEMO_MIN_DUE) break;
+    // Valid through the end of this month: always inside the notice window (more than a month long in the demo).
+    people[i]!.cardExpMonth = thisMonth.m;
+    people[i]!.cardExpYear = thisMonth.y;
+    delete extra[i]!.cardNoticeFor;
+    delete extra[i]!.cardNoticeAt;
+    if (!lifecycleDue(state(i), days, today).card) continue;
+    touched.add(i);
+    count.card++;
+  }
+  let ahead = 1;
+  for (const i of plain()) {
+    if (count.pause >= DEMO_MIN_DUE || ahead >= days.pauseEnding) break;
+    // Saved by a pause a while ago; it ends tomorrow, then the day after.
+    people[i]!.pauseResumesAt = new Date(today.getTime() + ahead++ * DAY);
+    delete extra[i]!.pauseNoticeFor;
+    touched.add(i);
+    count.pause++;
+  }
+  // The newest cancellations whose win-back came due within its window: the next run sends theirs.
+  const recent = people
+    .map((p, i) => ({ p, i }))
+    .filter(({ p, i }) => p.canceledAt && !due[i]!.winback && winbackDue({ canceledAt: p.canceledAt, winbackSentAt: null }, days.winback, today))
+    .sort((a, b) => b.p.canceledAt!.getTime() - a.p.canceledAt!.getTime());
+  for (const { i } of recent) {
+    if (count.winback >= DEMO_MIN_DUE) break;
+    delete extra[i]!.winbackSentAt;
+    count.winback++;
+  }
+  return extra;
+}
+
 async function wipe(db: Db, workspaceId: number) {
   await db.delete(stripeEvents).where(eq(stripeEvents.workspaceId, workspaceId));
   await db.delete(notifications).where(eq(notifications.workspaceId, workspaceId));
@@ -529,8 +624,12 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   if (!ws) [ws] = await db.insert(workspaces).values({ name: "Acme Analytics", currency: "USD" }).returning({ id: workspaces.id });
   const wsId = ws!.id;
   const [latest] = await db.select({ at: cancelSessions.startedAt }).from(cancelSessions).where(eq(cancelSessions.workspaceId, wsId)).orderBy(desc(cancelSessions.startedAt)).limit(1);
-  if (latest && today.getTime() - latest.at.getTime() < 2 * DAY) return;
+  const [inst] = await db.select({ demoSeed: instance.demoSeed }).from(instance).where(eq(instance.id, 1));
+  const current = inst?.demoSeed === DEMO_SEED_VERSION;
+  if (latest && current && today.getTime() - latest.at.getTime() < 2 * DAY) return;
   await wipe(db, wsId);
+  // Data from an older version of this seed: its settings go too (the emails it had off, a missing postal address).
+  if (latest && !current) await db.delete(retentionSettings).where(eq(retentionSettings.workspaceId, wsId));
 
   await db.insert(instance).values({ id: 1, reportingCurrency: "USD", fxBase: "USD", fxRates: { EUR: 1.08 }, fxSource: "manual", fxDate: today.toISOString().slice(0, 10) }).onConflictDoNothing();
   // The demo shows all three emails on (a real install starts with them off until an admin turns each on).
@@ -558,35 +657,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   const lc = lifecycle;
   const brand = (t: string) => t.replace("{brand}", "Acme Analytics");
 
-  // Lifecycle emails that were already due by today, with the claim columns the cron job would have set. A handful that
-  // came due in the last few days are left for the next scheduled run, so the Emails page shows what it would send.
-  const left = { card: 4, pause: 2, winback: 5 };
-  const leave = (kind: keyof typeof left, dueAt: Date, windowDays: number) => {
-    if (left[kind] <= 0 || dueAt.getTime() <= today.getTime() - windowDays * DAY) return false;
-    left[kind]--;
-    return true;
-  };
-  const extra = people.map((p) => {
-    const row: Partial<typeof customers.$inferInsert> = {};
-    const exp = cardExpiresAt(p.cardExpMonth, p.cardExpYear);
-    const cardSent = new Date(exp.getTime() - lc.cardExpiry.days * DAY + 8 * 3600_000);
-    if (p.status !== "canceled" && cardSent <= today && exp > today && !leave("card", cardSent, 40)) {
-      row.cardNoticeFor = cardKey(p.cardExpMonth, p.cardExpYear);
-      row.cardNoticeAt = cardSent;
-    }
-    if (p.pauseResumesAt) {
-      const sent = new Date(p.pauseResumesAt.getTime() - lc.pauseEnding.days * DAY);
-      if (sent <= today && !leave("pause", sent, 3)) {
-        row.pauseNoticeFor = p.pauseResumesAt;
-        row.cardNoticeAt = sent;
-      }
-    }
-    if (p.canceledAt) {
-      const sent = new Date(p.canceledAt.getTime() + lc.winback.days * DAY);
-      if (sent <= today && !leave("winback", sent, 14)) row.winbackSentAt = sent;
-    }
-    return row;
-  });
+  const extra = demoLifecycle(people, today, { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days });
 
   people.forEach((p, i) => {
     const x = extra[i]!;
@@ -703,4 +774,6 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     customers: people.map((p, i) => ({ id: custRows[i]!.id, stripeId: p.stripeId, name: p.name, email: p.email, mrrCents: p.mrrCents, currency: p.currency })),
     rnd: prng(4242),
   });
+  // Written last: a seed that stopped half-way runs again on the next start.
+  await db.update(instance).set({ demoSeed: DEMO_SEED_VERSION }).where(eq(instance.id, 1));
 }

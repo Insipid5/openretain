@@ -23,6 +23,8 @@ export const instance = pgTable("instance", {
   /** "manual" or "ecb", and the reference date (YYYY-MM-DD). */
   fxSource: text("fx_source"),
   fxDate: text("fx_date"),
+  /** Demo installs only: the version of the demo data in the database (DEMO_SEED_VERSION); a new one re-seeds. */
+  demoSeed: text("demo_seed"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
