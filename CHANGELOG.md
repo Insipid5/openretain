@@ -7,6 +7,10 @@ Production safety:
   restores, rotating every secret, the emergency rollback and rolling back a release.
   `scripts/backup-restore-check.mjs` dumps a Postgres database, restores it into a scratch database and compares every
   table; CI runs it, and a test runs the embedded-database round trip.
+- **Stripe test-mode suite** (opt-in, `STRIPE_TEST_KEY=sk_test_...`): a coupon save and its retry, a pause, a
+  cancellation at period end, a failed renewal recovered by a new card (test clocks), and duplicate and out-of-order
+  webhooks, through the real client and webhook handling. Live keys are refused. CI runs the same requests against
+  stripe-mock.
 - **Shadow mode and kill switches** (new **Safety** page, admins). Shadow mode runs cancel flows and records every
   decision, but writes nothing to Stripe and sends no customer email: no offer is shown, the timeline records the offer
   and the cancellation it would have made, and the customer is sent to the fallback cancel URL to cancel there; recovery

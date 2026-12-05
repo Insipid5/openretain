@@ -52,7 +52,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx vitest run tests/stripe-mock.integration.test.ts
+      - run: npx vitest run tests/stripe-mock.integration.test.ts tests/stripe-testmode.integration.test.ts
         env:
           STRIPE_MOCK_URL: http://localhost:12111
 

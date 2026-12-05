@@ -26,6 +26,12 @@ npm run build && npm run test:e2e   # end-to-end, including the auth leak tests
   against `tests/stripe-spec/spec.json`; refresh it with `node scripts/stripe-spec.mjs` when `STRIPE_API_VERSION`
   changes). The same client and flows also run against [stripe-mock](https://github.com/stripe/stripe-mock):
   `STRIPE_MOCK_URL=http://localhost:12111 npx vitest run tests/stripe-mock.integration.test.ts`.
+- The Stripe test-mode suite (`tests/stripe-testmode.integration.test.ts`) runs a coupon save, a pause, a cancellation
+  at period end, a failed renewal recovered by a new card, and duplicate and out-of-order webhooks against a Stripe
+  account in **test mode**, with test clocks it deletes afterwards: `STRIPE_TEST_KEY=sk_test_... npx vitest run
+  tests/stripe-testmode.integration.test.ts`. It refuses live keys (`sk_live_`, `rk_live_`) and stops if the account
+  answers in live mode. Without a key it runs the same requests against stripe-mock (`STRIPE_MOCK_URL`), where only
+  the requests are checked, not Stripe's resulting state.
 
 ## How changes reach production
 
