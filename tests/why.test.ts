@@ -30,7 +30,8 @@ function row(p: Partial<WhySession>): WhySession {
   };
 }
 const many = (k: number, p: Partial<WhySession>) => Array.from({ length: k }, () => row(p));
-const pay = (status: PaymentRow["status"], k: number): PaymentRow[] => Array.from({ length: k }, () => ({ failedAt: now, status, amountCents: 5000, currency: "USD", emailsSent: 1 }));
+const pay = (status: PaymentRow["status"], k: number, interval: string | null = "month", amountCents = 5000): PaymentRow[] =>
+  Array.from({ length: k }, () => ({ failedAt: now, status, amountCents, currency: "USD", emailsSent: 1, interval }));
 
 describe("why churn changed", () => {
   it("says there is nothing to compare without a previous period", () => {
@@ -57,7 +58,8 @@ describe("why churn changed", () => {
     const rate = r.drivers.find((d) => d.kind === "save-rate")!;
     expect(rate.sentence).toMatch(/save rate fell 25 points \(50% → 25%\)/);
     expect(r.drivers.find((d) => d.key === "reason:price")!.sentence).toBe("“It is too expensive” grew from 10 to 30 answers (+200%).");
-    expect(r.summary).toMatch(/churn got worse/);
+    expect(r.summary).toMatch(/cancel-flow result got worse/);
+    expect(r.summary).toMatch(/net −\$300 → −\$2300/);
   });
 
   it("finds offers whose acceptance moved, plans that drive the change and the recovery rate", () => {
@@ -70,8 +72,36 @@ describe("why churn changed", () => {
     const plan = r.drivers.find((d) => d.kind === "plan")!;
     expect(plan.sentence).toMatch(/^Business \(monthly\) customers lost \$1000 less MRR than before \(20 → 10 cancellations/);
     const rec = r.drivers.find((d) => d.kind === "recovery")!;
-    expect(rec.sentence).toMatch(/rose 30 points \(50% → 80%\) on 10 closed payments: about \$150 more collected/);
-    expect(r.summary).toMatch(/churn got better/);
+    expect(rec.sentence).toMatch(/rose 30 points \(50% → 80%\) on 10 closed payments: about \$150 of MRR a month more kept/);
+    expect(r.summary).toMatch(/cancel-flow result got better/);
+  });
+
+  it("puts recovery in MRR a month: an annual invoice counts a twelfth, and it never leads the summary (v2 review P1 9)", () => {
+    const prev = many(10, {});
+    const cur = many(11, {});
+    // Annual invoices of $12,000: the recovery change is $3,600 of invoices, but $300 of MRR a month.
+    const r = explainChange(
+      { sessions: cur, payments: [...pay("recovered", 8, "year", 1_200_000), ...pay("lost", 2, "year", 1_200_000)] },
+      { sessions: prev, payments: [...pay("recovered", 5, "year", 1_200_000), ...pay("lost", 5, "year", 1_200_000)] },
+      fx,
+      labels,
+      now,
+    );
+    const rec = r.drivers.find((d) => d.kind === "recovery")!;
+    expect(Math.round(rec.impactCents)).toBe(0.3 * 10 * 100_000);
+    expect(r.drivers[0]!.kind).toBe("recovery"); // ranked by the same unit as the others...
+    expect(r.summary).not.toMatch(/recovery rate/); // ...but the summary is about the cancel-flow net only
+    expect(r.summary).toMatch(/Biggest single change: cancel attempts rose/);
+    // The receipt still adds up and holds no recovery line.
+    expect(r.receipt.lines.reduce((n, l) => n + l.effectCents, 0)).toBe(r.receipt.nowCents - r.receipt.beforeCents);
+    expect(r.receipt.lines.some((l) => /recover/i.test(l.label))).toBe(false);
+  });
+
+  it("says no better and no worse when the net did not move, even if saved and lost both moved", () => {
+    const prev = [...many(5, { outcome: "saved", keptMrrCents: 10000 }), ...many(5, {})];
+    const cur = [...many(10, { outcome: "saved", keptMrrCents: 10000 }), ...many(10, {})];
+    const r = explainChange({ sessions: cur, payments: [] }, { sessions: prev, payments: [] }, fx, labels, now);
+    expect(r.summary).toMatch(/no better and no worse/);
   });
 
   it("converts currencies into the reporting currency", () => {

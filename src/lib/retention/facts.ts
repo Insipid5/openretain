@@ -52,7 +52,7 @@ export async function sessionRows(workspaceId: number, from: Date, to: Date = FA
 export async function paymentRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {
   const db = await getDb();
   return db
-    .select({ fp: failedPayments, name: customers.name, email: customers.email, customerId: customers.id })
+    .select({ fp: failedPayments, name: customers.name, email: customers.email, customerId: customers.id, interval: customers.interval })
     .from(failedPayments)
     .leftJoin(customers, eq(customers.id, failedPayments.customerId))
     .where(and(eq(failedPayments.workspaceId, workspaceId), gte(failedPayments.failedAt, from), lt(failedPayments.failedAt, to)))

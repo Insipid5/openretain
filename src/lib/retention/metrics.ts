@@ -27,6 +27,8 @@ export interface PaymentRow {
   amountCents: number;
   currency: string;
   emailsSent: number;
+  /** Billing interval of the customer's plan ("month", "year"): Why churn changed turns invoices into MRR with it. */
+  interval?: string | null;
 }
 
 export interface Fx {

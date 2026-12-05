@@ -175,7 +175,7 @@ export default async function WhyPage({ searchParams }: { searchParams: Promise<
             <p>
               <strong className="text-fg-2">Volume</strong>: the change in cancel attempts × the share that cancelled before × MRR per attempt. <strong className="text-fg-2">Save rate</strong>: the change in rate × decisions now × MRR per decision.{" "}
               <strong className="text-fg-2">Answers</strong> and <strong className="text-fg-2">offers</strong> work the same way per answer and per offer (offers shown at least 10 times in both periods). <strong className="text-fg-2">Plans</strong>: MRR lost on that plan now minus before.{" "}
-              <strong className="text-fg-2">Recovery</strong>: the change in recovery rate × the amount of closed failed payments.
+              <strong className="text-fg-2">Recovery</strong>: the change in recovery rate × the MRR of the closed failed payments (an annual invoice counts as a twelfth a month). It is outside the cancel flows, so it is ranked here but is not part of the receipt or of the net figure in the summary.
             </p>
             <p>
               Read the answers themselves in{" "}

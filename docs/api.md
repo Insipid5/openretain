@@ -103,16 +103,18 @@ abandoned visits do not count. `recoveryRate` is recovered out of closed payment
 ### `GET /api/v1/why`
 
 Why churn changed against the period before: a summary in sentences and the drivers, biggest MRR effect first (the
-**Why churn changed** page).
+**Why churn changed** page). Every `impactCents` is MRR per month in the reporting currency; the `recovery` driver
+(failed payments, an annual invoice counted as a twelfth) is outside the cancel flows, so the summary's net figure
+and its "biggest single change" leave it out.
 
 ```json
 {
   "range": { "…": "…" }, "previousRange": { "…": "…" }, "currency": "USD",
-  "summary": "MRR saved fell from $11,338 to $7,992 and MRR lost rose from $26,220 to $27,775, so churn got worse. …",
+  "summary": "In cancel flows, MRR saved fell from $11,338 to $7,992 and MRR lost rose from $26,220 to $27,775: net −$14,882 → −$19,783, so the cancel-flow result got worse. …",
   "hasPrevious": true,
   "current": { "…": "the fields of metrics.current" }, "previous": { "…": "…" },
   "drivers": [
-    { "kind": "recovery", "title": "Payment recovery rate", "sentence": "The recovery rate of failed payments fell 7.9 points (71.7% → 63.8%) on 58 closed payments: about $3,681 less collected.", "impactCents": -368070, "before": "71.7%", "after": "63.8%" },
+    { "kind": "save-rate", "title": "Save rate", "sentence": "The save rate fell 6.2 points (38.1% → 31.9%): about $2,950 of MRR lost that the old rate would have kept on 214 decisions.", "impactCents": -295040, "before": "38.1%", "after": "31.9%" },
     "…"
   ]
 }

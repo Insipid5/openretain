@@ -10,8 +10,10 @@ import { outcomeOf, overview, type Fx, type Overview, type PaymentRow, type Sess
  *   an answer   (count now − before) × share of that answer lost before × MRR per attempt
  *   an offer    (acceptance now − before) × times shown now × MRR per showing now
  *   a plan      MRR lost on that plan now − before
- *   recovery    (recovery rate now − before) × closed failures now × amount per failure now
- * Positive = more MRR kept. Pure, so every sentence is unit-tested.
+ *   recovery    (recovery rate now − before) × the MRR of the closed failures now (an annual invoice counts 1/12)
+ * Positive = more MRR kept. Recovery is outside the cancel flows, so it is ranked with the others (same unit) but is
+ * not part of the receipt or of the summary's net figure, which are about cancel flows only.
+ * Pure, so every sentence is unit-tested.
  */
 
 export interface WhySession extends SessionRow {
@@ -298,9 +300,11 @@ export function explainChange(cur: WhyPeriod, prev: WhyPeriod, fx: Fx, labels: W
     // Payment recovery.
     if (current.recoveryRate !== null && previous.recoveryRate !== null && current.recoveryRate !== previous.recoveryRate) {
       const closed = current.recovered + current.lost;
-      const closedAmount = cur.payments.filter((p) => p.status !== "open").reduce((s, p) => s + (convert(p.amountCents / 100, p.currency, fx.reporting, fx.table) ?? 0) * 100, 0);
+      // An invoice is a month of MRR on a monthly plan and twelve on an annual one: per month, as every other driver.
+      const perMonth = (p: PaymentRow) => p.amountCents / (p.interval === "year" ? 12 : 1);
+      const closedMrr = cur.payments.filter((p) => p.status !== "open").reduce((s, p) => s + (convert(perMonth(p) / 100, p.currency, fx.reporting, fx.table) ?? 0) * 100, 0);
       const d = current.recoveryRate - previous.recoveryRate;
-      const impact = d * closedAmount;
+      const impact = d * closedMrr;
       drivers.push({
         key: "recovery",
         kind: "recovery",
@@ -308,7 +312,7 @@ export function explainChange(cur: WhyPeriod, prev: WhyPeriod, fx: Fx, labels: W
         before: pct(previous.recoveryRate),
         after: pct(current.recoveryRate),
         impactCents: impact,
-        sentence: `The recovery rate of failed payments ${d > 0 ? "rose" : "fell"} ${pts(d)} (${pct(previous.recoveryRate)} → ${pct(current.recoveryRate)}) on ${int(closed)} closed payments: about ${m(impact)} ${d > 0 ? "more" : "less"} collected.`,
+        sentence: `The recovery rate of failed payments ${d > 0 ? "rose" : "fell"} ${pts(d)} (${pct(previous.recoveryRate)} → ${pct(current.recoveryRate)}) on ${int(closed)} closed payments: about ${m(impact)} of MRR a month ${d > 0 ? "more" : "less"} kept (annual invoices counted per month). This is outside the cancel flows, so it is not in the receipt.`,
       });
     }
   }
@@ -316,11 +320,14 @@ export function explainChange(cur: WhyPeriod, prev: WhyPeriod, fx: Fx, labels: W
 
   const net = current.savedMrrCents - current.lostMrrCents;
   const prevNet = previous.savedMrrCents - previous.lostMrrCents;
+  const signedMoney = (c: number) => `${c < 0 ? "−" : ""}${labels.money(Math.abs(c))}`;
+  // About cancel flows only: cancellations made in Stripe or by failed payments are not decisions in a flow.
   const headline = !hasPrevious
     ? `No data for the previous period yet, so there is nothing to compare: ${int(current.sessions)} cancel attempts, ${labels.money(current.savedMrrCents)} of MRR saved and ${labels.money(current.lostMrrCents)} lost.`
-    : `MRR saved ${current.savedMrrCents >= previous.savedMrrCents ? "rose" : "fell"} from ${labels.money(previous.savedMrrCents)} to ${labels.money(current.savedMrrCents)} and MRR lost ${current.lostMrrCents >= previous.lostMrrCents ? "rose" : "fell"} from ${labels.money(previous.lostMrrCents)} to ${labels.money(current.lostMrrCents)}, so churn got ${net >= prevNet ? "better" : "worse"}.`;
-  // Two sentences: the net result, then the one change that mattered most.
-  const summary = [headline, drivers[0] ? `Biggest single change: ${drivers[0].sentence.charAt(0).toLowerCase()}${drivers[0].sentence.slice(1)}` : null].filter(Boolean).join(" ");
+    : `In cancel flows, MRR saved ${current.savedMrrCents >= previous.savedMrrCents ? "rose" : "fell"} from ${labels.money(previous.savedMrrCents)} to ${labels.money(current.savedMrrCents)} and MRR lost ${current.lostMrrCents >= previous.lostMrrCents ? "rose" : "fell"} from ${labels.money(previous.lostMrrCents)} to ${labels.money(current.lostMrrCents)}: net ${signedMoney(prevNet)} → ${signedMoney(net)}, so the cancel-flow result got ${net === prevNet ? "no better and no worse" : net > prevNet ? "better" : "worse"}.`;
+  // Two sentences: the net result, then the change behind it that mattered most (recovery is not part of that net).
+  const top = drivers.find((d) => d.kind !== "recovery");
+  const summary = [headline, top ? `Biggest single change: ${top.sentence.charAt(0).toLowerCase()}${top.sentence.slice(1)}` : null].filter(Boolean).join(" ");
   const receipt = buildReceipt(cur.sessions, prev.sessions, fx, labels, now);
   return { current, previous, drivers, receipt, summary, hasPrevious };
 }

@@ -296,9 +296,10 @@ export const whyData = cache(async (rangeArg: RangeArg) => {
   const reasonLabels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
   const offerLabels = new Map<string, string>(flowList.flatMap((f) => f.offers.map((o) => [`${f.id}:${o.id}`, `“${o.title}” in ${f.name}`] as const)));
   const toWhy = (rows: typeof cur) => rows.map((r) => ({ ...publicSession(r.s), plan: r.plan, interval: r.interval }));
+  const toPay = (rows: typeof pays) => rows.map((p) => ({ ...p.fp, interval: p.interval }));
   const result = explainChange(
-    { sessions: toWhy(cur), payments: pays.map((p) => p.fp) },
-    { sessions: toWhy(prev), payments: prevPays.map((p) => p.fp) },
+    { sessions: toWhy(cur), payments: toPay(pays) },
+    { sessions: toWhy(prev), payments: toPay(prevPays) },
     fx,
     {
       reason: (id) => reasonLabels.get(id) ?? id,
