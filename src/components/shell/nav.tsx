@@ -14,6 +14,7 @@ import {
   PackageOpen,
   Settings2,
   ShieldHalf,
+  Siren,
   Users,
   UsersRound,
   type LucideIcon,
@@ -46,6 +47,7 @@ const SETUP: Item[] = [
   { href: "/install", label: "Install", icon: PackageOpen },
   { href: "/connections", label: "Connections", icon: Cable },
   { href: "/data-health", label: "Data health", icon: Activity },
+  { href: "/safety", label: "Safety", icon: Siren },
   { href: "/developers", label: "API & MCP", icon: Code2 },
   { href: "/settings", label: "Settings", icon: Settings2 },
 ];

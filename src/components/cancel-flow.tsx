@@ -121,6 +121,7 @@ export function CancelFlow(p: Props) {
   const [error, setError] = useState<string | null>(p.expired ? "This cancel link has expired. Open it again from your account page." : null);
   const [contactUrl, setContactUrl] = useState<string | undefined>();
   const [endsAt, setEndsAt] = useState<string | undefined>();
+  const [handoff, setHandoff] = useState<FlowState["handoff"]>();
   const [pending, start] = useTransition();
   const t = p.texts;
   const picked = p.reasons.find((r) => r.id === reason);
@@ -156,7 +157,9 @@ export function CancelFlow(p: Props) {
       (s) => {
         setEndsAt(s.endsAt);
         setStep("canceled");
-        tellParent("canceled");
+        // Shadow mode: nothing was cancelled yet, so the page that embeds the flow is not told "canceled".
+        if (s.handoff) setHandoff(s.handoff);
+        else tellParent("canceled");
       },
     );
 
@@ -300,7 +303,27 @@ export function CancelFlow(p: Props) {
         </div>
       )}
 
-      {step === "canceled" && (
+      {step === "canceled" && handoff && (
+        <div className="flow-done" data-testid="cancel-handoff">
+          <h1>One more step</h1>
+          <p className="flow-body">
+            {handoff.url ? "Finish cancelling on the billing page. It takes a moment." : `To finish cancelling, write to ${handoff.supportEmail ?? "our support team"} and we will take care of it.`}
+          </p>
+          <div className="flow-actions flow-actions-center">
+            {handoff.url ? (
+              <a className="flow-btn flow-btn-primary" href={handoff.url} target="_top" rel="noopener">
+                Continue to the billing page
+              </a>
+            ) : handoff.supportEmail ? (
+              <a className="flow-btn flow-btn-primary" href={`mailto:${handoff.supportEmail}`}>
+                Email {handoff.supportEmail}
+              </a>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {step === "canceled" && !handoff && (
         <div className="flow-done">
           <h1>{splitMessage(t.canceledMessage)[0]}</h1>
           {endsAt && splitMessage(t.canceledMessage)[1] === GENERIC_END ? (

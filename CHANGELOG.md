@@ -3,6 +3,15 @@
 ## Unreleased
 
 Production safety:
+- **Shadow mode and kill switches** (new **Safety** page, admins). Shadow mode runs cancel flows and records every
+  decision, but writes nothing to Stripe and sends no customer email: no offer is shown, the timeline records the offer
+  and the cancellation it would have made, and the customer is sent to the fallback cancel URL to cancel there; recovery
+  and lifecycle emails, the payment banner, card-update retries and comeback coupons stop. Five kill switches turn one
+  feature off each: the cancel flow (links go to the fallback URL), save offers, recovery emails, the payment banner and
+  lifecycle emails. `OPENRETAIN_SHADOW_MODE=true` and `OPENRETAIN_KILL=...|all` do the same install-wide and win over
+  the page. Every change is in the audit log. Emergency rollback: [docs/operations.md](docs/operations.md#emergency-rollback).
+- **Fallback cancel URL.** Error pages of the cancel link (Stripe not answering, flow switched off) link to it, so a
+  customer can always cancel.
 - **Private first-owner setup, closed afterwards.** Next to `ADMIN_PASSWORD`, a server without accounts accepts a
   setup token: `SETUP_TOKEN`, or a one-time token it prints to its log at startup when neither is set (production used
   to refuse every sign-in until `ADMIN_PASSWORD` was set). The owner is created under a database lock, so two first

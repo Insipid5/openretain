@@ -314,6 +314,8 @@ export const cancelSessions = pgTable(
     completedAt: timestamp("completed_at", { withTimezone: true }),
     /** The nonce of the signed link token that opened it: one link opens one session (replay protection). */
     linkNonce: text("link_nonce"),
+    /** Opened in shadow mode: the decision was recorded, nothing was written to Stripe. */
+    shadow: boolean("shadow").notNull().default(false),
   },
   (t) => [index("cancel_sessions_ws_idx").on(t.workspaceId, t.startedAt), uniqueIndex("cancel_sessions_nonce_idx").on(t.workspaceId, t.linkNonce)],
 );
@@ -386,6 +388,38 @@ export interface LifecycleSettings {
   winback: LifecycleEmail & { url?: string; percentOff?: number; durationMonths?: number; /** The sender's postal address, required in marketing email (CAN-SPAM). */ address?: string };
 }
 
+/** Features that can be switched off on their own (Safety page, or OPENRETAIN_KILL for the whole install). */
+export const KILL_SWITCHES = ["cancelFlow", "cancelOffers", "recoveryEmails", "paymentBanner", "lifecycleEmails"] as const;
+export type KillSwitch = (typeof KILL_SWITCHES)[number];
+
+/** Server-side limits on what an offer may give away (docs/operations.md, "Offer guardrails"). */
+export interface Guardrails {
+  /** Days before the same customer may get a discount, pause or longer trial again (default 365). */
+  cooldownDays?: number;
+  /** Customers younger than this (days since their subscription started) get no offer. */
+  minTenureDays?: number;
+  /** Only customers on these plans (plan names or price ids) get offers; empty: every plan. */
+  plans?: string[];
+  /** Only subscriptions with at least this MRR (cents) get offers. */
+  minMrrCents?: number;
+  /** Discount offers above this percentage are capped to it. */
+  maxPercentOff?: number;
+  /** Discount offers longer than this are capped to it (months). */
+  maxDiscountMonths?: number;
+}
+
+export interface SafetySettings {
+  /** Read-only: flows run and every decision is recorded, but nothing is written to Stripe and no customer email is sent. */
+  shadowMode?: boolean;
+  /** Kill switches: true turns that feature off. */
+  off?: Partial<Record<KillSwitch, boolean>>;
+  /** Where customers cancel when OpenRetain cannot (your Stripe customer portal link or your own page). */
+  fallbackUrl?: string;
+  guardrails?: Guardrails;
+  /** Randomized holdout groups, in percent (0-50): cancel sessions shown no offer, failed payments sent no OpenRetain email. */
+  holdout?: { cancelPct?: number; recoveryPct?: number };
+}
+
 export interface DunningStep {
   /** Days after the first failed charge. */
   day: number;
@@ -419,6 +453,8 @@ export const retentionSettings = pgTable("retention_settings", {
   legacyHashUsedAt: timestamp("legacy_hash_used_at", { withTimezone: true }),
   /** Version of the embed secret (0: the original one). Rotating the secret bumps it and keeps the previous one valid until previousKeyUntil. */
   embedKeyVersion: integer("embed_key_version").notNull().default(0),
+  /** Shadow mode, kill switches, the fallback cancel URL, offer guardrails and holdout groups (src/lib/retention/safety.ts). */
+  safety: jsonb("safety").$type<SafetySettings>().notNull().default({}),
   previousKeyUntil: timestamp("previous_key_until", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

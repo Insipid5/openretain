@@ -2,7 +2,7 @@
 
 import type { Offer } from "@/db/schema";
 import { RateLimiter } from "@/lib/rate-limit";
-import { acceptOffer, answer, confirmCancel, FlowError } from "@/lib/retention/service";
+import { acceptOffer, answer, cancelHandoff, confirmCancel, FlowError } from "@/lib/retention/service";
 
 /*
  * The customer-facing cancel flow. No login: the random session id (24 bytes, from a signed start link)
@@ -17,6 +17,8 @@ export interface FlowState {
   /** When a cancelled subscription ends (ISO date). */
   endsAt?: string;
   contactUrl?: string;
+  /** Shadow mode: OpenRetain did not cancel; the customer finishes here (the fallback URL), or writes to support. */
+  handoff?: { url: string | null; supportEmail: string | null };
 }
 
 const limiter = new RateLimiter(20);
@@ -43,6 +45,7 @@ export async function acceptAction(sessionId: string): Promise<FlowState> {
 export async function cancelAction(sessionId: string): Promise<FlowState> {
   return guard(sessionId, async () => {
     const endsAt = await confirmCancel(String(sessionId));
-    return { done: "canceled" as const, ...(endsAt ? { endsAt: endsAt.toISOString() } : {}) };
+    const handoff = await cancelHandoff(String(sessionId));
+    return { done: "canceled" as const, ...(endsAt ? { endsAt: endsAt.toISOString() } : {}), ...(handoff ? { handoff } : {}) };
   });
 }

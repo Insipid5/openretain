@@ -19,11 +19,14 @@ import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSum
 import { tagFeedback } from "./themes";
 import { sessionRef, stayFactors } from "./facts";
 import { attributeRecovery, causeOf, RECOVERY_CAUSE_LABELS } from "./recovery";
+import { safetyOf } from "./safety";
 
 export class FlowError extends Error {
   constructor(
     message: string,
     readonly status = 400,
+    /** Where the customer can cancel instead (the workspace's fallback URL), when OpenRetain will not do it. */
+    readonly fallbackUrl: string | null = null,
   ) {
     super(message);
     this.name = "FlowError";
@@ -98,6 +101,12 @@ async function settingsByPublicId(publicId: string) {
   const db = await getDb();
   const [row] = await db.select().from(retentionSettings).where(eq(retentionSettings.publicId, publicId));
   return row ?? null;
+}
+
+/** The workspace's fallback cancel URL (Safety page), for error pages; null when unknown or unset. */
+export async function fallbackFor(publicId: string): Promise<string | null> {
+  const row = await settingsByPublicId(publicId).catch(() => null);
+  return row ? safetyOf(row).fallbackUrl : null;
 }
 
 /** Brand name and colour for the public result pages (/u/done?w=ws_...); null for an unknown id. */
@@ -251,6 +260,14 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   if (!settings) throw new FlowError("Unknown workspace. Check the data-workspace value of the embed script.", 404);
   if (!STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) throw new FlowError("Pass the Stripe customer id (cus_...).");
   if (input.subscription && (!STRIPE_ID.test(input.subscription) || !input.subscription.startsWith("sub_"))) throw new FlowError("Pass a Stripe subscription id (sub_...).");
+  const safety = safetyOf(settings);
+  if (safety.off.cancelFlow) {
+    throw new FlowError(
+      safety.fallbackUrl ? "Cancelling here is paused right now. You can cancel in the billing portal instead." : `Cancelling here is paused right now.${settings.supportEmail ? ` Write to ${settings.supportEmail} and we will cancel for you.` : " Please contact support to cancel."}`,
+      503,
+      safety.fallbackUrl,
+    );
+  }
   const signed = await checkSignature(settings, input.customer, input.subscription, input.hash);
   if (!signed.ok) throw new FlowError(signed.message, 401);
   const ws = settings.workspaceId;
@@ -285,6 +302,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
       currency: sub.currency,
       test: stripe.mode !== "live",
       linkNonce: signed.nonce,
+      shadow: safety.shadow,
     })
     .onConflictDoNothing()
     .returning({ id: cancelSessions.id });
@@ -357,7 +375,7 @@ export async function loadSession(sessionId: string) {
   const settings = await getSettings(s.workspaceId);
   const content = flow ? localize(flow, s.locale) : localize({ texts: (await import("./texts")).DEFAULT_TEXTS, reasons: [], offers: [], translations: {} }, "en");
   const expired = Date.now() - s.startedAt.getTime() > SESSION_TTL_MS;
-  return { session: s, flow, content, settings, expired };
+  return { session: s, flow, content, settings, expired, safety: safetyOf(settings) };
 }
 
 async function openSession(sessionId: string) {
@@ -370,7 +388,7 @@ async function openSession(sessionId: string) {
 
 /** Saves the survey answer; returns the offer to show next (or null: go to the cancel confirmation). */
 export async function answer(sessionId: string, reasonId: string, feedback: string, rnd: () => number = Math.random): Promise<Offer | null> {
-  const { session, content } = await openSession(sessionId);
+  const { session, content, safety } = await openSession(sessionId);
   const reason = content.reasons.find((r) => r.id === reasonId);
   if (!reason) throw new FlowError("Pick one of the answers.");
   // One answer per session: answering again (a reload, a second tab) gets the offer already chosen, so a customer
@@ -386,12 +404,18 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
     if (offer && !isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind))) offer = null;
     if (offer && session.subscriptionScheduleId && SCHEDULE_BLOCKED_KINDS.includes(offer.kind)) offer = null;
   }
+  // Shadow mode records the offer it would have shown; with offers switched off (or in shadow mode) none is shown.
+  let note = "";
+  if (offer && !isPreview(sessionId) && (session.shadow || safety.shadow || safety.off.cancelOffers)) {
+    note = session.shadow || safety.shadow ? ` (shadow mode: would have offered ${offerSummary(offer)})` : " (save offers are switched off)";
+    offer = null;
+  }
   const db = await getDb();
   await db
     .update(cancelSessions)
     .set({ reasonId, feedback: text, themes: tagFeedback(text), offerId: offer?.id ?? null, offerKind: offer?.kind ?? null, offerShown: Boolean(offer) })
     .where(eq(cancelSessions.id, sessionId));
-  if (!isPreview(sessionId)) await addEvent(session.workspaceId, session.customerId, "survey_answered", `${reason.label}${text ? `: "${text.slice(0, 140)}"` : ""}`);
+  if (!isPreview(sessionId)) await addEvent(session.workspaceId, session.customerId, "survey_answered", `${reason.label}${text ? `: "${text.slice(0, 140)}"` : ""}${note}`);
   return offer;
 }
 
@@ -471,9 +495,11 @@ async function defaultOfferId(flowId: number | null): Promise<string | null> {
 
 /** The customer accepted the offer: apply it in Stripe and count the save. Returns a message for the done screen. */
 export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: string }> {
-  const { session, content } = await openSession(sessionId);
+  const { session, content, safety } = await openSession(sessionId);
   const offer = content.offers.find((o) => o.id === session.offerId);
   if (!offer) throw new FlowError("There is no offer to accept on this step.");
+  // Switched off (or shadow mode turned on) after the offer was shown: nothing is applied.
+  if (!isPreview(sessionId) && (session.shadow || safety.shadow || safety.off.cancelOffers)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
   await claim(sessionId);
   // Checked again after the claim: several cancel pages opened at once must not each grant the same offer.
   if (!isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind, sessionId))) {
@@ -538,12 +564,16 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
  * ends, so the last screen can say until when it stays active (a preview: a month from now, like its $99 plan).
  */
 export async function confirmCancel(sessionId: string): Promise<Date | null> {
-  const { session } = await openSession(sessionId);
+  const { session, safety } = await openSession(sessionId);
   await claim(sessionId);
   let endsAt: Date | null = null;
   if (isPreview(sessionId)) {
     endsAt = new Date();
     endsAt.setUTCMonth(endsAt.getUTCMonth() + 1);
+  } else if (session.shadow || safety.shadow) {
+    // Shadow mode: nothing is written to Stripe. The decision is recorded and the customer finishes in the fallback (see cancelHandoff).
+    await (await getDb()).update(cancelSessions).set({ shadow: true }).where(eq(cancelSessions.id, sessionId));
+    await addEvent(session.workspaceId, session.customerId, "shadow_action", `Shadow mode: would have cancelled ${session.subscriptionId} at period end; sent to ${safety.fallbackUrl ?? "the support address"} instead`);
   } else try {
     const stripe = await stripeFor(session.workspaceId);
     if (!stripe) throw new FlowError("Stripe is not connected.", 503);
@@ -575,6 +605,16 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
  */
 export function actionOf(session: { id: string; startedAt: Date }): WriteOpts {
   return { actionId: `cs_${sha256(session.id).slice(0, 32)}`, at: session.startedAt };
+}
+
+/**
+ * After a cancel in shadow mode: where the customer finishes cancelling (the fallback URL), or the support address.
+ * null for a session that really cancelled.
+ */
+export async function cancelHandoff(sessionId: string): Promise<{ url: string | null; supportEmail: string | null } | null> {
+  const loaded = await loadSession(sessionId);
+  if (!loaded || !loaded.session.shadow || loaded.session.outcome !== "canceled") return null;
+  return { url: loaded.safety.fallbackUrl, supportEmail: loaded.settings.supportEmail };
 }
 
 /**
@@ -806,6 +846,10 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
         );
       const stripe = await stripeFor(workspaceId);
       if (!stripe) return "stripe not connected";
+      if (safetyOf(await getSettings(workspaceId)).shadow) {
+        await addEvent(workspaceId, cid, "card_updated", `New payment method; shadow mode: would have retried ${open.length} open invoice${open.length === 1 ? "" : "s"}`);
+        return `shadow mode: would retry ${open.length}`;
+      }
       await addEvent(workspaceId, cid, "card_updated", "New payment method; retrying open invoices");
       // A send_invoice invoice is paid by the customer on the invoice itself: a new card on file never charges it.
       const retry = open.filter((fp) => fp.collectionMethod !== "send_invoice");
@@ -1035,6 +1079,12 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
     const settings = settingsCache.get(fp.workspaceId) ?? (await getSettings(fp.workspaceId));
     settingsCache.set(fp.workspaceId, settings);
     if (!settings.dunningEnabled) continue;
+    const safety = safetyOf(settings);
+    if (safety.shadow || safety.off.recoveryEmails) {
+      if (dueStep(settings.dunningSteps, Math.floor((now.getTime() - fp.failedAt.getTime()) / DAY), fp.emailsSent, fp.lastEmailAt ? (now.getTime() - fp.lastEmailAt.getTime()) / DAY : null) !== null)
+        result.skipped.push(`${fp.invoiceId}: ${safety.shadow ? "shadow mode: would send a recovery email" : "recovery emails are switched off"}`);
+      continue;
+    }
     if (!email) {
       result.skipped.push(`${fp.invoiceId}: customer has no email`);
       continue;
@@ -1132,6 +1182,8 @@ export async function paymentStatus(input: { publicId: string; customer: string;
   if (!input.publicId || !STRIPE_ID.test(input.customer) || !input.customer.startsWith("cus_")) return NOT_FAILING;
   const settings = await settingsByPublicId(input.publicId);
   if (!settings || !(await checkSignature(settings, input.customer, null, input.hash, now)).ok) return NOT_FAILING;
+  const safety = safetyOf(settings);
+  if (safety.shadow || safety.off.paymentBanner) return NOT_FAILING;
   const db = await getDb();
   const [row] = await db
     .select({ fp: failedPayments })
@@ -1292,6 +1344,11 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
   for (const settings of all) {
     const lc = lifecycleOf(settings.lifecycle);
     if (!lc.cardExpiry.enabled && !lc.pauseEnding.enabled && !lc.winback.enabled) continue;
+    const safety = safetyOf(settings);
+    if (safety.shadow || safety.off.lifecycleEmails) {
+      result.skipped.push(`workspace ${settings.publicId}: ${safety.shadow ? "shadow mode: lifecycle emails are not sent" : "lifecycle emails are switched off"}`);
+      continue;
+    }
     const ws = settings.workspaceId;
     const brand = settings.brandName || "us";
     const rows = await db
@@ -1437,6 +1494,8 @@ export async function comebackUrl(token: string, returnUrl: string, cancelUrl = 
   if (c.status !== "canceled") throw new FlowError("You are already back. Welcome!", 410);
   if (!c.winbackSentAt || Date.now() - c.winbackSentAt.getTime() > 30 * DAY) throw new FlowError("This offer has expired.", 410);
   const settings = await getSettings(c.workspaceId);
+  // Shadow mode writes nothing to Stripe: no comeback coupon or Checkout.
+  if (safetyOf(settings).shadow) throw new FlowError("This offer is not available right now. Please try again later.", 503);
   const wb = lifecycleOf(settings.lifecycle).winback;
   const stripe = await stripeFor(c.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
