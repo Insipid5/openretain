@@ -1,5 +1,139 @@
 {
   "steps": {
+    "capture": {
+      "shots": 34,
+      "pages_with_console_errors": 0,
+      "errors": [],
+      "must_show_missing": {}
+    },
+    "overflow": [
+      {
+        "path": "/",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/why",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/flows",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/flows/1",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/feedback",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/customers",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/customers?view=at-risk",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/customers/38",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/recovery",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/emails",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/alerts",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/developers",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/data-health",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/install",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/connections",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/settings",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/team",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      },
+      {
+        "path": "/account",
+        "ok": true,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "offenders": []
+      }
+    ],
     "banner": [
       {
         "file": "docs/images/banner-light.png",
@@ -26,27 +160,29 @@
     "optimize": [
       {
         "file": "adaptive-dark.png",
-        "before_kb": 145,
+        "before_kb": 390,
         "after_kb": 145,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "adaptive-light.png",
-        "before_kb": 145,
+        "before_kb": 391,
         "after_kb": 145,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "api-dark.png",
-        "before_kb": 506,
+        "before_kb": 505,
         "after_kb": 192,
         "action": "palette",
         "size": [
@@ -57,7 +193,7 @@
       },
       {
         "file": "api-light.png",
-        "before_kb": 506,
+        "before_kb": 505,
         "after_kb": 190,
         "action": "palette",
         "size": [
@@ -68,23 +204,25 @@
       },
       {
         "file": "at-risk-dark.png",
-        "before_kb": 161,
+        "before_kb": 434,
         "after_kb": 161,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "at-risk-light.png",
-        "before_kb": 160,
+        "before_kb": 439,
         "after_kb": 160,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "banner-dark.png",
@@ -130,28 +268,30 @@
       },
       {
         "file": "customer-dark.png",
-        "before_kb": 124,
+        "before_kb": 326,
         "after_kb": 124,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "customer-light.png",
-        "before_kb": 124,
+        "before_kb": 329,
         "after_kb": 124,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "data-health-dark.png",
-        "before_kb": 472,
-        "after_kb": 179,
+        "before_kb": 467,
+        "after_kb": 177,
         "action": "palette",
         "size": [
           2880,
@@ -161,8 +301,8 @@
       },
       {
         "file": "data-health-light.png",
-        "before_kb": 473,
-        "after_kb": 181,
+        "before_kb": 467,
+        "after_kb": 178,
         "action": "palette",
         "size": [
           2880,
@@ -172,163 +312,179 @@
       },
       {
         "file": "digest-dark.png",
-        "before_kb": 385,
+        "before_kb": 909,
         "after_kb": 385,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "digest-light.png",
-        "before_kb": 384,
+        "before_kb": 929,
         "after_kb": 384,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "emails-dark.png",
-        "before_kb": 191,
-        "after_kb": 191,
-        "action": "ok",
+        "before_kb": 499,
+        "after_kb": 197,
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "emails-light.png",
-        "before_kb": 188,
-        "after_kb": 188,
-        "action": "ok",
+        "before_kb": 499,
+        "after_kb": 194,
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "feedback-dark.png",
-        "before_kb": 148,
+        "before_kb": 385,
         "after_kb": 148,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "feedback-light.png",
-        "before_kb": 146,
+        "before_kb": 384,
         "after_kb": 146,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "flows-dark.png",
-        "before_kb": 127,
+        "before_kb": 340,
         "after_kb": 127,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "flows-light.png",
-        "before_kb": 126,
+        "before_kb": 340,
         "after_kb": 126,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "install-dark.png",
-        "before_kb": 207,
-        "after_kb": 207,
-        "action": "ok",
+        "before_kb": 544,
+        "after_kb": 204,
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "install-light.png",
-        "before_kb": 204,
-        "after_kb": 204,
-        "action": "ok",
+        "before_kb": 542,
+        "after_kb": 202,
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "mobile-dark.png",
-        "before_kb": 285,
+        "before_kb": 636,
         "after_kb": 285,
-        "action": "ok",
+        "action": "palette",
         "size": [
           780,
           2400
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "mobile-light.png",
-        "before_kb": 288,
+        "before_kb": 657,
         "after_kb": 288,
-        "action": "ok",
+        "action": "palette",
         "size": [
           780,
           2400
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "overview-dark.png",
-        "before_kb": 399,
+        "before_kb": 915,
         "after_kb": 399,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1860
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "overview-light.png",
-        "before_kb": 408,
+        "before_kb": 952,
         "after_kb": 408,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1860
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "recovery-dark.png",
-        "before_kb": 158,
+        "before_kb": 438,
         "after_kb": 158,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "recovery-light.png",
-        "before_kb": 156,
+        "before_kb": 443,
         "after_kb": 156,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "social-preview.png",
@@ -342,63 +498,69 @@
       },
       {
         "file": "theme-harbor-dark.png",
-        "before_kb": 180,
+        "before_kb": 501,
         "after_kb": 180,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1860
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "theme-harbor-light.png",
-        "before_kb": 183,
-        "after_kb": 183,
-        "action": "ok",
+        "before_kb": 484,
+        "after_kb": 182,
+        "action": "palette",
         "size": [
           2880,
           1860
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "theme-pulse-dark.png",
-        "before_kb": 204,
+        "before_kb": 521,
         "after_kb": 204,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1860
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "theme-pulse-light.png",
-        "before_kb": 195,
-        "after_kb": 195,
-        "action": "ok",
+        "before_kb": 530,
+        "after_kb": 194,
+        "action": "palette",
         "size": [
           2880,
           1860
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "why-dark.png",
-        "before_kb": 440,
+        "before_kb": 1033,
         "after_kb": 440,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       },
       {
         "file": "why-light.png",
-        "before_kb": 448,
+        "before_kb": 1067,
         "after_kb": 448,
-        "action": "ok",
+        "action": "palette",
         "size": [
           2880,
           1800
-        ]
+        ],
+        "ok": true
       }
     ]
   },
@@ -478,13 +640,13 @@
     [
       "data-health-dark.png",
       "2880x1800",
-      179,
+      177,
       "ok"
     ],
     [
       "data-health-light.png",
       "2880x1800",
-      181,
+      178,
       "ok"
     ],
     [
@@ -514,13 +676,13 @@
     [
       "emails-dark.png",
       "2880x1800",
-      191,
+      197,
       "ok"
     ],
     [
       "emails-light.png",
       "2880x1800",
-      188,
+      194,
       "ok"
     ],
     [
@@ -550,13 +712,13 @@
     [
       "install-dark.png",
       "2880x1800",
-      207,
+      204,
       "ok"
     ],
     [
       "install-light.png",
       "2880x1800",
-      204,
+      202,
       "ok"
     ],
     [
@@ -610,7 +772,7 @@
     [
       "theme-harbor-light.png",
       "2880x1860",
-      183,
+      182,
       "ok"
     ],
     [
@@ -622,7 +784,7 @@
     [
       "theme-pulse-light.png",
       "2880x1860",
-      195,
+      194,
       "ok"
     ],
     [
@@ -636,8 +798,116 @@
       "2880x1800",
       448,
       "ok"
+    ],
+    [
+      "390px /",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /why",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /flows",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /flows/1",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /feedback",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /customers",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /customers?view=at-risk",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /customers/38",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /recovery",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /emails",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /alerts",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /developers",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /data-health",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /install",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /connections",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /settings",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /team",
+      390,
+      "-",
+      "ok"
+    ],
+    [
+      "390px /account",
+      390,
+      "-",
+      "ok"
     ]
   ],
-  "seconds": 8,
+  "seconds": 123,
   "ok": true
 }
