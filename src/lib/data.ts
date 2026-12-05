@@ -566,6 +566,18 @@ export const webhookLog = cache(async (status: string, page = 1, pageSize = 50) 
   return { rows, total, page: at, pageSize, week: { processed: counts.processed ?? 0, ignored: counts.ignored ?? 0, failed: counts.failed ?? 0 } };
 });
 
+/** The event a replay just ran (Data health shows its result after the redirect). Null unless it was replayed. */
+export const replayedEvent = cache(async (id: number) => {
+  const v = await requireViewer();
+  if (!Number.isInteger(id) || id < 1) return null;
+  const db = await getDb();
+  const [row] = await db
+    .select({ type: stripeEvents.type, eventId: stripeEvents.eventId, result: stripeEvents.result, replayStatus: stripeEvents.replayStatus })
+    .from(stripeEvents)
+    .where(and(eq(stripeEvents.id, id), eq(stripeEvents.workspaceId, v.workspaceId)));
+  return row?.replayStatus === "ok" ? row : null;
+});
+
 export type CheckStatus = "ok" | "warn" | "bad";
 export interface SetupCheck {
   id: string;

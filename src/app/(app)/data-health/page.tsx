@@ -5,9 +5,9 @@ import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
-import { Panel, PanelHeader } from "@/components/ui/panel";
+import { Notice, Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { setupChecks, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
+import { replayedEvent, setupChecks, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
 import { fmtDateTime, integer } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -27,11 +27,11 @@ const FILTER_LABEL: Record<string, string> = {
   ignored: "Ignored",
 };
 
-export default async function DataHealthPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
+export default async function DataHealthPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string; replayed?: string }> }) {
   const v = await requireViewer();
   const sp = await searchParams;
   const status = (WEBHOOK_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
-  const [checks, log] = await Promise.all([setupChecks(), webhookLog(status, Number(sp.page) || 1)]);
+  const [checks, log, replayed] = await Promise.all([setupChecks(), webhookLog(status, Number(sp.page) || 1), sp.replayed ? replayedEvent(Number(sp.replayed)) : null]);
   const problems = checks.filter((c) => c.status !== "ok").length;
   const now = new Date();
   const href = (s: string, p = 1) => {
@@ -100,6 +100,16 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
             title="Stripe webhook events"
             description={`Last 7 days: ${integer(log.week.processed)} processed, ${integer(log.week.ignored)} ignored (event types OpenRetain does not use), ${integer(log.week.failed)} failed. A failed event keeps its payload so it can be replayed; Stripe also retries it for three days.`}
           />
+          {replayed ? (
+            <div className="px-5 pb-3">
+              <Notice tone="good" role="status" data-testid="replayed">
+                <CircleCheck aria-hidden />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  Replayed <code>{replayed.type}</code> ({replayed.eventId}): {replayed.result ?? "done"}.
+                </span>
+              </Notice>
+            </div>
+          ) : null}
           <nav aria-label="Filter events" className="flex flex-wrap gap-1.5 px-5 pb-3">
             {WEBHOOK_FILTERS.map((f) => (
               <Link
@@ -184,7 +194,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                       </Badge>
                       {e.status === "failed" && e.hasPayload && v.canEdit ? (
                         <span className="sm:hidden">
-                          <ReplayButton id={e.id} type={e.type} />
+                          <ReplayButton id={e.id} type={e.type} status={status} />
                         </span>
                       ) : null}
                     </span>
@@ -201,7 +211,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                 action:
                   e.status === "failed" && e.hasPayload ? (
                     v.canEdit ? (
-                      <ReplayButton id={e.id} type={e.type} />
+                      <ReplayButton id={e.id} type={e.type} status={status} />
                     ) : (
                       <span className="text-[12px] text-muted">Replayable</span>
                     )

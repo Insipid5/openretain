@@ -185,11 +185,12 @@ export function SendTestButtons({ email, slack }: { email: string | null; slack:
   );
 }
 
-export function ReplayButton({ id, type }: { id: number; type: string }) {
+export function ReplayButton({ id, type, status }: { id: number; type: string; status: string }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(replayEventAction, {});
   return (
     <form action={action} className="inline-flex flex-col items-end gap-1">
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="status" value={status} />
       <Button type="submit" variant="quiet" size="sm" disabled={pending} aria-label={`Replay ${type}`}>
         <RotateCcw aria-hidden /> {pending ? "Replaying…" : "Replay"}
       </Button>

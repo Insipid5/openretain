@@ -2,6 +2,7 @@
 
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { ALERT_KINDS, alertRules, apiTokens, memberships, retentionSettings } from "@/db/schema";
@@ -132,16 +133,21 @@ export async function sendTestDigestAction(_: ActionState, form: FormData): Prom
 
 /** Runs a failed Stripe event again from its stored payload. */
 export async function replayEventAction(_: ActionState, form: FormData): Promise<ActionState> {
+  let id: number;
   try {
     const v = await requireAdmin();
-    const id = Number(form.get("id"));
+    id = Number(form.get("id"));
     if (!Number.isInteger(id) || id < 1) return { error: "Unknown event." };
     const r = await replayStripeEvent(v.workspaceId, id);
     await audit(v, "webhook.replayed", `event ${id}: ${r.ok ? "ok" : "failed"}`);
     revalidatePath("/data-health");
-    return r.ok ? { ok: true, message: r.message } : { error: r.message };
+    if (!r.ok) return { error: r.message };
   } catch (err) {
     if (err instanceof ReplayError) return { error: err.message };
     return fail(err);
   }
+  // The row leaves the Failed filter, and its button with it: the page says what happened instead.
+  const status = String(form.get("status") ?? "");
+  const q = new URLSearchParams({ ...(/^(failed|processed|ignored)$/.test(status) ? { status } : {}), replayed: String(id) });
+  redirect(`/data-health?${q.toString()}#events`);
 }
