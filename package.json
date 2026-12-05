@@ -23,6 +23,7 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "test:e2e:pg": "node scripts/e2e-postgres.mjs",
+    "test:selfhost": "node scripts/selfhost-smoke.mjs",
     "licenses": "node scripts/third-party-licenses.mjs"
   },
   "dependencies": {

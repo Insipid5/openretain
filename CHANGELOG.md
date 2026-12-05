@@ -5,8 +5,8 @@
 Fixes:
 - A failed first invoice of a subscription Stripe already holds as live (`send_invoice`, a subscription schedule) is
   now recorded and gets recovery emails; a declined sign-up on a payment form is still ignored.
-- With the webhook signing secret saved but no Stripe API key, Connections and Data health now say that failed
-  payments and new subscriptions of customers OpenRetain does not know yet are ignored.
+- Data health's Stripe key check says what a missing key costs: failed payments and new subscriptions of customers
+  OpenRetain does not know yet are ignored (Connections already refuses the signing secret without the key).
 - The scheduled Stripe import takes turns one page at a time across workspaces, so every workspace mid-import gets an
   equal share and time left by finished imports goes to the others.
 
@@ -14,6 +14,9 @@ Tests:
 - A Stripe contract test checks every request and every field read from responses and webhook payloads against
   Stripe's OpenAPI spec for the pinned API version (a trimmed copy is committed), and an opt-in suite runs the client
   and the cancel, recovery and import flows against stripe-mock (also a CI job).
+- A self-host smoke test (`npm run test:selfhost -- docker`, or `-- node` on Postgres) starts the Docker Compose setup
+  as the README documents it, checks health, sign-in, setup checks, the cron endpoint and a signed Stripe webhook,
+  restarts it and checks that the owner, the saved secret and the webhook log are still there. CI runs it.
 
 ## 0.2.0
 

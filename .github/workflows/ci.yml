@@ -56,6 +56,20 @@ jobs:
         env:
           STRIPE_MOCK_URL: http://localhost:12111
 
+  selfhost:
+    name: Self-host smoke test (docker compose as the README documents it)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build, start, check, restart, check again, remove
+        run: npm run test:selfhost -- docker
+
   postgres:
     name: Tests and e2e on Postgres 16 (what production runs)
     # PGlite accepts things postgres-js refuses (a JS Date inside a raw sql`` template crashed OpenMargin in

@@ -298,6 +298,10 @@ features:
     evidence:
       - {path: docker-compose.yml, pattern: "postgres"}
       - {path: src/db/index.ts, pattern: "PGlite"}
+    tests:
+      - {path: scripts/selfhost-smoke.mjs, pattern: "docker compose"}
+      - {path: selfhost/smoke.spec.ts, pattern: "after a restart the owner, the saved secret and the webhook log are still there"}
+      - {path: .github/workflows/ci.yml, pattern: "npm run test:selfhost -- docker"}
   - id: team
     title: Team logins with roles
     claim: owners invite admins and viewers by link or email; every session can be signed out on the server

@@ -177,6 +177,8 @@ docker compose up -d
 
 Put the app (port 3000) behind HTTPS (Caddy, nginx or your host's proxy) and set `TRUST_PROXY=1`, so rate limits see the real client address. Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
 
+`npm run test:selfhost -- docker` checks this setup end to end (health, sign-in, setup checks, the cron endpoint, a signed Stripe webhook, and that everything survives a restart); CI runs it on every push.
+
 Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md).
 
 ## Connect Stripe
