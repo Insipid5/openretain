@@ -7,6 +7,8 @@ Production safety:
   restores, rotating every secret, the emergency rollback and rolling back a release.
   `scripts/backup-restore-check.mjs` dumps a Postgres database, restores it into a scratch database and compares every
   table; CI runs it, and a test runs the embedded-database round trip.
+- **Maintenance policy** in [SECURITY.md](SECURITY.md#maintenance): supported versions, how security fixes ship,
+  dependency, runtime and Stripe API version policy.
 - **Security self-review** ([docs/security-review.md](docs/security-review.md)): each area (sign-in, authorization,
   customer links, webhooks, Stripe writes, outgoing requests, secrets) with its code and tests. A new source check
   fails the tests when an exported data loader or server action does not check who is calling.

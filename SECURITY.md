@@ -94,3 +94,31 @@ It has no access to charges, refunds, payouts, balances, transfers, Connect or a
 4. Turn on 2FA for every account, and give viewers the viewer role.
 5. Keep the embed secret on your server only; sign customer ids there, never in the browser.
 6. Back up the database and `APP_SECRET` separately, and keep backups as private as the database itself ([docs/operations.md](docs/operations.md#backups)).
+
+## Maintenance
+
+How the project is maintained, as policy. There is no support contract and no guaranteed response time beyond the
+first reply to a vulnerability report above.
+
+### Supported versions
+
+| Version | Security fixes | Other fixes |
+|:---|:---|:---|
+| Latest 0.x minor release (and `main`) | Yes | Yes |
+| Earlier 0.x releases | No: upgrade to the latest | No |
+
+While OpenRetain is 0.x, a minor release may change settings or behaviour; the CHANGELOG says what changed and what
+to do. Database migrations run on startup and, so far, only add tables and columns
+([operations.md](docs/operations.md#upgrading-and-rolling-back-a-release)).
+
+### Patch policy
+
+- A fix for a reported vulnerability ships as a patch release of the latest minor version, with a CHANGELOG entry and,
+  for anything that could have exposed data or credentials, a GitHub security advisory saying who is affected and
+  what to do (for example, which secret to rotate).
+- Dependencies: CI fails on any high or critical `npm audit` finding, so a release does not ship with a known one;
+  dependencies are updated in regular releases.
+- Runtime: Node.js 20.9 or newer (the Docker image uses Node 22); PostgreSQL 16 and 17 run in CI and the bundled
+  compose file, and the embedded database needs nothing.
+- Stripe: requests are pinned to one Stripe API version (`STRIPE_API_VERSION` in `src/lib/stripe.ts`), checked
+  against Stripe's published spec for that version. A change of version is its own release with a CHANGELOG entry.
