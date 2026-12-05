@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, lt, lte, max, notLike, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, max, notLike, or, sql } from "drizzle-orm";
 import { brand } from "@/config/brand";
 import { getDb } from "@/db";
 import { alertRules, cancelSessions, customers, events, failedPayments, flows, memberships, notifications, retentionSettings, stripeEvents, users, workspaces, type Delivery } from "@/db/schema";
@@ -25,8 +25,10 @@ import { slackEscape } from "./slack";
 const DAY = 86_400_000;
 /** The digest goes out in the first three days of a week; after that last week's numbers are stale. */
 export const DIGEST_WINDOW_DAYS = 3;
-/** Tries of a message whose every delivery failed (mail provider down), one per cron run. */
+/** Tries of a message with failed deliveries (mail provider down), one per cron run. */
 const MAX_ATTEMPTS = 3;
+/** A message still `sending` this long after its claim was left by a crashed run: it is handed out again. */
+const STUCK_MS = 10 * 60_000;
 
 export interface NotifyDeps {
   mailer?: Mailer | null;
@@ -88,29 +90,50 @@ interface Message {
   body: string;
 }
 
+export interface Claim {
+  id: number;
+  /** Deliveries that already went out on an earlier try: not sent again. */
+  done: Delivery[];
+}
+
 /**
- * Claims a message by its dedup key: the row is inserted BEFORE anything is sent. Returns its id, or null when another
- * run already has it. A message whose every delivery failed is handed out again, at most MAX_ATTEMPTS times in all.
+ * Claims a message by its dedup key: the row is inserted BEFORE anything is sent. Returns it, or null when another
+ * run already has it. Handed out again, at most MAX_ATTEMPTS times in all: a message whose deliveries all failed or
+ * partly failed (only the failed ones are retried), and one left `sending` for ten minutes by a run that crashed
+ * between the claim and the delivery.
  */
-export async function claimMessage(workspaceId: number, m: Message, now = new Date()): Promise<number | null> {
+export async function claimMessage(workspaceId: number, m: Message, now = new Date()): Promise<Claim | null> {
   const db = await getDb();
   const [row] = await db
     .insert(notifications)
-    .values({ workspaceId, kind: m.kind, alertKind: m.alertKind ?? null, dedupKey: m.key, subject: m.subject, body: m.body, createdAt: now })
+    .values({ workspaceId, kind: m.kind, alertKind: m.alertKind ?? null, dedupKey: m.key, subject: m.subject, body: m.body, createdAt: now, claimedAt: now })
     .onConflictDoNothing()
     .returning({ id: notifications.id });
-  if (row) return row.id;
+  if (row) return { id: row.id, done: [] };
   const [again] = await db
     .update(notifications)
-    .set({ status: "sending", attempts: sql`${notifications.attempts} + 1`, subject: m.subject, body: m.body })
-    .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.dedupKey, m.key), eq(notifications.status, "failed"), lt(notifications.attempts, MAX_ATTEMPTS)))
-    .returning({ id: notifications.id });
-  return again?.id ?? null;
+    .set({ status: "sending", attempts: sql`${notifications.attempts} + 1`, subject: m.subject, body: m.body, claimedAt: now })
+    .where(
+      and(
+        eq(notifications.workspaceId, workspaceId),
+        eq(notifications.dedupKey, m.key),
+        lt(notifications.attempts, MAX_ATTEMPTS),
+        or(
+          inArray(notifications.status, ["failed", "partial"]),
+          and(eq(notifications.status, "sending"), or(lt(notifications.claimedAt, new Date(now.getTime() - STUCK_MS)), and(sql`${notifications.claimedAt} is null`, lt(notifications.createdAt, new Date(now.getTime() - STUCK_MS))))),
+        ),
+      ),
+    )
+    .returning({ id: notifications.id, deliveries: notifications.deliveries });
+  return again ? { id: again.id, done: again.deliveries.filter((x) => x.ok) } : null;
 }
 
-async function deliver(id: number, m: Message, to: { emails: string[]; slack: string | null }, d: Resolved): Promise<Delivery[]> {
-  const out: Delivery[] = [];
+async function deliver(claim: Claim, m: Message, to: { emails: string[]; slack: string | null }, d: Resolved): Promise<Delivery[]> {
+  const { id, done } = claim;
+  const out: Delivery[] = [...done];
+  const sent = (channel: Delivery["channel"], who: string) => done.some((x) => x.channel === channel && x.to === who);
   for (const email of to.emails) {
+    if (sent("email", email)) continue;
     if (!d.mailer) {
       out.push({ channel: "email", to: email, ok: false, error: d.mailProblem ?? "No mail key." });
       continue;
@@ -122,7 +145,7 @@ async function deliver(id: number, m: Message, to: { emails: string[]; slack: st
       out.push({ channel: "email", to: email, ok: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 300) });
     }
   }
-  if (to.slack) {
+  if (to.slack && !sent("slack", "Slack")) {
     // Digests keep their columns in a code block; alerts read as a bold line and a sentence. Subject and body carry
     // customer names, survey labels and error text: escaped, so nothing in them is read as a Slack command or link.
     const text = m.kind === "alert" ? `*${slackEscape(m.subject)}*\n${slackEscape(m.body)}` : `*${slackEscape(m.subject)}*\n\`\`\`${slackEscape(m.body)}\`\`\``;
@@ -218,9 +241,9 @@ export async function runDigests(now = new Date(), deps: NotifyDeps = {}): Promi
     }
     const { subject, text } = buildDigest(await digestInput(ws.id, week, now, d.publicUrl));
     const msg: Message = { kind: "digest", key: `digest:${week.key}`, subject, body: text };
-    const id = await claimMessage(ws.id, msg, now);
-    if (!id) continue;
-    const out = await deliver(id, msg, { emails, slack }, d);
+    const claim = await claimMessage(ws.id, msg, now);
+    if (!claim) continue;
+    const out = await deliver(claim, msg, { emails, slack }, d);
     if (out.some((x) => x.ok)) result.sent++;
     for (const x of out) if (!x.ok) result.skipped.push(`workspace ${ws.id}: ${x.to}: ${x.error}`);
   }
@@ -317,13 +340,16 @@ export async function alertFacts(workspaceId: number, now = new Date()): Promise
     via: "flow",
     reason: c.reasonId ? (labels.get(c.reasonId) ?? c.reasonId) : null,
   }));
-  // Subscriptions that ended in Stripe without a cancel-flow decision in the two months before (failed payments, the portal).
+  // Subscriptions that ended in Stripe without a cancel-flow decision (failed payments, the portal). A decision counts
+  // when it was about the subscription that ended, however long before (an annual plan ends up to a year later), or,
+  // when the subscription is not known, in the two months before.
   const decided = new Set(
     stripeEnded.length
       ? (
           await db
             .select({ id: cancelSessions.customerId })
             .from(cancelSessions)
+            .innerJoin(customers, eq(customers.id, cancelSessions.customerId))
             .where(
               and(
                 eq(cancelSessions.workspaceId, workspaceId),
@@ -332,7 +358,7 @@ export async function alertFacts(workspaceId: number, now = new Date()): Promise
                   cancelSessions.customerId,
                   stripeEnded.map((c) => c.id),
                 ),
-                gte(cancelSessions.startedAt, new Date(now.getTime() - 62 * DAY)),
+                or(eq(cancelSessions.subscriptionId, customers.endedSubscriptionId), gte(cancelSessions.startedAt, new Date(now.getTime() - 62 * DAY))),
               ),
             )
         ).map((r) => r.id)
@@ -380,10 +406,10 @@ export async function runAlerts(now = new Date(), deps: NotifyDeps = {}): Promis
     for (const a of fired) {
       const rule = rules.find((r) => r.kind === a.kind)!;
       const msg: Message = { kind: "alert", alertKind: a.kind, key: a.key, subject: a.subject, body: a.text };
-      const id = await claimMessage(ws.id, msg, now);
-      if (!id) continue;
+      const claim = await claimMessage(ws.id, msg, now);
+      if (!claim) continue;
       result.fired++;
-      const out = await deliver(id, msg, { emails: rule.email ? emails : [], slack: rule.slack ? slack : null }, d);
+      const out = await deliver(claim, msg, { emails: rule.email ? emails : [], slack: rule.slack ? slack : null }, d);
       if (out.some((x) => x.ok)) result.sent++;
       else result.skipped.push(`workspace ${ws.id}: ${a.key}: ${out.length ? out.map((x) => x.error).join("; ") : "no destination (connect Slack or turn on alert emails)"}`);
     }
@@ -401,8 +427,8 @@ export async function sendTestDigest(workspaceId: number, to: { email?: string; 
   if (to.slack && !slack) throw new Error("Connect Slack under Connections first.");
   if (to.email && !d.mailer) throw new Error(d.mailProblem ?? "No mail key.");
   const msg: Message = { kind: "test", key: `test:${randomUUID()}`, subject: `Test: ${preview.subject}`, body: preview.text };
-  const id = (await claimMessage(workspaceId, msg, now))!;
-  const out = await deliver(id, msg, { emails: to.email ? [to.email] : [], slack }, d);
+  const claim = (await claimMessage(workspaceId, msg, now))!;
+  const out = await deliver(claim, msg, { emails: to.email ? [to.email] : [], slack }, d);
   const failed = out.find((x) => !x.ok);
   if (failed) throw new Error(failed.error ?? "The test was not delivered.");
 }

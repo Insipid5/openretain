@@ -350,6 +350,66 @@ describe("alerts", () => {
     expect(posted[0]).toContain("&lt;!here&gt;");
   });
 
+  it("retry only the failed deliveries of a partly sent message, and a message a crashed run left sending (v2 review P2 14)", async () => {
+    const { claimMessage, runAlerts } = await import("@/lib/notify/send");
+    const { saveConnection } = await import("@/lib/connections");
+    const { and, eq } = await import("drizzle-orm");
+    const [w] = await db.insert(S.workspaces).values({ name: "Retry Co" }).returning({ id: S.workspaces.id });
+    await makeUser("retry@example.com", w!.id, "owner", { alertEmails: true });
+    await saveConnection(w!.id, "slack", { webhookUrl: "https://hooks.slack.com/services/T000/B000/retry" });
+    const now = new Date();
+    await db.insert(S.customers).values({ workspaceId: w!.id, stripeId: "cus_retry", name: "Retry Big", mrrCents: 90_000, currency: "USD", status: "canceled", canceledAt: new Date(now.getTime() - 3_600_000) });
+    const { sent, mailer } = fakeMailer();
+    let slackUp = false;
+    const slackCalls: string[] = [];
+    const slack = async (_u: string, t: string) => {
+      if (!slackUp) throw new Error("Slack answered HTTP 500");
+      slackCalls.push(t);
+    };
+    await runAlerts(now, { mailer, slack });
+    const mine = () => sent.filter((m) => m.to === "retry@example.com" && m.subject.includes("Retry Big"));
+    expect(mine()).toHaveLength(1);
+    const row = async () => (await db.select().from(S.notifications).where(and(eq(S.notifications.workspaceId, w!.id), eq(S.notifications.alertKind, "high_mrr_cancel"))))[0]!;
+    expect((await row()).status).toBe("partial");
+    slackUp = true;
+    await runAlerts(new Date(now.getTime() + 3_600_000), { mailer, slack });
+    expect(mine()).toHaveLength(1); // the email is not sent twice
+    expect(slackCalls.filter((t) => t.includes("Retry Big"))).toHaveLength(1);
+    expect(await row()).toMatchObject({ status: "sent", attempts: 2 });
+    expect((await row()).deliveries.map((x) => `${x.channel}:${x.ok}`).sort()).toEqual(["email:true", "slack:true"]);
+
+    // A run that crashed after the claim: handed out again only after ten minutes.
+    const msg = { kind: "alert" as const, alertKind: "test_stuck", key: "stuck:1", subject: "s", body: "b" };
+    const t0 = new Date();
+    expect(await claimMessage(w!.id, msg, t0)).toMatchObject({ done: [] });
+    expect(await claimMessage(w!.id, msg, new Date(t0.getTime() + 5 * 60_000))).toBeNull();
+    expect(await claimMessage(w!.id, msg, new Date(t0.getTime() + 11 * 60_000))).not.toBeNull();
+    expect(await claimMessage(w!.id, msg, new Date(t0.getTime() + 12 * 60_000))).toBeNull();
+  });
+
+  it("send no second cancellation alert when the flow decision was about the subscription that ended, however long before (v2 review P2 17)", async () => {
+    const { alertFacts } = await import("@/lib/notify/send");
+    const [w] = await db.insert(S.workspaces).values({ name: "Annual Co" }).returning({ id: S.workspaces.id });
+    const now = new Date();
+    const ended = new Date(now.getTime() - 3_600_000);
+    const decidedAt = new Date(now.getTime() - 200 * 86_400_000);
+    const [a, b] = await db
+      .insert(S.customers)
+      .values([
+        { workspaceId: w!.id, stripeId: "cus_annual_flow", name: "Annual Flow", mrrCents: 90_000, currency: "USD", status: "canceled", canceledAt: ended, endedSubscriptionId: "sub_annual_1" },
+        { workspaceId: w!.id, stripeId: "cus_annual_other", name: "Annual Other", mrrCents: 90_000, currency: "USD", status: "canceled", canceledAt: ended, endedSubscriptionId: "sub_annual_2" },
+      ])
+      .returning({ id: S.customers.id });
+    await db.insert(S.cancelSessions).values([
+      { id: "a".repeat(32), workspaceId: w!.id, customerId: a!.id, subscriptionId: "sub_annual_1", mrrCents: 90_000, currency: "USD", outcome: "canceled", startedAt: decidedAt, completedAt: decidedAt },
+      // A decision about another, older subscription does not hide this one.
+      { id: "b".repeat(32), workspaceId: w!.id, customerId: b!.id, subscriptionId: "sub_annual_old", mrrCents: 90_000, currency: "USD", outcome: "canceled", startedAt: decidedAt, completedAt: decidedAt },
+    ]);
+    const facts = await alertFacts(w!.id, now);
+    const viaStripe = facts.cancels.filter((c) => c.via === "stripe").map((c) => c.name);
+    expect(viaStripe).toEqual(["Annual Other"]);
+  });
+
   it("respect a rule that is off and a higher threshold", async () => {
     const { runAlerts } = await import("@/lib/notify/send");
     const [w] = await db.insert(S.workspaces).values({ name: "Rules Co" }).returning({ id: S.workspaces.id });

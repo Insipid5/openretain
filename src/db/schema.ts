@@ -488,6 +488,8 @@ export const notifications = pgTable(
     deliveries: jsonb("deliveries").$type<Delivery[]>().notNull().default([]),
     attempts: integer("attempts").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When a run last claimed it: a message left `sending` for ten minutes (a crash) is handed out again. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("notifications_ws_key_idx").on(t.workspaceId, t.dedupKey), index("notifications_ws_created_idx").on(t.workspaceId, t.createdAt)],
 );
