@@ -75,6 +75,8 @@ test("an adaptive answer shows its candidates' numbers on the flow page", async 
   await page.goto("/flows/1");
   await expect(page.getByTestId("adaptive-stats")).toContainText("It is too expensive");
   await expect(page.getByTestId("adaptive-stats")).toContainText("Chance it is best");
+  // What "best" means (v2 review P1 10): the MRR kept, not the acceptance rate alone.
+  await expect(page.getByTestId("adaptive-stats")).toContainText("MRR kept");
   // Answers are one-line rows until opened.
   await page.getByTestId("reason").filter({ hasText: "It is too expensive" }).locator("summary").click();
   await expect(page.getByTestId("adaptive-candidates")).toBeVisible();

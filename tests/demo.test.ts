@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_CUSTOMERS, DEMO_DAYS, demoData, demoFlows } from "@/lib/demo/seed";
 import { ADAPTIVE } from "@/db/schema";
+import { keptShare, probabilityBest, seeded, type Arm } from "@/lib/retention/bandit";
 import { AT_RISK, riskScore } from "@/lib/retention/risk";
 
 const today = new Date("2026-12-04T12:00:00Z");
@@ -45,14 +46,25 @@ describe("demo data", () => {
     expect(perDay(30, 0)).toBeGreaterThan(perDay(395, 365));
     expect(perDay(395, 365)).toBeGreaterThan(perDay(DEMO_DAYS, DEMO_DAYS - 30));
   });
-  it("has adaptive answers whose sampler favours the offer that is taken more often", () => {
+  it("has adaptive answers whose sampler ends up favouring the offer that keeps more MRR per showing", () => {
     const flow = demoFlows()[0]!;
     const price = flow.reasons.find((r) => r.id === "price")!;
     expect(price.offerId).toBe(ADAPTIVE);
     expect(price.candidates).toEqual(["discount", "d15"]);
-    const shown = (id: string) => demoData(today).sessions.filter((s) => s.flow === 0 && s.reasonId === "price" && s.offerId === id).length;
-    expect(shown("discount")).toBeGreaterThan(shown("d15"));
-    expect(shown("d15")).toBeGreaterThan(0);
+    const d = demoData(today);
+    const arm = (id: string): Arm => {
+      const rows = d.sessions.filter((s) => s.flow === 0 && s.reasonId === "price" && s.offerId === id && s.outcome);
+      const accepted = rows.filter((s) => s.outcome === "saved").length;
+      const offer = flow.offers.find((o) => o.id === id)!;
+      return { id, accepted, declined: rows.length - accepted, value: accepted * keptShare(offer) };
+    };
+    const arms = [arm("discount"), arm("d15")];
+    // Both cost 7.5% of a year's MRR when taken; the 30% discount is taken more often, so it keeps more per showing...
+    const perShowing = (a: Arm) => a.value! / (a.accepted + a.declined);
+    expect(perShowing(arms[0]!)).toBeGreaterThan(perShowing(arms[1]!));
+    // ...and leads on the flow page, while the other one still gets shown.
+    expect(probabilityBest(arms, seeded(7)).get("discount")!).toBeGreaterThan(0.8);
+    expect(arms[1]!.accepted + arms[1]!.declined).toBeGreaterThan(0);
   });
   it("gives customers lifecycle facts: card expiry, pauses and discounts that end, sign-ups in the window", () => {
     const d = demoData(today);
