@@ -180,7 +180,7 @@ Without Docker, `npm install && npm run build && npm start` runs one Node proces
 
 ## Connect Stripe
 
-In Stripe, create a **restricted key** with exactly these permissions (Developers > API keys > Create restricted key) and paste it in **Connections**. OpenRetain checks each permission when you save the key.
+In Stripe, create a **restricted key** with exactly these permissions (Developers > API keys > Create restricted key) and paste it in **Connections**. **Check the key** on Data health tries one read per resource and names any the key is missing; a missing write permission shows up as a Stripe error that names it on the first offer that needs it.
 
 | Resource | Access | Used for |
 |:---|:---|:---|
