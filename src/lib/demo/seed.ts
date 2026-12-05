@@ -452,7 +452,8 @@ export function demoData(today: Date) {
 
 /**
  * The signals a real customer base has besides cancel clicks, with their own random stream so the rest of the
- * demo stays as it was: about half the failing payments are on a card that has since expired, about 3% of other
+ * demo stays as it was: about one in six failing payments is on a card that has since expired, a sixth on one
+ * that expires this month, some follow a downgrade or sit on a discount that ends soon, about 3% of other
  * active customers have a card that expired in the last two months (the next renewal will fail), a few percent
  * moved to a cheaper plan in the last three months, more often those who clicked Cancel recently and stayed.
  * Together with failed payments and cancel attempts this puts roughly 4% of active customers at risk, in a mix
@@ -470,14 +471,22 @@ function addRiskMix(people: DemoPerson[], sessions: DemoSession[], today: Date) 
     if (p.status === "canceled") continue;
     const r = rnd();
     const old = today.getTime() - p.customerSince.getTime() > 120 * DAY;
-    if ((p.status === "past_due" && r < 0.5) || (p.status === "active" && old && r < 0.03)) {
+    // A failing payment comes with different stories: a card that expired, one that expires this month, a
+    // recent downgrade, an introductory discount about to end, or nothing else on file.
+    if ((p.status === "past_due" && r < 0.16) || (p.status === "active" && old && r < 0.03)) {
       const e = month(1 + Math.floor(rnd() * 2));
+      p.cardExpMonth = e.m;
+      p.cardExpYear = e.y;
+    } else if (p.status === "past_due" && r < 0.34) {
+      const e = month(0);
       p.cardExpMonth = e.m;
       p.cardExpYear = e.y;
     }
     const to = cheaper[p.priceId];
     const i = people.indexOf(p);
-    if (to && (old || recentStay.has(i)) && rnd() < (recentStay.has(i) ? 0.6 : 0.03)) {
+    const failingDown = p.status === "past_due" && r >= 0.34 && r < 0.56;
+    if (p.status === "past_due" && r >= 0.56 && r < 0.72 && !p.discountEndsAt) p.discountEndsAt = new Date(today.getTime() + (4 + Math.floor(rnd() * 24)) * DAY);
+    if (to && (old || recentStay.has(i) || failingDown) && (rnd() < (recentStay.has(i) ? 0.6 : 0.03) || failingDown)) {
       p.downgradedAt = new Date(today.getTime() - (2 + Math.floor(rnd() * 80)) * DAY - 6 * 3600_000);
       p.downgradedFrom = p.plan;
       p.plan = to.name;
