@@ -21,7 +21,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const { LoginFrame } = await themeSlots();
   return (
     <main>
-      <LoginFrame title={`Join ${brand.name}`}>
+      <LoginFrame title={`Join ${brand.name}`} form="join">
         {row ? (
           <>
             <p className="mb-4 text-fg-2">

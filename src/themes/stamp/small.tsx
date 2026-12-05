@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { brand } from "@/config/brand";
 import { cn } from "@/lib/utils";
+import type { LoginFormKind } from "@/themes/slot-types";
 import { Barcode, Rubber, Slip } from "./paper";
 
 /** Stamp's mark: a round rubber stamp with a check. */
@@ -15,7 +16,9 @@ export function StampMark({ className }: { className?: string }) {
 }
 
 /** Sign-in as a form slip on the red desk. */
-export function StampLoginFrame({ title, children }: { title: string; children: ReactNode }) {
+const FORM_NO: Record<LoginFormKind, string> = { "sign-in": "Form OR-1 · Sign in", join: "Form OR-2 · Join", verify: "Form OR-3 · Verify" };
+
+export function StampLoginFrame({ title, children, form = "sign-in" }: { title: string; children: ReactNode; form?: LoginFormKind }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--nav-bg)] px-5 py-10">
       <div className="mb-6 flex items-center gap-2.5 text-[var(--nav-fg)]">
@@ -24,7 +27,7 @@ export function StampLoginFrame({ title, children }: { title: string; children: 
       </div>
       <div className="w-full max-w-[400px]">
         <Slip className="px-7 pt-8 pb-6">
-          <p className="text-center text-[11px] tracking-[0.12em] uppercase sl-muted">Form OR-1 · Sign in</p>
+          <p className="text-center text-[11px] tracking-[0.12em] uppercase sl-muted">{FORM_NO[form]}</p>
           <h1 className="sl-big mt-2 text-[34px]">{title}</h1>
           <hr className="sl-rule" />
           <div className="font-[family-name:var(--font-ui)] text-[13.5px]">{children}</div>

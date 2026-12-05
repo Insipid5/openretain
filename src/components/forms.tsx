@@ -47,6 +47,8 @@ export function LoginForm({ bootstrap }: { bootstrap: boolean }) {
   return (
     <form className="stack" action={action} data-form="login">
       {bootstrap ? <p className="hint">First sign-in: use your email and the ADMIN_PASSWORD set on the server. This creates the owner account.</p> : null}
+      {/* Errors sit above the first field, where the eye starts again after a failed attempt. */}
+      <FormMessage state={state} />
       <label>
         Email <input name="email" type="email" autoComplete="username" required />
       </label>
@@ -56,7 +58,6 @@ export function LoginForm({ bootstrap }: { bootstrap: boolean }) {
       <Button type="submit" size="lg" disabled={pending}>
         Sign in
       </Button>
-      <FormMessage state={state} />
     </form>
   );
 }
@@ -65,6 +66,7 @@ export function VerifyForm() {
   const [state, action, pending] = useActionState<ActionState, FormData>(verifySecondFactorAction, {});
   return (
     <form className="stack" action={action} data-form="verify">
+      <FormMessage state={state} />
       <label>
         Authenticator code <input name="code" inputMode="numeric" autoComplete="one-time-code" required />
       </label>
@@ -72,7 +74,6 @@ export function VerifyForm() {
       <Button type="submit" size="lg" disabled={pending}>
         Continue
       </Button>
-      <FormMessage state={state} />
     </form>
   );
 }
@@ -82,6 +83,7 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
   return (
     <form className="stack" action={action} data-form="invite">
       <input type="hidden" name="token" value={token} />
+      <FormMessage state={state} />
       <label>
         Your name <input name="name" autoComplete="name" />
       </label>
@@ -94,7 +96,6 @@ export function AcceptInviteForm({ token, email }: { token: string; email: strin
       <Button type="submit" size="lg" disabled={pending}>
         Join
       </Button>
-      <FormMessage state={state} />
     </form>
   );
 }

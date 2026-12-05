@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { CreditCard, Hash, Webhook, type LucideIcon } from "lucide-react";
 import { ConnectionForm } from "@/components/forms";
 import { PageHeader } from "@/components/shell/page-header";
@@ -19,13 +20,14 @@ export default async function ConnectionsPage() {
   return (
     <>
       <PageHeader editable title="Connections" description="Secrets are encrypted with AES-256-GCM and never shown again. Everything else you typed is kept, so a reconnect only asks for what changed." />
-      <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
+      {/* Stripe is the one that matters: full width on top, the two notifications side by side under it. */}
+      <div className="grid gap-5 lg:grid-cols-2">
         {PROVIDERS.map((p) => {
           const view = views.find((x) => x.provider === p.id)!;
           const Icon = ICON[p.id] ?? Webhook;
           const saved = view.status !== "none";
           return (
-            <Panel key={p.id} data-provider={p.id} className="min-w-0 self-start px-5 pt-5 pb-5">
+            <Panel key={p.id} data-provider={p.id} className={cn("min-w-0 px-5 pt-5 pb-5", p.id === "stripe" && "lg:col-span-2")}>
               <div className="mb-4 flex items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-control)] bg-surface-2 text-fg ring-1 ring-border">
                   <Icon className="size-5" aria-hidden />

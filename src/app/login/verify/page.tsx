@@ -11,7 +11,7 @@ export default async function VerifyPage() {
   const { LoginFrame } = await themeSlots();
   return (
     <main>
-      <LoginFrame title="Two-factor sign-in">
+      <LoginFrame title="Two-factor sign-in" form="verify">
         <VerifyForm />
       </LoginFrame>
     </main>
