@@ -36,7 +36,7 @@ In Stripe, open **Developers › Webhooks › Add endpoint**, paste that URL and
 
 | Event | What OpenRetain does |
 | --- | --- |
-| `invoice.payment_failed` | Records a failed subscription payment (once per invoice) and starts the recovery emails. One-off invoices are ignored. |
+| `invoice.payment_failed` | Records a failed subscription payment (once per invoice) and starts the recovery emails. One-off invoices are ignored, and so is the first payment of a new subscription (a declined sign-up is not a customer yet). A customer OpenRetain does not know yet is read from Stripe and counts only with a live subscription. |
 | `invoice.paid` | Marks a recorded failure as recovered. |
 | `invoice.voided` | Marks a recorded failure as lost and stops its emails. |
 | `invoice.marked_uncollectible` | Marks a recorded failure as lost and stops its emails. |
