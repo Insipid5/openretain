@@ -898,7 +898,7 @@ export interface DunningResult {
 /** The mailer, or why there is none (a mail key without MAIL_FROM is reported, not thrown: the other cron jobs still run). */
 function mailerOrProblem(): { mailer: Mailer | null; problem: string } {
   try {
-    return { mailer: getMailer(), problem: "no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM" };
+    return { mailer: getMailer(), problem: "no mail provider: set BREVO_API_KEY, RESEND_API_KEY or SMTP_URL, and MAIL_FROM" };
   } catch (err) {
     return { mailer: null, problem: err instanceof Error ? err.message : String(err) };
   }
@@ -1171,7 +1171,7 @@ function customerToken(kind: "card" | "back", customerId: number): string {
 export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | null; publicUrl?: string | null } = {}): Promise<LifecycleResult> {
   const result: LifecycleResult = { sent: { cardExpiry: 0, pauseEnding: 0, winback: 0 }, skipped: [] };
   if (env.demo && !opts.mailer) return { ...result, skipped: ["demo mode"] };
-  const fallback = opts.mailer === undefined ? mailerOrProblem() : { mailer: opts.mailer, problem: "no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM" };
+  const fallback = opts.mailer === undefined ? mailerOrProblem() : { mailer: opts.mailer, problem: "no mail provider: set BREVO_API_KEY, RESEND_API_KEY or SMTP_URL, and MAIL_FROM" };
   const mailer = fallback.mailer;
   if (!mailer) return { ...result, skipped: [fallback.problem] };
   const publicUrl = opts.publicUrl === undefined ? env.publicUrl : opts.publicUrl;

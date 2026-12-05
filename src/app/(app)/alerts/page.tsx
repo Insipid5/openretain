@@ -40,7 +40,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
   const now = new Date();
   const missing = demo
     ? []
-    : [!data.cronReady && "CRON_SECRET and an hourly call to POST /api/cron", !data.mailReady && "a mail key (BREVO_API_KEY or RESEND_API_KEY with MAIL_FROM)"].filter(
+    : [!data.cronReady && "CRON_SECRET and an hourly call to POST /api/cron", !data.mailReady && "a mail provider (BREVO_API_KEY, RESEND_API_KEY or SMTP_URL, with MAIL_FROM)"].filter(
         (x): x is string => Boolean(x),
       );
   const weekEnd = new Date(preview.week.to.getTime() - 86_400_000).toISOString().slice(0, 10);

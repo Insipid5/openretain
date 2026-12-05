@@ -16,6 +16,8 @@ services:
       CRON_SECRET: ${CRON_SECRET:-}
       BREVO_API_KEY: ${BREVO_API_KEY:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
+      # Or any SMTP server (SES, Postmark, Mailgun): smtp://user:password@host:587
+      SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       # Number of reverse proxies in front (1 behind Caddy, nginx or Railway), so rate limits see the real client.
       TRUST_PROXY: ${TRUST_PROXY:-0}

@@ -54,7 +54,7 @@ function resolveDeps(deps: NotifyDeps) {
   }
   return {
     mailer,
-    mailProblem: mailer ? null : (mailProblem ?? "No mail key: set BREVO_API_KEY or RESEND_API_KEY with MAIL_FROM."),
+    mailProblem: mailer ? null : (mailProblem ?? "No mail provider: set BREVO_API_KEY, RESEND_API_KEY or SMTP_URL with MAIL_FROM."),
     slack: deps.slack ?? slackPost,
     publicUrl: deps.publicUrl === undefined ? (env.publicUrl ?? null) : deps.publicUrl,
   };

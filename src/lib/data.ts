@@ -24,7 +24,7 @@ import { explainChange } from "@/lib/retention/why";
 import { lifecycleOf } from "@/lib/retention/texts";
 import { formatMoney } from "@/lib/retention/mrr";
 import { env } from "@/lib/env";
-import { getMailer } from "@/lib/mail";
+import { getMailer, mailerLabel } from "@/lib/mail";
 import { digestInput, lastWebhookAt } from "@/lib/notify/send";
 import { buildDigest, lastWeek } from "@/lib/notify/digest";
 import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirements";
@@ -39,7 +39,7 @@ import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirement
 /** What keeps emails from going out, for the setup lists; a mail key without MAIL_FROM is named, not thrown. */
 function mailProblem(): string | null {
   try {
-    return getMailer() ? null : "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM";
+    return getMailer() ? null : "a mail provider: BREVO_API_KEY, RESEND_API_KEY or SMTP_URL, with MAIL_FROM";
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
@@ -790,7 +790,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
   let mail: { status: CheckStatus; detail: string };
   try {
     const m = getMailer();
-    mail = m ? { status: "ok", detail: `${m.name === "brevo" ? "Brevo" : "Resend"} sends as ${process.env.MAIL_FROM}.` } : { status: "bad", detail: "No mail key: recovery, lifecycle and digest emails are not sent. Set BREVO_API_KEY or RESEND_API_KEY with MAIL_FROM." };
+    mail = m ? { status: "ok", detail: `${mailerLabel(m)} sends as ${process.env.MAIL_FROM}.` } : { status: "bad", detail: "No mail provider: recovery, lifecycle and digest emails are not sent. Set BREVO_API_KEY, RESEND_API_KEY or SMTP_URL (SES, Postmark, Mailgun or any SMTP server) with MAIL_FROM." };
   } catch (err) {
     mail = { status: "bad", detail: err instanceof Error ? err.message : String(err) };
   }

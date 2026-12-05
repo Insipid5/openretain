@@ -162,7 +162,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
             description={
               <>
                 Stripe retries the card (Smart Retries); these emails send the customer a link to Stripe&apos;s update-card page, and the invoice is retried the moment a new card is added.
-                Sent by the scheduled job (<code>/api/cron</code>) through Brevo or Resend. Placeholders: <code>{"{name}"}</code> <code>{"{amount}"}</code> <code>{"{link}"}</code>{" "}
+                Sent by the scheduled job (<code>/api/cron</code>) through Brevo, Resend or SMTP. Placeholders: <code>{"{name}"}</code> <code>{"{amount}"}</code> <code>{"{link}"}</code>{" "}
                 <code>{"{brand}"}</code>.
               </>
             }
