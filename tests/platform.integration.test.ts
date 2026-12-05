@@ -240,6 +240,7 @@ describe("MCP endpoint", () => {
     const { POST } = await import("@/app/api/mcp/route");
     const init = await (await POST(rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }))).json();
     expect(init.result.serverInfo.name).toBe("openretain");
+    expect(init.result.serverInfo.version).toBe((await import("../package.json")).version);
     expect(init.result.capabilities).toHaveProperty("tools");
     const list = await (await POST(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }))).json();
     expect(list.result.tools.map((t: { name: string }) => t.name)).toContain("get_metrics");

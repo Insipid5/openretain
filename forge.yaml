@@ -15,7 +15,7 @@ pitch: >-
   save offers (discount, pause, plan switch) when a customer clicks Cancel, and emails customers whose card failed with
   a link to update it. Self-host it, keep your customer data, and stop paying by churn volume.
 license: AGPL-3.0-only
-version: 0.1.0
+version: 0.2.0  # keep equal to package.json (the source)
 repo: https://github.com/Insipid5/openretain
 links: {site: "", demo: "", docs: "", discord: "", x: ""}
 

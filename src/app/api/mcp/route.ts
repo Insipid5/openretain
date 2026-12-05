@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { brand } from "@/config/brand";
+import { VERSION } from "@/config/version";
 import { jsonError, withApiAuth } from "@/lib/api/route";
 import { ERRORS, handleMcpBody } from "@/lib/mcp/protocol";
 import { MCP_TOOLS } from "@/lib/mcp/tools";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 const INFO = {
   name: brand.slug,
-  version: "0.2.0",
+  version: VERSION,
   instructions:
     "Read-only retention data for one OpenRetain workspace: cancel flows, saves, cancellations, failed payments and at-risk customers. Money is in minor units (cents) with its currency; rates are fractions. Ranges are 7, 30, 90 or 365 days, or from/to dates (UTC). For questions about why churn moved, call explain_churn_change and use its numbers. For a customer, call get_customer with the id from list_customers or a Stripe id.",
 };
