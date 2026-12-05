@@ -1,64 +1,14 @@
 {
   "rows": [
     [
-      "lint",
-      "PASS",
-      "4s"
-    ],
-    [
-      "typecheck",
-      "PASS",
-      "6s"
-    ],
-    [
-      "test",
-      "PASS",
-      "4s Tests  76 passed | 1 skipped (77)"
-    ],
-    [
-      "build",
-      "PASS",
-      "4s"
-    ],
-    [
-      "e2e",
-      "PASS",
-      "45s 66 passed (44.2s)"
-    ],
-    [
-      "npm-audit",
-      "PASS",
-      "critical=0 high=0 moderate=0"
-    ],
-    [
-      "hygiene",
-      "PASS",
-      "8 files"
-    ],
-    [
-      "branch-ci",
-      "PASS",
-      "branch=main, ci push on [main]"
-    ],
-    [
-      "dev-bind",
-      "PASS",
-      "127.0.0.1"
-    ],
-    [
-      "auth-guard",
-      "PASS",
-      "13 files call requireViewer\\("
-    ],
-    [
       "images",
       "PASS",
-      "21 files in budget"
+      "39 files in budget"
     ],
     [
       "overflow app",
       "PASS",
-      "10 pages @390px"
+      "18 pages @390px"
     ],
     [
       "overflow site",
@@ -66,19 +16,9 @@
       "site/index.html @390px"
     ],
     [
-      "e2e-pg",
-      "PASS",
-      "CI job present (run locally: --e2e-pg with E2E_DATABASE_URL)"
-    ],
-    [
-      "sql-date",
-      "PASS",
-      "no Date in raw sql`` templates"
-    ],
-    [
       "compare",
       "PASS",
-      "10 rows, incumbent wins 3 (limit 3)"
+      "13 rows, incumbent wins 2 (limit 3)"
     ],
     [
       "personal-info",
@@ -86,185 +26,207 @@
       "no private strings known: fill ~/.config/oss-forge/owner-profile.yaml"
     ],
     [
-      "skew-e2e",
-      "PASS",
-      "deploymentId + reload + draft restore tested"
-    ],
-    [
-      "connections",
-      "PASS",
-      "5 fields, every one with steps"
-    ],
-    [
       "images-current",
-      "FAIL",
-      "UI changed 04 Dec 21:51, oldest shot 04 Dec 21:17: run visuals.py"
-    ],
-    [
-      "pr-rule",
       "PASS",
-      "deploy rule documented (branch + PR during owner form steps)"
+      "README images are newer than the last UI change"
     ],
     [
       "links",
       "PASS",
-      "links: 4 files, 49 links (14 external, not fetched), 0 fail, 0 warn"
+      "links: 4 files, 99 links (15 external, not fetched), 0 fail, 0 warn"
     ],
     [
       "claims",
       "PASS",
-      "claims: 24 in ledger, 0 fail, 1 warn, 2 doc files scanned"
-    ],
-    [
-      "voice",
-      "skip",
-      "no promo/posts yet: run promote.py (phase 10)"
+      "claims: 33 in ledger, 0 fail, 1 warn, 2 doc files scanned"
     ]
   ],
   "details": {
-    "lint": {
-      "cmd": "npm run lint",
-      "code": 0,
-      "tail": "> openretain@0.1.0 lint\n> eslint ."
-    },
-    "typecheck": {
-      "cmd": "npm run typecheck",
-      "code": 0,
-      "tail": "> openretain@0.1.0 typecheck\n> tsc --noEmit"
-    },
-    "test": {
-      "cmd": "npm test",
-      "code": 0,
-      "tail": "> openretain@0.1.0 test\n> vitest run\n\n\n RUN  v5.1.2 /home/user/forge/openretain\n\n\n Test Files  13 passed (13)\n      Tests  76 passed | 1 skipped (77)\n   Start at  21:51:47\n   Duration  3.17s (tests 79%, import 17%, transform 2%, worker 1%)\n\n    Isolate  13 workers spawned \u00b7 ~98ms startup each (spawn + environment, per file)\n             at least ~326ms faster with isolate: false \u2014 reuses workers across files instead of one per file"
-    },
-    "build": {
-      "cmd": "npm run build",
-      "code": 0,
-      "tail": "\u251c \u0192 /api/cron\n\u251c \u0192 /api/export\n\u251c \u0192 /api/health\n\u251c \u0192 /api/stripe/webhook/[publicId]\n\u251c \u0192 /connections\n\u251c \u0192 /customers\n\u251c \u0192 /customers/[id]\n\u251c \u0192 /embed.js\n\u251c \u0192 /feedback\n\u251c \u0192 /flow/[id]\n\u251c \u0192 /flow/start\n\u251c \u0192 /flows\n\u251c \u0192 /flows/[id]\n\u251c \u0192 /install\n\u251c \u0192 /invite/[token]\n\u251c \u0192 /login\n\u251c \u0192 /login/verify\n\u251c \u0192 /recovery\n\u251c \u0192 /settings\n\u251c \u0192 /team\n\u251c \u0192 /u/[token]\n\u2514 \u0192 /u/done\n\n\n\u0192  (Dynamic)  server-rendered on demand"
-    },
-    "e2e": {
-      "cmd": "npm run test:e2e",
-      "code": 0,
-      "tail": "  \u2713  58 [chromium] \u203a e2e/flow.spec.ts:28:1 \u203a a start link with a wrong signature is refused (27ms)\n  \u2713  59 [chromium] \u203a e2e/flow.spec.ts:36:1 \u203a the Stripe webhook needs a valid signature and a known workspace (31ms)\n  \u2713  60 [chromium] \u203a e2e/flow.spec.ts:44:1 \u203a an unknown session or update-card token shows a friendly page (311ms)\n  \u2713  61 [chromium] \u203a e2e/flow.spec.ts:51:1 \u203a a preview runs the whole flow: answer, offer, kept (644ms)\n  \u2713  62 [chromium] \u203a e2e/flow.spec.ts:66:1 \u203a cancel is one click away from the survey and the offer (515ms)\n  \u2713  63 [chromium] \u203a e2e/team.spec.ts:11:1 \u203a owner invites a viewer; the viewer joins, can see but not change, and turns on 2FA (4.2s)\n  \u2713  64 [chromium] \u203a e2e/team.spec.ts:54:1 \u203a WORKSPACES=multi: the owner adds a workspace and switches to it; data stays per workspace (1.6s)\n  \u2713  65 [chromium] \u203a e2e/theme.spec.ts:4:1 \u203a picking a theme and a colour mode applies at once and persists (452ms)\n  \u2713  66 [chromium] \u203a e2e/version-skew.spec.ts:24:1 \u203a a form sent from an old tab reloads once, fills the values back in and asks to paste the secret again (3.7s)\n  -  67 [chromium] \u203a e2e/version-skew.spec.ts:47:1 \u203a the build carries a deployment id when one is set (assets are tagged, old tabs hard-reload)\n\n  1 skipped\n  66 passed (44.2s)\n[WebServer] Error: Failed to find Server Action \"000000000000000000000000000000000000000000\". This request might be from an older or newer deployment.\n[WebServer] Read more: https://nextjs.org/docs/messages/failed-to-find-server-action\n[WebServer]     at by (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:1:50168)\n[WebServer]     at Object.get (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:3:267)\n[WebServer]     at t2 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:3916)\n[WebServer]     at /home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:184\n[WebServer]     at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)\n[WebServer]     at t0 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:17:12303)\n[WebServer]     at sy (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:2237)\n[WebServer]     at sv (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:3819)\n[WebServer]     at async l (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:1:11402)\n[WebServer]     at async n (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:2:4913)"
-    },
-    "hygiene": [],
-    "auth_guard": {
-      "files": 13,
-      "missing": []
-    },
     "images": [
+      [
+        "adaptive-dark.png",
+        "2880x1800",
+        145,
+        "ok"
+      ],
+      [
+        "adaptive-light.png",
+        "2880x1800",
+        145,
+        "ok"
+      ],
+      [
+        "api-dark.png",
+        "2880x1800",
+        192,
+        "ok"
+      ],
+      [
+        "api-light.png",
+        "2880x1800",
+        190,
+        "ok"
+      ],
+      [
+        "at-risk-dark.png",
+        "2880x1800",
+        161,
+        "ok"
+      ],
+      [
+        "at-risk-light.png",
+        "2880x1800",
+        160,
+        "ok"
+      ],
       [
         "banner-dark.png",
         "1600x400",
-        35,
+        49,
         "ok"
       ],
       [
         "banner-light.png",
         "1600x400",
-        35,
+        48,
+        "ok"
+      ],
+      [
+        "cancel-flow-dark.png",
+        "1680x1050",
+        44,
+        "ok"
+      ],
+      [
+        "cancel-flow-light.png",
+        "1680x1050",
+        44,
         "ok"
       ],
       [
         "customer-dark.png",
         "2880x1800",
-        105,
+        124,
         "ok"
       ],
       [
         "customer-light.png",
         "2880x1800",
-        107,
+        124,
+        "ok"
+      ],
+      [
+        "data-health-dark.png",
+        "2880x1800",
+        179,
+        "ok"
+      ],
+      [
+        "data-health-light.png",
+        "2880x1800",
+        181,
         "ok"
       ],
       [
         "demo.gif",
         "960x600",
-        2356,
+        2926,
         "ok"
       ],
       [
         "demo.mp4",
         "-",
-        402,
+        546,
+        "ok"
+      ],
+      [
+        "digest-dark.png",
+        "2880x1800",
+        385,
+        "ok"
+      ],
+      [
+        "digest-light.png",
+        "2880x1800",
+        384,
+        "ok"
+      ],
+      [
+        "emails-dark.png",
+        "2880x1800",
+        191,
+        "ok"
+      ],
+      [
+        "emails-light.png",
+        "2880x1800",
+        188,
         "ok"
       ],
       [
         "feedback-dark.png",
         "2880x1800",
-        124,
+        148,
         "ok"
       ],
       [
         "feedback-light.png",
         "2880x1800",
-        125,
-        "ok"
-      ],
-      [
-        "flow-editor-dark.png",
-        "2880x1800",
-        108,
-        "ok"
-      ],
-      [
-        "flow-editor-light.png",
-        "2880x1800",
-        110,
+        146,
         "ok"
       ],
       [
         "flows-dark.png",
         "2880x1800",
-        87,
+        127,
         "ok"
       ],
       [
         "flows-light.png",
         "2880x1800",
-        88,
+        126,
         "ok"
       ],
       [
         "install-dark.png",
         "2880x1800",
-        120,
+        207,
         "ok"
       ],
       [
         "install-light.png",
         "2880x1800",
-        123,
+        204,
         "ok"
       ],
       [
         "mobile-dark.png",
-        "780x2000",
-        62,
+        "780x2400",
+        285,
         "ok"
       ],
       [
         "mobile-light.png",
-        "780x2000",
-        63,
+        "780x2400",
+        288,
         "ok"
       ],
       [
         "overview-dark.png",
-        "2880x1800",
-        103,
+        "2880x1860",
+        399,
         "ok"
       ],
       [
         "overview-light.png",
-        "2880x1800",
-        104,
+        "2880x1860",
+        408,
         "ok"
       ],
       [
         "recovery-dark.png",
         "2880x1800",
-        155,
+        158,
         "ok"
       ],
       [
@@ -276,22 +238,56 @@
       [
         "social-preview.png",
         "1280x640",
-        45,
+        66,
+        "ok"
+      ],
+      [
+        "theme-harbor-dark.png",
+        "2880x1860",
+        180,
+        "ok"
+      ],
+      [
+        "theme-harbor-light.png",
+        "2880x1860",
+        183,
+        "ok"
+      ],
+      [
+        "theme-pulse-dark.png",
+        "2880x1860",
+        204,
+        "ok"
+      ],
+      [
+        "theme-pulse-light.png",
+        "2880x1860",
+        195,
+        "ok"
+      ],
+      [
+        "why-dark.png",
+        "2880x1800",
+        440,
+        "ok"
+      ],
+      [
+        "why-light.png",
+        "2880x1800",
+        448,
         "ok"
       ]
     ],
-    "sql-date": [],
     "compare": {
       "no_but_built": [],
       "incumbent_wins": [
-        "Price grows with your churn volume",
-        "Adaptive (machine-picked) offers",
-        "Billing systems other than Stripe"
+        "Bill rises with your churn volume",
+        "Paddle, Chargebee or Braintree billing"
       ]
     },
     "personal-info": [],
-    "links": "links: 4 files, 49 links (14 external, not fetched), 0 fail, 0 warn",
-    "claims": "claim             status   evidence  tests  verdict\n----------------  -------  --------  -----  ------------\ncancel-flows      shipped  2/2       2      ok\noffers            shipped  5/5       1      ok\nembed-sdk         shipped  2/2       1      ok\nsigned-customers  shipped  1/1       2      ok\nsegments          shipped  1/1       1      ok\nab-tests          shipped  2/2       2      ok\ntranslations      shipped  1/1       2      ok\ndunning           shipped  2/2       1      ok\nupdate-card       shipped  2/2       1      ok\nmetrics           shipped  1/1       1      ok\nfeedback-themes   shipped  2/2       1      ok\ntimelines         shipped  1/1       1      ok\none-click-cancel  shipped  2/2       1      ok\nnotifications     shipped  2/2       1      ok\npreview           shipped  1/1       1      ok\nwebhooks          shipped  2/2       2      ok\ndemo              shipped  2/2       1      ok\nencrypted-tokens  shipped  2/2       1      ok\nself-host         shipped  2/2       0      ok, untested\nteam              shipped  2/2       1      ok\ntwo-factor        shipped  1/1       1      ok\nmulti-currency    shipped  1/1       1      ok\nthemes            shipped  1/1       1      ok\nreact-component   planned  -         -      roadmap only\nclaims: 24 in ledger, 0 fail, 1 warn, 2 doc files scanned"
+    "links": "links: 4 files, 99 links (15 external, not fetched), 0 fail, 0 warn",
+    "claims": "at-risk            shipped  5/5       3      ok\ndunning            shipped  2/2       1      ok\nupdate-card        shipped  2/2       1      ok\nlifecycle-emails   shipped  3/3       4      ok\nmetrics            shipped  1/1       1      ok\nfeedback-themes    shipped  2/2       1      ok\ntimelines          shipped  1/1       1      ok\nab-tests           shipped  2/2       2      ok\nsegments           shipped  1/1       1      ok\ntranslations       shipped  1/1       2      ok\none-click-cancel   shipped  2/2       1      ok\npreview            shipped  1/1       1      ok\nembed-sdk          shipped  2/2       1      ok\nreact-component    shipped  4/4       2      ok\nsigned-customers   shipped  1/1       2      ok\nread-api           shipped  5/5       4      ok\nmcp-server         shipped  3/3       2      ok\nweekly-digest      shipped  4/4       2      ok\nalerts             shipped  3/3       3      ok\nnotifications      shipped  2/2       1      ok\nwebhooks           shipped  2/2       2      ok\ndata-health        shipped  3/3       2      ok\ndemo               shipped  2/2       1      ok\nself-host          shipped  2/2       0      ok, untested\nteam               shipped  2/2       1      ok\ntwo-factor         shipped  1/1       1      ok\nencrypted-tokens   shipped  2/2       1      ok\nmulti-currency     shipped  1/1       1      ok\nthemes             shipped  3/3       1      ok\nclaims: 33 in ledger, 0 fail, 1 warn, 2 doc files scanned"
   },
-  "at": "2026-12-04T21:52:41"
+  "at": "2026-12-05T02:16:58"
 }

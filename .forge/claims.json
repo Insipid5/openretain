@@ -31,274 +31,6 @@
       ]
     },
     {
-      "id": "embed-sdk",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/app/embed.js/route.ts:3",
-        "src/app/flow/start/route.ts:24"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/flow.spec.ts:8"
-      ]
-    },
-    {
-      "id": "signed-customers",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/signing.ts:23"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:74",
-        "e2e/flow.spec.ts:28"
-      ]
-    },
-    {
-      "id": "segments",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/segment.ts:55"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:23"
-      ]
-    },
-    {
-      "id": "ab-tests",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/metrics.ts:275",
-        "src/app/retention-actions.ts:136"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:33",
-        "tests/retention.test.ts:175"
-      ]
-    },
-    {
-      "id": "translations",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/texts.ts:103"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:115",
-        "tests/flow.integration.test.ts:39"
-      ]
-    },
-    {
-      "id": "dunning",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/service.ts:774",
-        "src/app/retention-actions.ts:204"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:120"
-      ]
-    },
-    {
-      "id": "update-card",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/stripe.ts:341",
-        "src/lib/retention/service.ts:615"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/flow.integration.test.ts:194"
-      ]
-    },
-    {
-      "id": "metrics",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/metrics.ts:71"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:146"
-      ]
-    },
-    {
-      "id": "feedback-themes",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/themes.ts:18",
-        "src/app/api/export/route.ts:10"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:134"
-      ]
-    },
-    {
-      "id": "timelines",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/data.ts:448"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/demo.spec.ts:8"
-      ]
-    },
-    {
-      "id": "one-click-cancel",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/components/cancel-flow.tsx:174",
-        "src/db/schema.ts:378"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/flow.spec.ts:66"
-      ]
-    },
-    {
-      "id": "notifications",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/service.ts:513",
-        "src/lib/retention/service.ts:492"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/flow.integration.test.ts:142"
-      ]
-    },
-    {
-      "id": "preview",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/retention/service.ts:222"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/flow.integration.test.ts:134"
-      ]
-    },
-    {
-      "id": "webhooks",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/stripe.ts:501",
-        "src/lib/retention/service.ts:545"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/retention.test.ts:93",
-        "tests/flow.integration.test.ts:158"
-      ]
-    },
-    {
-      "id": "demo",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "package.json:16",
-        "src/lib/demo/seed.ts:527"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/demo.test.ts:10"
-      ]
-    },
-    {
-      "id": "encrypted-tokens",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/crypto.ts:12",
-        "src/lib/connections.ts:81"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/crypto.test.ts:7"
-      ]
-    },
-    {
-      "id": "self-host",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "docker-compose.yml:10",
-        "src/db/index.ts:12"
-      ],
-      "missing": [],
-      "tests": []
-    },
-    {
-      "id": "team",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/app/team-actions.ts:28",
-        "src/db/schema.ts:10"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/team.spec.ts:11"
-      ]
-    },
-    {
-      "id": "two-factor",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/totp.ts:69"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/accounts.test.ts:24"
-      ]
-    },
-    {
-      "id": "multi-currency",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/lib/fx.ts:31"
-      ],
-      "missing": [],
-      "tests": [
-        "tests/fx.test.ts:7"
-      ]
-    },
-    {
-      "id": "themes",
-      "status": "shipped",
-      "ok": true,
-      "evidence": [
-        "src/components/theme-picker.tsx:58",
-        "src/themes/themes.json:17",
-        "src/themes/server.ts:11"
-      ],
-      "missing": [],
-      "tests": [
-        "e2e/theme.spec.ts:4"
-      ]
-    },
-    {
       "id": "adaptive-offers",
       "status": "shipped",
       "ok": true,
@@ -348,6 +80,32 @@
       ]
     },
     {
+      "id": "dunning",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/service.ts:774",
+        "src/app/retention-actions.ts:204"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:120"
+      ]
+    },
+    {
+      "id": "update-card",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/stripe.ts:341",
+        "src/lib/retention/service.ts:615"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/flow.integration.test.ts:194"
+      ]
+    },
+    {
       "id": "lifecycle-emails",
       "status": "shipped",
       "ok": true,
@@ -365,6 +123,120 @@
       ]
     },
     {
+      "id": "metrics",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/metrics.ts:71"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:146"
+      ]
+    },
+    {
+      "id": "feedback-themes",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/themes.ts:18",
+        "src/app/api/export/route.ts:10"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:134"
+      ]
+    },
+    {
+      "id": "timelines",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/data.ts:448"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/demo.spec.ts:8"
+      ]
+    },
+    {
+      "id": "ab-tests",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/metrics.ts:275",
+        "src/app/retention-actions.ts:136"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:33",
+        "tests/retention.test.ts:175"
+      ]
+    },
+    {
+      "id": "segments",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/segment.ts:55"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:23"
+      ]
+    },
+    {
+      "id": "translations",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/texts.ts:103"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:115",
+        "tests/flow.integration.test.ts:39"
+      ]
+    },
+    {
+      "id": "one-click-cancel",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/components/cancel-flow.tsx:174",
+        "src/db/schema.ts:378"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/flow.spec.ts:66"
+      ]
+    },
+    {
+      "id": "preview",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/service.ts:222"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/flow.integration.test.ts:134"
+      ]
+    },
+    {
+      "id": "embed-sdk",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/app/embed.js/route.ts:3",
+        "src/app/flow/start/route.ts:24"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/flow.spec.ts:8"
+      ]
+    },
+    {
       "id": "react-component",
       "status": "shipped",
       "ok": true,
@@ -378,6 +250,19 @@
       "tests": [
         "packages/react/test/react.test.tsx:91",
         "packages/react/test/react.test.tsx:61"
+      ]
+    },
+    {
+      "id": "signed-customers",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/signing.ts:23"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:74",
+        "e2e/flow.spec.ts:28"
       ]
     },
     {
@@ -447,6 +332,33 @@
       ]
     },
     {
+      "id": "notifications",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/service.ts:513",
+        "src/lib/retention/service.ts:492"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/flow.integration.test.ts:142"
+      ]
+    },
+    {
+      "id": "webhooks",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/stripe.ts:501",
+        "src/lib/retention/service.ts:545"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/retention.test.ts:93",
+        "tests/flow.integration.test.ts:158"
+      ]
+    },
+    {
       "id": "data-health",
       "status": "shipped",
       "ok": true,
@@ -459,6 +371,94 @@
       "tests": [
         "tests/platform.integration.test.ts:484",
         "e2e/platform.spec.ts:129"
+      ]
+    },
+    {
+      "id": "demo",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "package.json:16",
+        "src/lib/demo/seed.ts:527"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/demo.test.ts:10"
+      ]
+    },
+    {
+      "id": "self-host",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "docker-compose.yml:10",
+        "src/db/index.ts:12"
+      ],
+      "missing": [],
+      "tests": []
+    },
+    {
+      "id": "team",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/app/team-actions.ts:28",
+        "src/db/schema.ts:10"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/team.spec.ts:11"
+      ]
+    },
+    {
+      "id": "two-factor",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/totp.ts:69"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/accounts.test.ts:24"
+      ]
+    },
+    {
+      "id": "encrypted-tokens",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/crypto.ts:12",
+        "src/lib/connections.ts:81"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/crypto.test.ts:7"
+      ]
+    },
+    {
+      "id": "multi-currency",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/fx.ts:31"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/fx.test.ts:7"
+      ]
+    },
+    {
+      "id": "themes",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/components/theme-picker.tsx:58",
+        "src/themes/themes.json:17",
+        "src/themes/server.ts:11"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/theme.spec.ts:4"
       ]
     }
   ],
