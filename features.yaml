@@ -346,6 +346,7 @@ features:
       - {path: src/themes/server.ts, pattern: "export const instanceTheme"}
     tests:
       - {path: e2e/theme.spec.ts, pattern: "persists"}
+      - {path: e2e/a11y.spec.ts, pattern: "no serious or critical violation"}
 never_say:
   - "AI-powered"
   - "guaranteed"

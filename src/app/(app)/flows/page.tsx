@@ -88,7 +88,7 @@ export default async function FlowsPage() {
                   {members.map((f) => {
                     const lead = (f.stats?.saveRate ?? 0) === best && best > 0;
                     return (
-                      <div key={f.id} className={cn("bg-surface px-5 py-4", !lead && "[&>*]:opacity-70")}>
+                      <div key={f.id} className="bg-surface px-5 py-4">
                         <div className="flex items-center justify-between gap-2">
                           <Link href={`/flows/${f.id}`} className="truncate font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
                             {f.name}

@@ -9,6 +9,9 @@ Fixes:
   OpenRetain does not know yet are ignored (Connections already refuses the signing secret without the key).
 - Connections: a secret field no longer reads "•••• saved" after Remove or after switching workspace on the page,
   and shows as saved right after a save (its open/closed state followed the first render only).
+- Accessibility: every page in Stamp, Harbor and Pulse, light and dark, and every cancel-flow step now pass axe-core's
+  WCAG 2.2 AA rules without a serious or critical violation (low-contrast change labels on the KPI cards, the dimmed
+  A/B-test card on Flows, Stamp's muted and green ink on the dark-mode paper, Harbor's brass pill).
 - Recovery emails keep their spacing when the scheduled job catches up after a gap: the reminder no longer follows
   the first email in the next hourly run (or the same minute when two runs overlap).
 - A malformed webhook payload can no longer store a negative or NaN amount, a negative MRR or a downgrade to $0, or a
@@ -20,6 +23,8 @@ Tests:
 - A Stripe contract test checks every request and every field read from responses and webhook payloads against
   Stripe's OpenAPI spec for the pinned API version (a trimmed copy is committed), and an opt-in suite runs the client
   and the cancel, recovery and import flows against stripe-mock (also a CI job).
+- An e2e accessibility test (`e2e/a11y.spec.ts`, @axe-core/playwright) fails on any serious or critical violation on
+  any page, theme and mode, the cancel flow and the sign-in page.
 - A seeded property test (fast-check) delivers random Stripe histories out of order, twice, mixed with malformed
   events and replays, with and without a key, runs the scheduled jobs over 60 days and checks the invariants (never
   live and cancelled, cancellation dates only from real ends, no email or alert twice, one win-back per cancellation,

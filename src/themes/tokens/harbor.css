@@ -45,7 +45,7 @@
   --paper-rule: light-dark(#dce3ec, #263b5c);
   --paper-good: light-dark(#0b7262, #4fd1b5);
   --paper-bad: light-dark(#bb3326, #ff8a7c);
-  --stamp: light-dark(#a06e10, #e3ae45);
+  --stamp: light-dark(#966710, #e3ae45); /* light: white pill text at 4.9:1 (WCAG AA) */
 
   --chart-saved: light-dark(#13294b, #e3ae45);
   --chart-canceled: light-dark(#c9d3e0, #2d4266);

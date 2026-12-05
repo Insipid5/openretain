@@ -52,10 +52,10 @@
   /* paper: slips and tickets. Stays light in dark mode */
   --paper: light-dark(#fffdf7, #ddd4c3); /* dark: dimmed so eight cards and the slip do not glare on walnut */
   --paper-ink: #221c15;
-  --paper-muted: #6b5f4f;
+  --paper-muted: #5f5446; /* 5:1 on the dimmed dark-mode paper too (WCAG AA) */
   --paper-rule: #a8997f;
-  --paper-good: #1c6b4c;
-  --paper-bad: #b1261c;
+  --paper-good: #176044; /* 5:1 on the dimmed dark-mode paper (WCAG AA) */
+  --paper-bad: #a3231a;
   --stamp: light-dark(#c2362b, #d8402f);
 
   /* charts */
