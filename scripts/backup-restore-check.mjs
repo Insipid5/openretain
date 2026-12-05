@@ -7,10 +7,13 @@
  *   node scripts/backup-restore-check.mjs postgres://user:pass@host:5432/openretain
  *
  * docs/operations.md ("Backups") runs the same commands by hand; CI runs this script against its Postgres.
- * pg_dump, pg_restore and psql must be on PATH (or set PG_BIN to their folder) and at least the server's version.
+ * pg_dump and pg_restore must be of the server's major version: a newer pg_dump writes settings an older server does
+ * not know (pg_dump 17 sets transaction_timeout, which Postgres 16 refuses on restore). The script uses PG_BIN when
+ * set, else /usr/lib/postgresql/<server major>/bin when it exists (Debian and Ubuntu), else PATH, and stops with a
+ * clear message when the tools it found are of another major version than the server.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import postgres from "postgres";
@@ -20,7 +23,6 @@ if (!source) {
   console.error("Usage: node scripts/backup-restore-check.mjs <postgres url of the database to back up>");
   process.exit(2);
 }
-const bin = (name) => (process.env.PG_BIN ? path.join(process.env.PG_BIN, name) : name);
 const src = new URL(source);
 const scratchName = `${src.pathname.slice(1) || "postgres"}_restore_check_${process.pid}`;
 const scratch = new URL(source);
@@ -47,7 +49,39 @@ async function counts(url) {
   }
 }
 
+/** The major version of a server version number (160004 -> 16) or of `pg_dump --version` output ("pg_dump (PostgreSQL) 17.2" -> 17). */
+function majorOf(v) {
+  const s = String(v).trim();
+  if (/^\d{5,6}$/.test(s)) return Math.floor(Number(s) / 10000);
+  const m = /(\d+)(?:\.\d+)?/.exec(s.replace(/^[^)]*\)\s*/, ""));
+  return m ? Number(m[1]) : null;
+}
+
 const adminSql = postgres(admin.toString(), { max: 1, onnotice: () => {} });
+const [{ server_version_num: serverNum }] = await adminSql`show server_version_num`;
+const serverMajor = majorOf(serverNum);
+const binDir = process.env.PG_BIN || (existsSync(`/usr/lib/postgresql/${serverMajor}/bin/pg_dump`) ? `/usr/lib/postgresql/${serverMajor}/bin` : "");
+const bin = (name) => (binDir ? path.join(binDir, name) : name);
+for (const tool of ["pg_dump", "pg_restore"]) {
+  let out = "";
+  try {
+    out = execFileSync(bin(tool), ["--version"], { encoding: "utf8" });
+  } catch {
+    console.error(`${bin(tool)} was not found. Install the PostgreSQL ${serverMajor} client tools (e.g. postgresql-client-${serverMajor}) or set PG_BIN to their folder.`);
+    await adminSql.end();
+    process.exit(2);
+  }
+  if (majorOf(out) !== serverMajor) {
+    console.error(
+      `${bin(tool)} is version ${majorOf(out)}, the server is PostgreSQL ${serverMajor}. Use the client tools of the server's major version ` +
+        `(postgresql-client-${serverMajor}, or PG_BIN=/usr/lib/postgresql/${serverMajor}/bin): a dump from a newer pg_dump can fail to restore into an older server.`,
+    );
+    await adminSql.end();
+    process.exit(2);
+  }
+}
+console.log(`server PostgreSQL ${serverMajor}; tools from ${binDir || "PATH"}`);
+
 let failed = false;
 try {
   // 1. The backup: one compressed custom-format file.

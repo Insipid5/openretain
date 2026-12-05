@@ -103,8 +103,15 @@ jobs:
           done
           PGPASSWORD=postgres psql -h localhost -U postgres -qc "create database it_events"
           DATABASE_URL=postgres://postgres:postgres@localhost:5432/it_events npx vitest run tests/events.property.test.ts
+      - name: PostgreSQL 16 client tools (pg_dump must match the server's major version)
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-16
       - name: Backup and restore check (docs/operations.md)
         run: node scripts/backup-restore-check.mjs postgres://postgres:postgres@localhost:5432/it_flow
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: End-to-end tests on Postgres (one database per server)

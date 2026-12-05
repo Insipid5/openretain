@@ -34,7 +34,11 @@ docker compose exec -T db pg_dump -U app --format=custom --no-owner app > openre
 Run it daily from cron or your host's scheduler, and keep a week or more. Managed Postgres (Railway, Neon, Supabase,
 RDS) has its own backups too; a `pg_dump` now and then is still worth having, because it restores anywhere.
 
-Use a `pg_dump` at least as new as the server (the bundled compose file runs Postgres 17).
+Use `pg_dump` and `pg_restore` of the **same major version as the server** (the bundled compose file runs Postgres 17;
+`docker compose exec db pg_dump` above uses the server's own tools). A newer `pg_dump` writes settings an older server
+refuses on restore: a dump from `pg_dump` 17 fails on Postgres 16 with `unrecognized configuration parameter
+"transaction_timeout"`. On Debian and Ubuntu the tools of each version are in `/usr/lib/postgresql/<major>/bin`
+(package `postgresql-client-<major>` from the PostgreSQL apt repository).
 
 ### Embedded database (no `DATABASE_URL`)
 
@@ -70,7 +74,10 @@ node scripts/backup-restore-check.mjs "$DATABASE_URL"
 ```
 
 It runs `pg_dump`, restores into `<db>_restore_check_<pid>` on the same server, prints each table's row count before
-and after, and drops the scratch database. It needs the right to create a database. CI runs it on every push.
+and after, and drops the scratch database. It needs the right to create a database. It uses the client tools of the
+server's major version (`PG_BIN`, else `/usr/lib/postgresql/<major>/bin` when present, else `PATH`) and stops with a
+clear message if the ones it finds are of another version. CI runs it on every push, on Postgres 16 with the
+version 16 client tools.
 
 ### Embedded database
 
