@@ -17,6 +17,10 @@ export class StripeError extends Error {
   constructor(
     message: string,
     readonly status = 400,
+    /** Stripe's error code (resource_missing, rate_limit, ...), when it sent one. */
+    readonly code: string | null = null,
+    /** Seconds from the Retry-After header of a 429 or 503, when Stripe sent one. */
+    readonly retryAfterSec: number | null = null,
   ) {
     super(message);
     this.name = "StripeError";
@@ -97,6 +101,12 @@ export interface ComebackInput {
   cancelUrl: string;
 }
 
+export interface ListOptions {
+  lean?: boolean;
+  /** Timeout of the list call (ms). */
+  timeoutMs?: number;
+}
+
 export interface PermissionCheck {
   resource: string;
   access: "Read" | "Write";
@@ -110,9 +120,10 @@ export interface StripeApi {
   customer(id: string): Promise<CustomerInfo>;
   /**
    * One page of every customer of the account (newest first), each with its live subscriptions: the customer import.
-   * `products` caches product names across pages.
+   * `products` caches product names across pages. `lean` leaves out the card expansions (the slowest part of the call):
+   * the customers then come without `card`, and their card expiry stays as it was.
    */
-  listCustomers(startingAfter: string | null, limit?: number, products?: Map<string, string>): Promise<CustomerPage>;
+  listCustomers(startingAfter: string | null, limit?: number, products?: Map<string, string>, opts?: ListOptions): Promise<CustomerPage>;
   applyDiscount(subId: string, percentOff: number, months: number): Promise<void>;
   pause(subId: string, months: number): Promise<void>;
   switchPlan(subId: string, itemId: string, priceId: string): Promise<void>;
@@ -148,8 +159,13 @@ interface RawSub {
   items: { data: (StripeItemLike & { id: string; price: StripeItemLike["price"] & { id: string; nickname?: string | null; product?: string | { name?: string } } })[] };
 }
 
-/** Subscription statuses that count as a paying (or about to pay) customer. */
-const LIVE = ["active", "trialing", "past_due"];
+/**
+ * Subscription statuses that are not over: a paying (or about to pay) customer, and the ones Stripe holds open after
+ * failed payments or a trial without a card (unpaid, paused, incomplete): a new card can still bring them back, so
+ * they are not cancellations. Only canceled and incomplete_expired end a subscription.
+ */
+export const LIVE_STATUSES = ["active", "trialing", "past_due", "unpaid", "paused", "incomplete"];
+const LIVE = LIVE_STATUSES;
 
 interface RawCustomer {
   id: string;
@@ -206,24 +222,35 @@ const addMonths = (d: Date, m: number) => {
 
 export class RestStripe implements StripeApi {
   readonly mode: "live" | "test";
+  private readonly injected: FetchLike | null;
   constructor(
     private key: string,
-    private fetch: FetchLike = safeFetch({ allowHosts: ["api.stripe.com"] }),
+    fetch?: FetchLike,
     private now: () => Date = () => new Date(),
   ) {
     this.mode = key.includes("_live_") ? "live" : "test";
+    this.injected = fetch ?? null;
   }
 
-  private async call<T>(method: "GET" | "POST", path: string, params: Record<string, unknown> = {}, idempotencyKey?: string): Promise<T> {
+  /** The HTTP client: the injected one (tests), else safeFetch locked to api.stripe.com with the given timeout. */
+  private fetchWith(timeoutMs?: number): FetchLike {
+    return this.injected ?? safeFetch({ allowHosts: ["api.stripe.com"] }, timeoutMs);
+  }
+
+  private async call<T>(method: "GET" | "POST", path: string, params: Record<string, unknown> = {}, idempotencyKey?: string, timeoutMs?: number): Promise<T> {
     const body = formEncode(params);
     const url = method === "GET" && body ? `${API}${path}?${body}` : `${API}${path}`;
     const headers: Record<string, string> = { authorization: `Bearer ${this.key}`, "stripe-version": STRIPE_API_VERSION };
     if (method === "POST") headers["content-type"] = "application/x-www-form-urlencoded";
     if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
-    const res = await this.fetch(url, { method, headers, body: method === "POST" ? body : undefined });
-    const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } } & T;
+    const res = await this.fetchWith(timeoutMs)(url, { method, headers, body: method === "POST" ? body : undefined });
+    const json = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string } } & T;
     // Stripe error messages never contain the key; they are safe to show to the admin.
-    if (!res.ok) throw new StripeError(json.error?.message ?? `Stripe answered HTTP ${res.status}.`, res.status);
+    if (!res.ok) {
+      const header = res.headers.get("retry-after");
+      const ra = header === null || header.trim() === "" ? NaN : Number(header);
+      throw new StripeError(json.error?.message ?? `Stripe answered HTTP ${res.status}.`, res.status, json.error?.code ?? null, Number.isFinite(ra) && ra >= 0 ? ra : null);
+    }
     return json;
   }
 
@@ -254,17 +281,15 @@ export class RestStripe implements StripeApi {
     };
   }
 
-  async listCustomers(startingAfter: string | null, limit = 100, products: Map<string, string> = new Map()): Promise<CustomerPage> {
+  async listCustomers(startingAfter: string | null, limit = 100, products: Map<string, string> = new Map(), opts: ListOptions = {}): Promise<CustomerPage> {
     // Expand paths stay at four segments or fewer, counting the list's own `data` (Stripe allows four levels).
     // customer.subscriptions holds the subscriptions that are not canceled; API 2025-03-31.basil: `discounts` plural.
+    // Subscriptions and their discounts are needed for MRR; the two card expansions are the first to go (`lean`).
+    const expand = ["data.subscriptions", "data.subscriptions.data.discounts", ...(opts.lean ? [] : ["data.invoice_settings.default_payment_method", "data.subscriptions.data.default_payment_method"])];
     const page = await this.call<{
       data: (RawCustomer & { subscriptions?: { data?: RawSub[] } })[];
       has_more: boolean;
-    }>("GET", "/customers", {
-      limit,
-      ...(startingAfter ? { starting_after: startingAfter } : {}),
-      expand: ["data.subscriptions", "data.invoice_settings.default_payment_method", "data.subscriptions.data.discounts", "data.subscriptions.data.default_payment_method"],
-    });
+    }>("GET", "/customers", { limit, ...(startingAfter ? { starting_after: startingAfter } : {}), expand }, undefined, opts.timeoutMs);
     const live = (c: { subscriptions?: { data?: RawSub[] } }) => (c.subscriptions?.data ?? []).filter((s) => LIVE.includes(s.status));
     const wanted = [...new Set(page.data.flatMap((c) => live(c).map((s) => s.items.data[0]?.price.product)).filter((p): p is string => typeof p === "string" && !products.has(p)))];
     for (let i = 0; i < wanted.length; i += 100) {
@@ -283,7 +308,7 @@ export class RestStripe implements StripeApi {
             name: c.name,
             createdAt: new Date(c.created * 1000),
             subscriptions: subs.map((s) => toSubscriptionInfo(s, names)),
-            card: cardOf(c.invoice_settings?.default_payment_method) ?? cardOf(subs[0]?.default_payment_method),
+            ...(opts.lean ? {} : { card: cardOf(c.invoice_settings?.default_payment_method) ?? cardOf(subs[0]?.default_payment_method) }),
           };
         }),
       hasMore: page.has_more,

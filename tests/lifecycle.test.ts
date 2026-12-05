@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cardEmailDue, cardExpiresAt, pauseEmailDue, winbackDue } from "@/lib/retention/lifecycle";
-import { DEFAULT_LIFECYCLE, lifecycleOf } from "@/lib/retention/texts";
+import { cardEmailDue, cardExpiresAt, lifecycleDue, pauseEmailDue, winbackDue } from "@/lib/retention/lifecycle";
+import { DEFAULT_LIFECYCLE, lifecycleOf, winbackBody } from "@/lib/retention/texts";
 
 const DAY = 86_400_000;
 const now = new Date("2026-12-20T09:00:00Z");
@@ -46,5 +46,40 @@ describe("lifecycle email timing", () => {
     expect(lc.winback).toMatchObject({ enabled: true, days: 45 });
     expect(lc.cardExpiry).toEqual(DEFAULT_LIFECYCLE.cardExpiry);
     expect(lifecycleOf(null).pauseEnding.days).toBe(3);
+  });
+});
+
+describe("lifecycle emails start off (v2 review round 2, P1 3)", () => {
+  it("all three are off by default", () => {
+    const lc = lifecycleOf(null);
+    expect([lc.cardExpiry.enabled, lc.pauseEnding.enabled, lc.winback.enabled]).toEqual([false, false, false]);
+  });
+
+  it("a card-expiry or pause email saved as on by 0.1.0 (where it defaulted to on) stays off until an admin turns it on", () => {
+    const upgraded = lifecycleOf({ cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, enabled: true }, pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, enabled: true } });
+    expect(upgraded.cardExpiry.enabled).toBe(false);
+    expect(upgraded.pauseEnding.enabled).toBe(false);
+    const chosen = lifecycleOf({ cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, enabled: true, turnedOnAt: "2026-12-01T00:00:00.000Z" } });
+    expect(chosen.cardExpiry.enabled).toBe(true);
+    expect(lifecycleOf({ cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, enabled: false, turnedOnAt: "2026-12-01T00:00:00.000Z" } }).cardExpiry.enabled).toBe(false);
+  });
+
+  it("counts what is due whether the email is on or not, and never an address that unsubscribed", () => {
+    const base = { status: "active", email: "A@x.test", cardExpMonth: 12, cardExpYear: 2026, cardNoticeFor: null, pauseResumesAt: new Date(now.getTime() + 2 * DAY), pauseNoticeFor: null, canceledAt: null, winbackSentAt: null, marketingOptOutAt: null };
+    const days = { cardExpiry: 14, pauseEnding: 3, winback: 30 };
+    expect(lifecycleDue(base, days, now)).toEqual({ card: "2026-12", pause: true, winback: false, unsubscribed: false });
+    const gone = { ...base, status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY) };
+    expect(lifecycleDue(gone, days, now)).toMatchObject({ card: null, pause: false, winback: true, unsubscribed: false });
+    // Unsubscribed from another customer row with the same address, in any letter case.
+    expect(lifecycleDue(gone, days, now, new Set(["a@x.test"]))).toMatchObject({ winback: true, unsubscribed: true });
+    expect(lifecycleDue({ ...base, email: null }, days, now)).toMatchObject({ card: null, pause: false, winback: false });
+  });
+
+  it("the win-back email carries the sender's postal address and the unsubscribe link", () => {
+    expect(DEFAULT_LIFECYCLE.winback.body).toContain("{address}");
+    const old = winbackBody("Hi {name}\n{link}");
+    expect(old).toContain("{brand}, {address}");
+    expect(old.endsWith("Unsubscribe from these emails: {unsubscribe}")).toBe(true);
+    expect(winbackBody(DEFAULT_LIFECYCLE.winback.body)).toBe(DEFAULT_LIFECYCLE.winback.body);
   });
 });

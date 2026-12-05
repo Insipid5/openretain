@@ -162,7 +162,7 @@ export async function syncStripeNowAction(): Promise<ActionState> {
   try {
     const v = await requireAdmin();
     await requestStripeSync(v.workspaceId);
-    const r = await syncStripeCustomers(v.workspaceId, { maxPages: 3 });
+    const r = await syncStripeCustomers(v.workspaceId, { maxPages: 3, budgetMs: 10_000 });
     await audit(v, "stripe.sync", `${r.status}: ${r.written} customers`);
     revalidatePath("/data-health");
     if (r.status === "error" || r.status === "skipped") return { error: r.message };

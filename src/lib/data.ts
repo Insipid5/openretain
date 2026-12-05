@@ -15,7 +15,7 @@ import { convert, missingRates, type FxTable } from "@/lib/fx";
 import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
-import { getSettings, secretFor } from "@/lib/retention/service";
+import { getSettings, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
 import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
 import { riskScore, type Risk } from "@/lib/retention/risk";
@@ -397,7 +397,11 @@ export const lifecycleData = cache(async () => {
         mailProblem(),
         !env.cronSecret && "CRON_SECRET, and a job that calls POST /api/cron every hour",
       ].filter((x): x is string => Boolean(x));
-  return { lifecycle: lifecycleOf(settings.lifecycle), brand: settings.brandName, recent, counts: Object.fromEntries(counts.map((c) => [c.type, c.n])) as Record<string, number>, setup };
+  // How many customers each email would reach on the next run (on or off), and whether the first import is still running:
+  // until it finishes, more customers can still arrive (without an email for what was already due when they did).
+  const [due, sync] = await Promise.all([lifecycleDueCounts(v.workspaceId), env.demo ? Promise.resolve(null) : stripeSyncState(v.workspaceId)]);
+  const importing = Boolean(sync && !sync.lastFullAt);
+  return { lifecycle: lifecycleOf(settings.lifecycle), brand: settings.brandName, recent, counts: Object.fromEntries(counts.map((c) => [c.type, c.n])) as Record<string, number>, setup, due, importing };
 });
 
 /** Customers, most recently changed first, one page at a time (50 on the page, everything for the CSV export). */

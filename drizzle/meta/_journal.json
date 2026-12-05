@@ -29,6 +29,13 @@
       "when": 1796434922417,
       "tag": "0003_notify_claimed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796436792721,
+      "tag": "0004_v2_round2",
+      "breakpoints": true
     }
   ]
 }

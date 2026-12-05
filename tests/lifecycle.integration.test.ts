@@ -165,6 +165,13 @@ describe("lifecycle emails", () => {
     expect(await svc.updateCardUrl(cardToken, `${PUBLIC}/u/done`)).toMatch(new RegExp(`^${PUBLIC}/u/done\\?w=ws_[\\w]+$`));
     expect(await svc.comebackUrl(backToken, `${PUBLIC}/u/done?state=back`)).toMatch(new RegExp(`^${PUBLIC}/u/done\\?state=back&w=ws_[\\w]+$`));
     await expect(svc.comebackUrl("x".repeat(32), PUBLIC)).rejects.toThrow(/not valid/);
+    // A customer who already came back (the webhook was missed, the local row still says canceled) gets no second
+    // subscription from an old email: Stripe is asked first (v2 review round 2, P2 10).
+    fake.live.set("cus_lc_back", [sub("sub_again")]);
+    await expect(svc.comebackUrl(backToken, `${PUBLIC}/u/done?state=back`)).rejects.toThrow(/already back/);
+    expect((await db.select().from(customers).where(eq(customers.id, ids.cus_lc_back!)))[0]!.status).toBe("active");
+    fake.live.delete("cus_lc_back");
+    await db.update(customers).set({ status: "canceled", email: "back@lifecycle.test", name: "Back Due" }).where(eq(customers.id, ids.cus_lc_back!));
   });
 
   it("an unsubscribe link stops every later win-back email for that customer (v2 review P1 6)", async () => {
@@ -194,6 +201,79 @@ describe("lifecycle emails", () => {
     const r = await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
     expect(f.mine().map((m) => m.to)).not.toContain("back@lifecycle.test");
     expect(r.skipped).toContain("cus_lc_back: unsubscribed from marketing emails");
+  });
+
+  it("the opt-out covers the address, not only the Stripe customer that used the link (v2 review round 2, P2 7)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const db = await getDb();
+    // The same person as a second Stripe customer, address in another letter case.
+    const [twin] = await db
+      .insert(customers)
+      .values({ workspaceId: 1, stripeId: "cus_lc_backtwin", name: "Back Twin", email: "Back@Lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY), priceId: "price_team_m" })
+      .returning({ id: customers.id });
+    const f = fakeMailer();
+    const r = await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
+    expect(f.sent.map((m) => m.to.toLowerCase())).not.toContain("back@lifecycle.test");
+    expect(r.skipped).toContain("cus_lc_backtwin: unsubscribed from marketing emails");
+    // The unsubscribe also marked every row with that address at once.
+    const { eq } = await import("drizzle-orm");
+    await svc.unsubscribe(svc.unsubscribeToken(ids.cus_lc_back!));
+    expect((await db.select().from(customers).where(eq(customers.id, twin!.id)))[0]!.marketingOptOutAt).toBeInstanceOf(Date);
+  });
+
+  it("the win-back email needs the sender's postal address, and carries it", async () => {
+    const { getDb } = await import("@/db");
+    const { customers, retentionSettings } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const db = await getDb();
+    const [settings] = await db.select().from(retentionSettings).where(eq(retentionSettings.workspaceId, 1));
+    const saved = settings!.lifecycle;
+    await db.insert(customers).values({ workspaceId: 1, stripeId: "cus_lc_addr", name: "Addr", email: "addr@lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY), priceId: "price_team_m" });
+    try {
+      await db.update(retentionSettings).set({ lifecycle: { ...saved, winback: { ...saved.winback!, address: undefined } } }).where(eq(retentionSettings.workspaceId, 1));
+      const f = fakeMailer();
+      const r = await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
+      expect(f.mine().map((m) => m.to)).not.toContain("addr@lifecycle.test");
+      expect(r.skipped.some((x) => x.startsWith("cus_lc_addr: add your postal address"))).toBe(true);
+    } finally {
+      await db.update(retentionSettings).set({ lifecycle: saved }).where(eq(retentionSettings.workspaceId, 1));
+    }
+    const f = fakeMailer();
+    await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
+    const mail = f.mine().find((m) => m.to === "addr@lifecycle.test")!;
+    expect(mail.text).toContain(saved.winback!.address!);
+  });
+
+  it("a workspace that never turned the emails on sends none, and the Emails page counts what each would send (v2 review round 2, P1 3)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers, workspaces } = await import("@/db/schema");
+    const db = await getDb();
+    const [ws] = await db.insert(workspaces).values({ name: "Fresh Co" }).returning({ id: workspaces.id });
+    await svc.getSettings(ws!.id);
+    await db.insert(customers).values([
+      { workspaceId: ws!.id, stripeId: "cus_fresh_card", email: "card@fresh.test", status: "active", cardExpMonth: now.getUTCMonth() + 1, cardExpYear: now.getUTCFullYear() },
+      { workspaceId: ws!.id, stripeId: "cus_fresh_pause", email: "pause@fresh.test", status: "active", pauseResumesAt: new Date(now.getTime() + 2 * DAY) },
+      { workspaceId: ws!.id, stripeId: "cus_fresh_back", email: "back@fresh.test", status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY) },
+    ]);
+    const f = fakeMailer();
+    await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
+    expect(f.sent.filter((m) => m.to.endsWith("@fresh.test"))).toEqual([]);
+    expect(await svc.lifecycleDueCounts(ws!.id, now)).toEqual({ cardExpiry: 1, pauseEnding: 1, winback: 1 });
+  });
+
+  it("junk unsubscribe requests cannot block a real one (v2 review round 2, P2 4)", async () => {
+    const { NextRequest } = await import("next/server");
+    const route = await import("@/app/u/unsubscribe/[token]/route");
+    const params = (t: string) => ({ params: Promise.resolve({ token: t }) });
+    // Without TRUST_PROXY every client is the same "unknown" address.
+    const post = (t: string) => route.POST(new NextRequest(`${PUBLIC}/u/unsubscribe/${t}`, { method: "POST", body: "List-Unsubscribe=One-Click" }), params(t));
+    const junk: number[] = [];
+    for (let i = 0; i < 25; i++) junk.push((await post(`${i + 1}.${"x".repeat(32)}`)).status);
+    expect(junk.slice(0, 15).every((x) => x === 404)).toBe(true);
+    expect(junk.at(-1)).toBe(429);
+    const valid = svc.unsubscribeToken(ids.cus_lc_backsoon!);
+    expect((await post(valid)).status).toBe(200);
   });
 
   it("a saved win-back template without {unsubscribe} still gets the link", () => {

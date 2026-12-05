@@ -533,7 +533,13 @@ export async function ensureDemoData(db: Db, today = new Date()) {
   await wipe(db, wsId);
 
   await db.insert(instance).values({ id: 1, reportingCurrency: "USD", fxBase: "USD", fxRates: { EUR: 1.08 }, fxSource: "manual", fxDate: today.toISOString().slice(0, 10) }).onConflictDoNothing();
-  const lifecycle = { ...DEFAULT_LIFECYCLE, winback: { ...DEFAULT_LIFECYCLE.winback, enabled: true } };
+  // The demo shows all three emails on (a real install starts with them off until an admin turns each on).
+  const on = { enabled: true, turnedOnAt: new Date(today.getTime() - 120 * DAY).toISOString() };
+  const lifecycle = {
+    cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...on },
+    pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, ...on },
+    winback: { ...DEFAULT_LIFECYCLE.winback, ...on, address: "Acme Analytics Inc., 548 Market St, San Francisco, CA 94104, USA" },
+  };
   await db
     .insert(retentionSettings)
     .values({ workspaceId: wsId, publicId: DEMO_PUBLIC_ID, brandName: "Acme Analytics", supportEmail: "support@example.com", dunningSteps: DEFAULT_DUNNING, lifecycle })

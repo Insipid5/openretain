@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notLike, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, ne, notLike, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer, type Reason } from "@/db/schema";
 import { appSecret, env } from "@/lib/env";
@@ -8,13 +8,13 @@ import { connectionSecrets } from "@/lib/connections";
 import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
-import { cardOf, DemoStripe, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
+import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
 import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
 import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from "./signing";
-import { cardEmailDue, cardExpiresAt, longDate, pauseEmailDue, winbackDue } from "./lifecycle";
-import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale } from "./texts";
+import { cardExpiresAt, lifecycleDue, longDate } from "./lifecycle";
+import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale, winbackBody } from "./texts";
 import { tagFeedback } from "./themes";
 import { sessionRef } from "./facts";
 
@@ -104,6 +104,8 @@ export async function upsertCustomer(
     status: status ?? sub?.status ?? "active",
     customerSince: sub?.startedAt ?? c.createdAt,
     ...(sub ? { quantity: sub.quantity } : {}),
+    // A live subscription again: the old cancellation is over (a later one sets its own date).
+    ...(sub && LIVE_STATUSES.includes(sub.status) ? { canceledAt: null, endedSubscriptionId: null } : {}),
     ...(stateAt ? { stripeStateAt: stateAt } : {}),
     updatedAt: new Date(),
   };
@@ -119,18 +121,31 @@ export async function upsertCustomer(
   return row?.id ?? (await customerIdByStripe(workspaceId, c.id))!;
 }
 
-/** The subscription that describes a customer: the first live one that is not cancelling at period end, else the first live one. */
+/** Paying (or about to pay) before held open after failed payments (unpaid, paused, incomplete). */
+const statusRank = (status: string) => (["active", "trialing", "past_due"].includes(status) ? 0 : 1);
+
+/**
+ * The subscription that describes a customer: among the live ones (LIVE_STATUSES), a paying one before one Stripe holds
+ * open after failed payments, and one that is not cancelling at period end before one that is.
+ */
 export function mainSubscription(subs: SubscriptionInfo[]): SubscriptionInfo | null {
-  return subs.find((x) => !x.cancelAtPeriodEnd) ?? subs[0] ?? null;
+  const live = subs.filter((x) => LIVE_STATUSES.includes(x.status));
+  return [...live].sort((a, b) => statusRank(a.status) - statusRank(b.status) || Number(a.cancelAtPeriodEnd) - Number(b.cancelAtPeriodEnd))[0] ?? null;
 }
 
-export type FreshResult = { kind: "stale" } | { kind: "none" } | { kind: "live"; id: number; before: typeof customers.$inferSelect | null; sub: SubscriptionInfo } | { kind: "ended"; id: number; before: typeof customers.$inferSelect };
+export type FreshResult =
+  | { kind: "stale" }
+  | { kind: "none" }
+  | { kind: "live"; id: number; before: typeof customers.$inferSelect | null; sub: SubscriptionInfo }
+  | { kind: "ended"; id: number; before: typeof customers.$inferSelect; dated: boolean };
 
 /**
  * Applies what Stripe says about a customer right now (`info` from stripe.customer() or a sync page, read at `readAt`).
  * With a live subscription the customer is active (or trialing, past_due) whatever an older event said; with none left
- * a known customer becomes canceled. `endedAt` is when the last subscription ended (customer.subscription.deleted);
- * without it (a sync) canceled_at is left as it was, so no win-back email is ever triggered by an import.
+ * a known customer becomes canceled. `ended` is when and which subscription ended (customer.subscription.deleted, or an
+ * update whose payload is already canceled); without it (a sync) canceled_at is left as it was, so no win-back email is
+ * ever triggered by an import. A real end always gets its date, also when an earlier read (an update event, the import)
+ * already marked the customer canceled without one; repeating it changes nothing.
  * Customers that OpenRetain has never seen and that have no live subscription are not added.
  */
 export async function applyFreshCustomer(workspaceId: number, info: CustomerInfo, readAt: Date, ended?: { at: Date; subscriptionId: string | null }): Promise<FreshResult> {
@@ -144,12 +159,16 @@ export async function applyFreshCustomer(workspaceId: number, info: CustomerInfo
   }
   if (!before) return { kind: "none" };
   const alreadyCanceled = before.status === "canceled";
+  // Dated by this end: a live customer, one canceled without a date, or a later end of another subscription.
+  const dated = Boolean(
+    ended && (!alreadyCanceled || !before.canceledAt || (before.endedSubscriptionId !== ended.subscriptionId && ended.at > before.canceledAt)),
+  );
   await db
     .update(customers)
     .set({
       status: "canceled",
-      canceledAt: alreadyCanceled ? before.canceledAt : (ended?.at ?? before.canceledAt),
-      ...(ended && !alreadyCanceled ? { endedSubscriptionId: ended.subscriptionId } : {}),
+      canceledAt: dated ? ended!.at : before.canceledAt,
+      endedSubscriptionId: dated ? ended!.subscriptionId : before.endedSubscriptionId,
       pauseResumesAt: null,
       discountEndsAt: null,
       email: info.email ?? before.email,
@@ -158,7 +177,7 @@ export async function applyFreshCustomer(workspaceId: number, info: CustomerInfo
       updatedAt: new Date(),
     })
     .where(and(eq(customers.id, before.id), or(isNull(customers.stripeStateAt), lte(customers.stripeStateAt, readAt))));
-  return { kind: "ended", id: before.id, before };
+  return { kind: "ended", id: before.id, before, dated };
 }
 
 async function customerIdByStripe(workspaceId: number, stripeId: string): Promise<number | null> {
@@ -531,12 +550,43 @@ export interface StripeEvent {
 
 /** When the event happened in Stripe (null for hand-made events without `created`). */
 const eventTime = (ev: StripeEvent) => (typeof ev.created === "number" ? new Date(ev.created * 1000) : null);
-/** The row already reflects a Stripe state newer than this event: applying it would undo newer facts. */
-const olderThanRow = (ev: StripeEvent, row: { stripeStateAt: Date | null }) => {
-  const at = eventTime(ev);
-  return Boolean(at && row.stripeStateAt && at < row.stripeStateAt);
+/** The event's `created`, in whole seconds as Stripe sends it (null without one). */
+const eventSec = (ev: StripeEvent) => (typeof ev.created === "number" && Number.isFinite(ev.created) ? Math.floor(ev.created) : null);
+
+/*
+ * Event order. Stripe does not promise it, so each kind of fact remembers the `created` time of the last event that set
+ * it (customers.stripe_event_at: "sub", "card", "discount"). An event is stale only when an event of the same kind made
+ * in a LATER second was applied: same-second events are applied (Stripe's clock has whole seconds), and the times of
+ * API reads never count (a read and an event are not ordered by our server's clock).
+ */
+type EventKind = "sub" | "card" | "discount";
+/** SQL: the row has applied no event of this kind made after `sec`. */
+const notNewerThan = (kind: EventKind, sec: number) => sql`coalesce((${customers.stripeEventAt} ->> ${kind}::text)::bigint, 0) <= ${sec}`;
+/** SQL: the event map with this kind moved forward to `sec` (never back). */
+const eventBump = (kind: EventKind, sec: number) =>
+  sql`coalesce(${customers.stripeEventAt}, '{}'::jsonb) || jsonb_build_object(${kind}::text, greatest(coalesce((${customers.stripeEventAt} ->> ${kind}::text)::bigint, 0), ${sec}::bigint))`;
+/** An event of this kind made in a later second was already applied to the row. */
+const supersededFor = (kind: EventKind, ev: StripeEvent, row: { stripeEventAt: Record<string, number> | null }) => {
+  const sec = eventSec(ev);
+  const last = row.stripeEventAt?.[kind];
+  return sec !== null && typeof last === "number" && sec < last;
 };
 const STALE = "ignored: older than the customer's current state";
+
+/** Updates one customer row from an event, unless a newer event of the same kind was applied first. false: stale. */
+async function applyEventUpdate(customerId: number, kind: EventKind, ev: StripeEvent, set: Partial<typeof customers.$inferInsert>): Promise<boolean> {
+  const db = await getDb();
+  const sec = eventSec(ev);
+  const rows = await db
+    .update(customers)
+    .set({ ...set, ...(sec !== null ? { stripeEventAt: eventBump(kind, sec) } : {}), updatedAt: new Date() })
+    .where(and(eq(customers.id, customerId), sec !== null ? notNewerThan(kind, sec) : undefined))
+    .returning({ id: customers.id });
+  return rows.length > 0;
+}
+
+/** Subscription statuses that are over: the payload of an update can already say so. */
+const ENDED_STATUSES = ["canceled", "incomplete_expired"];
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
@@ -597,9 +647,8 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       if (!customerStripe || !str(o.subscription)) return "ignored";
       const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
       if (!cust) return "unknown customer";
-      if (olderThanRow(ev, cust)) return STALE;
       const end = ev.type === "customer.discount.deleted" || typeof o.end !== "number" ? null : new Date((o.end as number) * 1000);
-      await db.update(customers).set({ discountEndsAt: end, updatedAt: new Date() }).where(eq(customers.id, cust.id));
+      if (!(await applyEventUpdate(cust.id, "discount", ev, { discountEndsAt: end }))) return STALE;
       return end ? "discount end recorded" : "discount cleared";
     }
     case "payment_method.automatically_updated":
@@ -608,8 +657,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       const card = cardOf(o as Parameters<typeof cardOf>[0]);
       const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
       if (!cust || !card) return "ignored";
-      if (olderThanRow(ev, cust)) return STALE;
-      await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cust.id));
+      if (!(await applyEventUpdate(cust.id, "card", ev, { cardExpMonth: card.expMonth, cardExpYear: card.expYear }))) return STALE;
       return "card expiry updated";
     }
     case "payment_method.attached": {
@@ -653,24 +701,29 @@ async function customerOrGone(stripe: StripeApi, id: string): Promise<CustomerIn
  * customer.subscription.created / updated / deleted. The payload says what one subscription looked like when the event
  * was made; Stripe does not promise order, and a customer can have several subscriptions (a plan change can end one and
  * start another). So the customer is read from Stripe again and written as it is NOW: canceled only when no live
- * subscription is left. Without a Stripe key the payload is used, guarded by the event's created time.
+ * subscription is left. With a key there is no event-order check at all: whatever the event, the answer is Stripe's
+ * state now, so an event is never dropped as "older" (the read is ordered against other reads by applyFreshCustomer).
+ * The event only adds what a read cannot know: when the subscription ended. Without a Stripe key the payload is used,
+ * guarded by the created time of the last subscription event (see notNewerThan).
  */
 async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerStripe: string | null): Promise<string> {
   if (!customerStripe) return "ignored";
   const db = await getDb();
   const o = ev.data.object;
   const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
-  if (cust && olderThanRow(ev, cust)) return STALE;
-  const ended = ev.type === "customer.subscription.deleted" ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
+  const payloadEnded = ev.type === "customer.subscription.deleted" || ENDED_STATUSES.includes(str(o.status) ?? "");
+  const ended = payloadEnded ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
   const stripe = await stripeFor(workspaceId);
   if (stripe) {
     // Errors propagate: the event is logged as failed and Stripe retries it.
     const readAt = new Date();
     const r = await applyFreshCustomer(workspaceId, await customerOrGone(stripe, customerStripe), readAt, ended);
-    if (r.kind === "stale") return STALE;
+    const sec = eventSec(ev);
+    if (sec !== null && r.kind !== "none" && r.kind !== "stale") await db.update(customers).set({ stripeEventAt: eventBump("sub", sec) }).where(eq(customers.id, r.id));
+    if (r.kind === "stale") return "ignored: a newer read of this customer was applied";
     if (r.kind === "none") return "ignored: no live subscription";
     if (r.kind === "ended") {
-      if (r.before.status === "canceled") return "already ended";
+      if (r.before.status === "canceled") return r.dated ? "cancellation date recorded" : "already ended";
       const lost = await db
         .update(failedPayments)
         .set({ status: "lost", resolvedAt: new Date() })
@@ -694,14 +747,12 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
     }
     return ev.type === "customer.subscription.deleted" ? "subscription ended; another subscription is still live" : "status updated";
   }
-  // No Stripe key saved: the payload is all there is.
+  // No Stripe key saved: the payload is all there is, ordered by the created time of the last subscription event.
   if (!cust) return "unknown customer";
-  const stateAt = eventTime(ev);
+  if (supersededFor("sub", ev, cust)) return STALE;
   if (ended) {
-    await db
-      .update(customers)
-      .set({ status: "canceled", canceledAt: ended.at, endedSubscriptionId: ended.subscriptionId, pauseResumesAt: null, discountEndsAt: null, ...(stateAt ? { stripeStateAt: stateAt } : {}), updatedAt: new Date() })
-      .where(eq(customers.id, cust.id));
+    if (cust.status === "canceled" && cust.canceledAt && cust.endedSubscriptionId === ended.subscriptionId) return "already ended";
+    if (!(await applyEventUpdate(cust.id, "sub", ev, { status: "canceled", canceledAt: ended.at, endedSubscriptionId: ended.subscriptionId, pauseResumesAt: null, discountEndsAt: null }))) return STALE;
     const lost = await db
       .update(failedPayments)
       .set({ status: "lost", resolvedAt: new Date() })
@@ -716,17 +767,16 @@ async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerS
   const listMrr = items.length ? subscriptionMrrCents(items, []) : null;
   const priceId = items[0]?.price.id ?? null;
   const downgraded = listMrr !== null && priceId !== null && cust.priceId !== null && priceId !== cust.priceId && listMrr < cust.mrrCents;
-  await db
-    .update(customers)
-    .set({
-      status: str(o.status) ?? "active",
-      pauseResumesAt: pause?.resumes_at ? new Date(pause.resumes_at * 1000) : null,
-      ...(priceId ? { priceId } : {}),
-      ...(downgraded ? { mrrCents: listMrr! } : {}),
-      ...(stateAt ? { stripeStateAt: stateAt } : {}),
-      updatedAt: new Date(),
-    })
-    .where(eq(customers.id, cust.id));
+  const fresh = await applyEventUpdate(cust.id, "sub", ev, {
+    status: str(o.status) ?? "active",
+    pauseResumesAt: pause?.resumes_at ? new Date(pause.resumes_at * 1000) : null,
+    ...(priceId ? { priceId } : {}),
+    ...(downgraded ? { mrrCents: listMrr! } : {}),
+    // Live again: the old cancellation is over.
+    canceledAt: null,
+    endedSubscriptionId: null,
+  });
+  if (!fresh) return STALE;
   if (downgraded) await addEvent(workspaceId, cust.id, "downgraded", `Moved to a cheaper plan (${priceId})`, listMrr!, cust.currency);
   return downgraded ? "downgrade recorded" : "status updated";
 }
@@ -885,6 +935,11 @@ export function unsubscribeToken(customerId: number): string {
   return `${customerId}.${createHmac("sha256", appSecret()).update(`unsubscribe:c:${customerId}`).digest("base64url").slice(0, 32)}`;
 }
 
+/** Checks an unsubscribe token's signature without touching the database (the route verifies before it rate-limits). */
+export function isUnsubscribeToken(token: string): boolean {
+  return customerOfUnsubscribeToken(token) !== null;
+}
+
 function customerOfUnsubscribeToken(token: string): number | null {
   const m = /^(\d{1,10})\.([A-Za-z0-9_-]{32})$/.exec(token);
   if (!m) return null;
@@ -898,11 +953,19 @@ export async function unsubscribe(token: string, now = new Date()): Promise<{ pu
   const id = customerOfUnsubscribeToken(token);
   if (id === null) throw new FlowError("This link is not valid.", 404);
   const db = await getDb();
-  const [c] = await db.select({ id: customers.id, workspaceId: customers.workspaceId, optOut: customers.marketingOptOutAt }).from(customers).where(eq(customers.id, id));
+  const [c] = await db.select({ id: customers.id, workspaceId: customers.workspaceId, email: customers.email, optOut: customers.marketingOptOutAt }).from(customers).where(eq(customers.id, id));
   if (!c) throw new FlowError("This link is not valid.", 404);
   if (!c.optOut) {
     await db.update(customers).set({ marketingOptOutAt: now }).where(and(eq(customers.id, id), isNull(customers.marketingOptOutAt)));
     await addEvent(c.workspaceId, c.id, "unsubscribed", "Unsubscribed from marketing emails");
+  }
+  // The opt-out belongs to the person: every customer row of the workspace with the same address (a second Stripe
+  // customer, a new account later) is covered too. runLifecycle also checks the address at send time.
+  if (c.email) {
+    await db
+      .update(customers)
+      .set({ marketingOptOutAt: now })
+      .where(and(eq(customers.workspaceId, c.workspaceId), sql`lower(${customers.email}) = ${c.email.toLowerCase()}`, isNull(customers.marketingOptOutAt)));
   }
   return { publicId: (await getSettings(c.workspaceId)).publicId };
 }
@@ -910,6 +973,61 @@ export async function unsubscribe(token: string, now = new Date()): Promise<{ pu
 /** The template with the unsubscribe placeholder, added at the end when a saved template has none. */
 export function withUnsubscribe(body: string): string {
   return body.includes("{unsubscribe}") ? body : `${body.trimEnd()}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}`;
+}
+
+/** Lower-cased addresses in a workspace that used an unsubscribe link. */
+async function optedOutEmails(workspaceId: number): Promise<Set<string>> {
+  const db = await getDb();
+  const rows = await db
+    .select({ email: customers.email })
+    .from(customers)
+    .where(and(eq(customers.workspaceId, workspaceId), isNotNull(customers.marketingOptOutAt), isNotNull(customers.email)));
+  return new Set(rows.map((r) => r.email!.toLowerCase()));
+}
+
+/**
+ * The baseline of the first customer import: card-expiry and pause emails that are already due for customers it wrote
+ * are marked as handled (the claim columns, without a send), so connecting Stripe never emails the customer base about
+ * state that existed before. Cards and pauses that come due later are emailed then, if the email is on.
+ */
+export async function baselineLifecycle(workspaceId: number, customerIds: number[], now = new Date()) {
+  if (!customerIds.length) return;
+  const db = await getDb();
+  const lc = lifecycleOf((await getSettings(workspaceId)).lifecycle);
+  const rows = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), inArray(customers.id, customerIds)));
+  for (const c of rows) {
+    const due = lifecycleDue(c, { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days }, now);
+    if (!due.card && !due.pause) continue;
+    await db
+      .update(customers)
+      .set({ ...(due.card ? { cardNoticeFor: due.card } : {}), ...(due.pause ? { pauseNoticeFor: c.pauseResumesAt } : {}) })
+      .where(eq(customers.id, c.id));
+  }
+}
+
+/** How many customers each lifecycle email would reach on the next run, whether it is on or not (the Emails page). */
+export async function lifecycleDueCounts(workspaceId: number, now = new Date()): Promise<{ cardExpiry: number; pauseEnding: number; winback: number }> {
+  const db = await getDb();
+  const lc = lifecycleOf((await getSettings(workspaceId)).lifecycle);
+  const rows = await db
+    .select()
+    .from(customers)
+    .where(
+      and(
+        eq(customers.workspaceId, workspaceId),
+        isNotNull(customers.email),
+        or(isNotNull(customers.cardExpYear), isNotNull(customers.pauseResumesAt), isNotNull(customers.canceledAt)),
+      ),
+    );
+  const out = { cardExpiry: 0, pauseEnding: 0, winback: 0 };
+  const optedOut = await optedOutEmails(workspaceId);
+  for (const c of rows) {
+    const due = lifecycleDue(c, { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days }, now, optedOut);
+    if (due.card) out.cardExpiry++;
+    if (due.pause) out.pauseEnding++;
+    if (due.winback && !due.unsubscribed) out.winback++;
+  }
+  return out;
 }
 
 /** Derived per-customer tokens, so every email for the same customer carries the same working link. */
@@ -951,11 +1069,13 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
       await mailer.send({ to, subject: fillTemplate(tpl.subject, vars), text: fillTemplate(tpl.body, vars), ...(headers ? { headers } : {}) });
       return fillTemplate(tpl.subject, vars);
     };
+    const optedOut = lc.winback.enabled ? await optedOutEmails(ws) : new Set<string>();
+    const days = { cardExpiry: lc.cardExpiry.days, pauseEnding: lc.pauseEnding.days, winback: lc.winback.days };
     for (const c of rows) {
       const name = c.name || "there";
-      const live = c.status !== "canceled";
+      const due = lifecycleDue(c, days, now, optedOut);
       // Card expiry: N days before the card stops working.
-      const key = live && lc.cardExpiry.enabled ? cardEmailDue(c, lc.cardExpiry.days, now) : null;
+      const key = lc.cardExpiry.enabled ? due.card : null;
       if (key) {
         if (!publicUrl) result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the update-card link cannot be built`);
         else {
@@ -980,7 +1100,7 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
         }
       }
       // Pause ending: N days before billing resumes.
-      if (live && lc.pauseEnding.enabled && pauseEmailDue(c, lc.pauseEnding.days, now)) {
+      if (lc.pauseEnding.enabled && due.pause) {
         if (!publicUrl) result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the update-card link cannot be built`);
         else {
           const resumes = c.pauseResumesAt!;
@@ -1004,9 +1124,13 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
         }
       }
       // Win-back: N days after the subscription ended, only to a customer Stripe confirms has no live subscription now.
-      if (!live && lc.winback.enabled && winbackDue(c, lc.winback.days, now)) {
-        if (c.marketingOptOutAt) {
+      if (lc.winback.enabled && due.winback) {
+        if (due.unsubscribed) {
           result.skipped.push(`${c.stripeId}: unsubscribed from marketing emails`);
+          continue;
+        }
+        if (!lc.winback.address?.trim()) {
+          result.skipped.push(`${c.stripeId}: add your postal address to the win-back email under Emails (marketing email must carry one)`);
           continue;
         }
         if (!publicUrl) {
@@ -1048,8 +1172,8 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
           const unsub = `${publicUrl}/u/unsubscribe/${unsubscribeToken(c.id)}`;
           const subject = await send(
             c.email!,
-            { subject: lc.winback.subject, body: withUnsubscribe(lc.winback.body) },
-            { name, brand, link, date: longDate(c.canceledAt!), unsubscribe: unsub },
+            { subject: lc.winback.subject, body: winbackBody(lc.winback.body) },
+            { name, brand, link, date: longDate(c.canceledAt!), unsubscribe: unsub, address: lc.winback.address!.trim() },
             { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
           );
           if (!lc.winback.url) await db.update(customers).set({ winbackLinkHash: sha256(token) }).where(eq(customers.id, c.id));
@@ -1077,6 +1201,17 @@ export async function comebackUrl(token: string, returnUrl: string, cancelUrl = 
   const wb = lifecycleOf(settings.lifecycle).winback;
   const stripe = await stripeFor(c.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
+  // The local status can be behind (a missed webhook): a customer who already came back must not start a second subscription.
+  let info: CustomerInfo;
+  try {
+    info = await customerOrGone(stripe, c.stripeId);
+  } catch {
+    throw new FlowError("We could not reach the payment provider. Please try again in a minute.", 503);
+  }
+  if (mainSubscription(info.subscriptions)) {
+    await applyFreshCustomer(c.workspaceId, info, new Date());
+    throw new FlowError("You are already back. Welcome!", 410);
+  }
   const db2 = await getDb();
   // One timeline row a day at most: mail scanners and repeated clicks open the link many times.
   const [recent] = await db2

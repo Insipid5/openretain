@@ -41,6 +41,41 @@ export function winbackDue(c: { canceledAt: Date | null; winbackSentAt: Date | n
   return now.getTime() >= due && now.getTime() < due + WINBACK_WINDOW_DAYS * DAY;
 }
 
+export interface LifecycleCustomer {
+  status: string;
+  email: string | null;
+  cardExpMonth: number | null;
+  cardExpYear: number | null;
+  cardNoticeFor: string | null;
+  pauseResumesAt: Date | null;
+  pauseNoticeFor: Date | null;
+  canceledAt: Date | null;
+  winbackSentAt: Date | null;
+  marketingOptOutAt: Date | null;
+}
+
+/**
+ * Which lifecycle emails a customer is due for now, whether or not the email is turned on: the cron job sends the ones
+ * that are on, and the Emails page counts all three (how many customers each would email on the next run).
+ * `optedOut` holds the lower-cased addresses that used an unsubscribe link (any customer row with that address); a
+ * win-back that is due for one of them is reported with `unsubscribed: true` and is never sent.
+ */
+export function lifecycleDue(
+  c: LifecycleCustomer,
+  days: { cardExpiry: number; pauseEnding: number; winback: number },
+  now: Date,
+  optedOut: Set<string> = new Set(),
+): { card: string | null; pause: boolean; winback: boolean; unsubscribed: boolean } {
+  if (!c.email) return { card: null, pause: false, winback: false, unsubscribed: false };
+  const live = c.status !== "canceled";
+  return {
+    card: live ? cardEmailDue(c, days.cardExpiry, now) : null,
+    pause: live && pauseEmailDue(c, days.pauseEnding, now),
+    winback: !live && winbackDue(c, days.winback, now),
+    unsubscribed: Boolean(c.marketingOptOutAt) || optedOut.has(c.email.toLowerCase()),
+  };
+}
+
 /** "December 31, 2026" for the {date} placeholder. */
 export function longDate(d: Date): string {
   return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(d);

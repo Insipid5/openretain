@@ -153,6 +153,20 @@ describe("API tokens", () => {
   });
 });
 
+describe("junk tokens (v2 review round 2, P2 6)", () => {
+  it("cost no database lookup once an address has sent five times the limit of unknown tokens; a token valid lately still works", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const from = "198.51.100.77";
+    // Valid lately, from this address.
+    expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+    const junk = () => `or_${Math.random().toString(36).slice(2).padEnd(43, "x").slice(0, 43)}`;
+    for (let i = 0; i < 61; i++) await GET(req("/api/v1/workspace", { token: junk(), from }));
+    const { lookupsBlocked } = await import("@/lib/api/route");
+    expect(lookupsBlocked(from)).toBe(true);
+    expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+  });
+});
+
 describe("REST endpoints", () => {
   it("workspace", async () => {
     const { GET } = await import("@/app/api/v1/workspace/route");
@@ -182,6 +196,8 @@ describe("REST endpoints", () => {
     const { GET } = await import("@/app/api/v1/why/route");
     const body = await (await GET(req("/api/v1/why?range=30", { token }))).json();
     expect(Array.isArray(body.drivers)).toBe(true);
+    // Whole cents, as documented (v2 review round 2, P2 8).
+    for (const d of body.drivers) expect(Number.isInteger(d.impactCents)).toBe(true);
   });
 
   it("customers, paginated and filtered, then one customer by id and by Stripe id", async () => {
@@ -579,6 +595,22 @@ describe("cancel-session ids never leave the server (v2 review P0)", () => {
     await db.insert(S.cancelSessions).values({ id: sessionId, workspaceId: ws, customerId, subscriptionId: "sub_p0test", mrrCents: 4900, currency: "USD", reasonId: "price", feedback: "too pricey", offerId: "discount", offerKind: "discount", offerShown: true });
   });
 
+  it("alert dedup keys (shown in the /api/cron answer) carry the public ref, never the session id (v2 review round 2, P2 10)", async () => {
+    const { runAlerts } = await import("@/lib/notify/send");
+    const { eq } = await import("drizzle-orm");
+    const [w] = await db.insert(S.workspaces).values({ name: "Ref Co" }).returning({ id: S.workspaces.id });
+    await makeUser("refs@example.com", w!.id, "owner", { alertEmails: true });
+    const [c] = await db.insert(S.customers).values({ workspaceId: w!.id, stripeId: "cus_ref_big", name: "Ref Big", mrrCents: 90_000, currency: "USD", status: "canceled" }).returning({ id: S.customers.id });
+    const { newToken } = await import("@/lib/retention/signing");
+    const id = newToken();
+    await db.insert(S.cancelSessions).values({ id, workspaceId: w!.id, customerId: c!.id, subscriptionId: "sub_ref", mrrCents: 90_000, currency: "USD", outcome: "canceled", completedAt: new Date(Date.now() - 60_000) });
+    await runAlerts(new Date(), { mailer: fakeMailer().mailer });
+    const keys = (await db.select().from(S.notifications).where(eq(S.notifications.workspaceId, w!.id))).map((n) => n.dedupKey);
+    const { sessionRef } = await import("@/lib/retention/facts");
+    expect(keys).toContain(`high_mrr_cancel:s${sessionRef(id)}`);
+    expect(keys.join(" ")).not.toContain(id);
+  });
+
   it("the read API and MCP show a public ref, never an id that works on the flow page", async () => {
     const flows = await import("@/app/api/v1/cancel-flows/route");
     const one = await import("@/app/api/v1/customers/[id]/route");
@@ -743,3 +775,152 @@ describe("Stripe customer import (v2 review P1 4)", () => {
     expect(st.claimId).toBeNull();
   });
 });
+
+describe("Stripe customer import under trouble (v2 review round 2, P1 2)", () => {
+  const card = (m: number, y: number) => ({ default_payment_method: { id: `pm_${m}_${y}`, card: { exp_month: m, exp_year: y } } });
+  const make = (prefix: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `cus_${prefix}${String(i).padStart(3, "0")}`, email: `${prefix}${i}@import.test`, name: `${prefix} ${i}`, created: 1_690_000_000, invoice_settings: card(4, 2031), subscriptions: { data: [rawSub(`sub_${prefix}${i}`)] } }));
+  async function workspace(name: string) {
+    const [x] = await db.insert(S.workspaces).values({ name }).returning({ id: S.workspaces.id });
+    return x!.id;
+  }
+  async function count(w: number) {
+    const { eq } = await import("drizzle-orm");
+    return (await db.select().from(S.customers).where(eq(S.customers.workspaceId, w))).length;
+  }
+  const noSleep = async () => {};
+  let FakeStripeApi: typeof import("./fake-stripe").FakeStripeApi;
+  let rawSub: typeof import("./fake-stripe").rawSub;
+  let RestStripe: typeof import("@/lib/stripe").RestStripe;
+  let sync: typeof import("@/lib/retention/sync");
+  beforeAll(async () => {
+    ({ FakeStripeApi, rawSub } = await import("./fake-stripe"));
+    ({ RestStripe } = await import("@/lib/stripe"));
+    sync = await import("@/lib/retention/sync");
+  });
+  const limits = (api: { calls: string[] }) => api.calls.map((c) => Number(/limit=(\d+)/.exec(c)![1]));
+
+  it("a page that times out is asked again at half the size, in the same run; the size is kept, and reset after a full pass", async () => {
+    const w = await workspace("Slow Co");
+    const api = new FakeStripeApi();
+    api.customers = make("slow", 60);
+    api.slowAbove = 25;
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    const first = await sync.syncStripeCustomers(w, { stripe, maxPages: 1, sleep: noSleep });
+    expect(first).toMatchObject({ status: "partial", pages: 1 });
+    expect(limits(api)).toEqual([100, 50, 25]);
+    expect((await sync.stripeSyncState(w))!).toMatchObject({ pageSize: 25, lean: false, lastError: null });
+    // The next run starts at the size that worked.
+    api.calls = [];
+    expect(await sync.syncStripeCustomers(w, { stripe, sleep: noSleep })).toMatchObject({ status: "done" });
+    expect(limits(api).every((l) => l === 25)).toBe(true);
+    expect(await count(w)).toBe(60);
+    expect((await sync.stripeSyncState(w))!).toMatchObject({ pageSize: 100, cursor: null });
+  });
+
+  it("a 429 waits for Retry-After and a 5xx backs off and shrinks, then the run goes on", async () => {
+    const w = await workspace("Busy Co");
+    const api = new FakeStripeApi();
+    api.customers = make("busy", 30);
+    api.script = [{ status: 429, retryAfter: 2 }, { status: 503 }];
+    const waits: number[] = [];
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    const r = await sync.syncStripeCustomers(w, { stripe, sleep: async (ms) => void waits.push(ms) });
+    expect(r).toMatchObject({ status: "done", written: 30 });
+    expect(waits).toEqual([2000, 2000]);
+    expect(limits(api)).toEqual([100, 100, 50]);
+  });
+
+  it("at the smallest page it drops the card expansions instead of giving up; card expiry is then left as it was", async () => {
+    const w = await workspace("Lean Co");
+    const { and, eq } = await import("drizzle-orm");
+    await db.insert(S.customers).values({ workspaceId: w, stripeId: "cus_lean000", email: "lean0@import.test", status: "active", cardExpMonth: 7, cardExpYear: 2029 });
+    const api = new FakeStripeApi();
+    api.customers = make("lean", 5);
+    api.leanHelps = true;
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    const r = await sync.syncStripeCustomers(w, { stripe, sleep: noSleep });
+    expect(r).toMatchObject({ status: "done", written: 5 });
+    expect(limits(api)).toEqual([100, 50, 25, 10, 10]);
+    expect(api.calls.at(-1)).not.toContain("default_payment_method");
+    expect(api.calls.at(-1)).toContain("data.subscriptions.data.discounts");
+    const [row] = await db.select().from(S.customers).where(and(eq(S.customers.workspaceId, w), eq(S.customers.stripeId, "cus_lean000")));
+    expect(row).toMatchObject({ cardExpMonth: 7, cardExpYear: 2029, status: "active" });
+  });
+
+  it("a saved cursor that Stripe no longer knows restarts the pass instead of failing every run (test N6)", async () => {
+    const w = await workspace("Vanished Co");
+    const api = new FakeStripeApi();
+    api.customers = make("van", 150);
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    expect(await sync.syncStripeCustomers(w, { stripe, maxPages: 1, sleep: noSleep })).toMatchObject({ status: "partial" });
+    const cursor = (await sync.stripeSyncState(w))!.cursor!;
+    expect(cursor).toBe("cus_van099");
+    // That customer is deleted in Stripe before the next run.
+    api.customers = api.customers.filter((c) => c.id !== cursor);
+    const r = await sync.syncStripeCustomers(w, { stripe, sleep: noSleep });
+    expect(r).toMatchObject({ status: "done" });
+    expect(api.calls.some((c) => c.includes(`starting_after=${cursor}`))).toBe(true);
+    const st = (await sync.stripeSyncState(w))!;
+    expect(st).toMatchObject({ cursor: null, lastError: null, customersSynced: 149 });
+    expect(st.lastFullAt).toBeInstanceOf(Date);
+  });
+
+  it("stops starting pages when the run's time budget is spent, saves the cursor and continues on the next run", async () => {
+    const w = await workspace("Budget Co");
+    const api = new FakeStripeApi();
+    api.customers = make("bud", 500);
+    api.msPerCall = 6_000;
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    const r = await sync.syncStripeCustomers(w, { stripe, budgetMs: 20_000, clock: api.clock, sleep: noSleep });
+    // 0 s: page 1 (done at 6 s); 6 s + 10 s timeout fits in 20 s: page 2 (12 s); 12 s + 10 s does not: stop.
+    expect(r).toMatchObject({ status: "partial", pages: 2 });
+    expect((await sync.stripeSyncState(w))!.cursor).toBe("cus_bud199");
+    expect(await count(w)).toBe(200);
+    const next = await sync.syncStripeCustomers(w, { stripe, budgetMs: 20_000, clock: api.clock, sleep: noSleep });
+    expect(next).toMatchObject({ status: "partial", pages: 2 });
+    expect(await count(w)).toBe(400);
+    // A Retry-After longer than what is left ends the run early, without an error once a page was imported.
+    api.script = [{ status: 429, retryAfter: 9 }];
+    api.msPerCall = 0;
+    const busy = await sync.syncStripeCustomers(w, { stripe, budgetMs: 5_000, clock: api.clock, sleep: noSleep });
+    expect(busy.status).toBe("partial");
+    expect((await sync.stripeSyncState(w))!).toMatchObject({ cursor: "cus_bud399" });
+  });
+
+  it("the first import never emails what was already due; customers who come due later are emailed (P1 3 baseline)", async () => {
+    const w = await workspace("Baseline Co");
+    const { and, eq } = await import("drizzle-orm");
+    const { runLifecycle, getSettings } = await import("@/lib/retention/service");
+    const { DEFAULT_LIFECYCLE } = await import("@/lib/retention/texts");
+    await getSettings(w);
+    const today = new Date();
+    const thisMonth = { m: today.getUTCMonth() + 1, y: today.getUTCFullYear() };
+    const on = { enabled: true, turnedOnAt: today.toISOString() };
+    // Card email on, 60 days ahead: a card expiring at the end of this month is due now.
+    await db
+      .update(S.retentionSettings)
+      .set({ lifecycle: { cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...on, days: 60 }, pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, ...on } } })
+      .where(eq(S.retentionSettings.workspaceId, w));
+    const api = new FakeStripeApi();
+    api.customers = [
+      { id: "cus_base_card", email: "card@baseline.test", name: "Card", created: 1_690_000_000, invoice_settings: card(thisMonth.m, thisMonth.y), subscriptions: { data: [rawSub("sub_bc")] } },
+      { id: "cus_base_pause", email: "pause@baseline.test", name: "Pause", created: 1_690_000_000, subscriptions: { data: [rawSub("sub_bp", { pause_collection: { resumes_at: Math.floor(today.getTime() / 1000) + 2 * 86400 } })] } },
+    ];
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    expect((await sync.syncStripeCustomers(w, { stripe, sleep: noSleep })).status).toBe("done");
+    const sent: string[] = [];
+    const mailer = { name: "brevo" as const, send: async (m: { to: string }) => void sent.push(m.to) };
+    await runLifecycle(today, { mailer, publicUrl: "https://retain.example.com" });
+    expect(sent.filter((t) => t.endsWith("@baseline.test"))).toEqual([]);
+    // After the first full import, a new customer whose card is due is new state: emailed.
+    api.customers.push({ id: "cus_base_new", email: "new@baseline.test", name: "New", created: 1_690_000_000, invoice_settings: card(thisMonth.m, thisMonth.y), subscriptions: { data: [rawSub("sub_bn")] } });
+    await sync.requestStripeSync(w, new Date(Date.now() + 1000));
+    expect((await sync.syncStripeCustomers(w, { stripe, sleep: noSleep })).status).toBe("done");
+    await runLifecycle(today, { mailer, publicUrl: "https://retain.example.com" });
+    expect(sent.filter((t) => t.endsWith("@baseline.test"))).toEqual(["new@baseline.test"]);
+    const [base] = await db.select().from(S.customers).where(and(eq(S.customers.workspaceId, w), eq(S.customers.stripeId, "cus_base_card")));
+    expect(base!.cardNoticeAt).toBeNull();
+  });
+});
+

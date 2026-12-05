@@ -32,19 +32,21 @@ export const DEFAULT_DUNNING: DunningStep[] = [
 ];
 
 /**
- * Lifecycle emails beyond dunning. Placeholders: {name} {brand} {link} {date}, and {unsubscribe} in the win-back email:
- * it is marketing to a former customer, so it carries a one-click unsubscribe link (added at the end when the template
- * has none).
+ * Lifecycle emails beyond dunning. Placeholders: {name} {brand} {link} {date}, and {unsubscribe} and {address} in the
+ * win-back email: it is marketing to a former customer, so it carries a one-click unsubscribe link and the sender's
+ * postal address (each added at the end when the template has none).
  */
 export const DEFAULT_LIFECYCLE: LifecycleSettings = {
+  // All three start off: connecting Stripe imports every customer, and nobody is emailed until an admin turns an email
+  // on under Emails (which shows how many customers it would reach on the next run).
   cardExpiry: {
-    enabled: true,
+    enabled: false,
     days: 14,
     subject: "Your card for {brand} expires soon",
     body: "Hi {name},\n\nThe card we charge for {brand} expires on {date}. Add a new one now so nothing gets interrupted:\n{link}\n\nThanks,\n{brand}",
   },
   pauseEnding: {
-    enabled: true,
+    enabled: false,
     days: 3,
     subject: "Your {brand} pause ends on {date}",
     body: "Hi {name},\n\nWelcome back soon: your paused subscription resumes on {date} and billing starts again then. Check that your card is up to date:\n{link}\n\n{brand}",
@@ -53,20 +55,33 @@ export const DEFAULT_LIFECYCLE: LifecycleSettings = {
     enabled: false,
     days: 30,
     subject: "Come back to {brand}?",
-    body: "Hi {name},\n\nYou left {brand} on {date}. A lot has changed since, and we'd love to have you back. Here is an offer to make it easy:\n{link}\n\n{brand}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}",
+    body: "Hi {name},\n\nYou left {brand} on {date}. A lot has changed since, and we'd love to have you back. Here is an offer to make it easy:\n{link}\n\n{brand}, {address}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}",
     percentOff: 30,
     durationMonths: 3,
   },
 };
 
-/** The workspace's lifecycle emails with every missing key filled from the defaults. */
+/**
+ * The workspace's lifecycle emails with every missing key filled from the defaults. Card-expiry and pause emails are on
+ * only when an admin turned them on (turnedOnAt): in 0.1.0 they defaulted to on and every save stored `enabled: true`,
+ * so a saved flag alone is not a choice. The win-back email always needed one, so its saved flag counts.
+ */
 export function lifecycleOf(saved: Partial<LifecycleSettings> | null | undefined): LifecycleSettings {
   const s = saved ?? {};
+  const chosen = (e: Partial<LifecycleSettings["cardExpiry"]> | undefined) => Boolean(e?.enabled && e.turnedOnAt);
   return {
-    cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...s.cardExpiry },
-    pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, ...s.pauseEnding },
+    cardExpiry: { ...DEFAULT_LIFECYCLE.cardExpiry, ...s.cardExpiry, enabled: chosen(s.cardExpiry) },
+    pauseEnding: { ...DEFAULT_LIFECYCLE.pauseEnding, ...s.pauseEnding, enabled: chosen(s.pauseEnding) },
     winback: { ...DEFAULT_LIFECYCLE.winback, ...s.winback },
   };
+}
+
+/** The win-back body with the sender's postal address and the unsubscribe link, each added at the end when missing. */
+export function winbackBody(body: string): string {
+  let b = body;
+  if (!b.includes("{address}")) b = `${b.trimEnd()}\n\n{brand}, {address}`;
+  if (!b.includes("{unsubscribe}")) b = `${b.trimEnd()}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}`;
+  return b;
 }
 
 /** Keys a translation can override: texts, reason labels and offer titles/bodies. */
