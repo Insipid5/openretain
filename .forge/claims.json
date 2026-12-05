@@ -10,7 +10,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:126",
+        "tests/flow.integration.test.ts:125",
         "e2e/flow.spec.ts:51"
       ]
     },
@@ -20,14 +20,14 @@
       "ok": true,
       "evidence": [
         "src/db/schema.ts:140",
-        "src/lib/stripe.ts:320",
-        "src/lib/stripe.ts:334",
-        "src/lib/stripe.ts:339",
-        "src/lib/stripe.ts:346"
+        "src/lib/stripe.ts:323",
+        "src/lib/stripe.ts:337",
+        "src/lib/stripe.ts:342",
+        "src/lib/stripe.ts:349"
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:49"
+        "tests/flow.integration.test.ts:48"
       ]
     },
     {
@@ -43,7 +43,7 @@
       "tests": [
         "tests/bandit.test.ts:13",
         "tests/bandit.test.ts:56",
-        "tests/flow.integration.test.ts:100",
+        "tests/flow.integration.test.ts:99",
         "e2e/demo.spec.ts:74"
       ]
     },
@@ -84,12 +84,12 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:866",
+        "src/lib/retention/service.ts:875",
         "src/app/retention-actions.ts:204"
       ],
       "missing": [],
       "tests": [
-        "tests/retention.test.ts:120"
+        "tests/retention.test.ts:130"
       ]
     },
     {
@@ -97,12 +97,12 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/stripe.ts:367",
-        "src/lib/retention/service.ts:673"
+        "src/lib/stripe.ts:370",
+        "src/lib/retention/service.ts:676"
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:214"
+        "tests/flow.integration.test.ts:213"
       ]
     },
     {
@@ -110,8 +110,8 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:1085",
-        "src/lib/stripe.ts:392",
+        "src/lib/retention/service.ts:1095",
+        "src/lib/stripe.ts:395",
         "src/app/api/cron/route.ts:5"
       ],
       "missing": [],
@@ -131,7 +131,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/retention.test.ts:146"
+        "tests/retention.test.ts:162"
       ]
     },
     {
@@ -144,7 +144,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/retention.test.ts:134"
+        "tests/retention.test.ts:150"
       ]
     },
     {
@@ -170,7 +170,7 @@
       "missing": [],
       "tests": [
         "tests/retention.test.ts:33",
-        "tests/retention.test.ts:175"
+        "tests/retention.test.ts:191"
       ]
     },
     {
@@ -194,8 +194,8 @@
       ],
       "missing": [],
       "tests": [
-        "tests/retention.test.ts:115",
-        "tests/flow.integration.test.ts:49"
+        "tests/retention.test.ts:125",
+        "tests/flow.integration.test.ts:48"
       ]
     },
     {
@@ -220,7 +220,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:146"
+        "tests/flow.integration.test.ts:145"
       ]
     },
     {
@@ -261,7 +261,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/retention.test.ts:74",
+        "tests/retention.test.ts:84",
         "e2e/flow.spec.ts:28"
       ]
     },
@@ -341,7 +341,7 @@
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:154"
+        "tests/flow.integration.test.ts:153"
       ]
     },
     {
@@ -349,13 +349,13 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/stripe.ts:527",
-        "src/lib/retention/service.ts:600"
+        "src/lib/stripe.ts:530",
+        "src/lib/retention/service.ts:601"
       ],
       "missing": [],
       "tests": [
-        "tests/retention.test.ts:93",
-        "tests/flow.integration.test.ts:177"
+        "tests/retention.test.ts:103",
+        "tests/flow.integration.test.ts:176"
       ]
     },
     {
@@ -379,7 +379,7 @@
       "ok": true,
       "evidence": [
         "package.json:16",
-        "src/lib/demo/seed.ts:622"
+        "src/lib/demo/seed.ts:638"
       ],
       "missing": [],
       "tests": [
@@ -395,7 +395,11 @@
         "src/db/index.ts:12"
       ],
       "missing": [],
-      "tests": []
+      "tests": [
+        "scripts/selfhost-smoke.mjs:7",
+        "selfhost/smoke.spec.ts:91",
+        ".github/workflows/ci.yml:71"
+      ]
     },
     {
       "id": "team",
@@ -458,11 +462,12 @@
       ],
       "missing": [],
       "tests": [
-        "e2e/theme.spec.ts:4"
+        "e2e/theme.spec.ts:4",
+        "e2e/a11y.spec.ts:59"
       ]
     }
   ],
   "docs": [],
   "fail": 0,
-  "warn": 1
+  "warn": 0
 }
