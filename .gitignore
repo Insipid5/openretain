@@ -10,3 +10,4 @@ playwright-report
 test-results
 screenshots
 .forge-agent.env
+packages/*/dist

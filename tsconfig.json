@@ -26,6 +26,12 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@openretain/react": [
+        "./packages/react/src/index.ts"
+      ],
+      "@openretain/react/server": [
+        "./packages/react/src/server.ts"
       ]
     }
   },
@@ -39,6 +45,7 @@
   "exclude": [
     "node_modules",
     "data",
-    "cloud"
+    "cloud",
+    "packages/*/dist"
   ]
 }
