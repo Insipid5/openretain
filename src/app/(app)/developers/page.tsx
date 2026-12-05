@@ -7,7 +7,7 @@ import { CodeBox } from "@/components/ui/code-box";
 import { DataTable } from "@/components/ui/data-table";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { Steps } from "@/components/ui/steps";
-import { DEMO_API_TOKEN } from "@/lib/api/tokens";
+import { DEMO_API_TOKEN, parseScopes, SCOPE_LABELS } from "@/lib/api/tokens";
 import { requireViewer } from "@/lib/auth";
 import { listApiTokens } from "@/lib/data";
 import { fmtDateTime, relativeTime } from "@/lib/format";
@@ -61,7 +61,7 @@ curl -H "Authorization: Bearer ${token}" \\
       <PageHeader
         editable
         title="API & MCP"
-        description="Read-only access to this workspace's retention numbers for scripts, dashboards and AI assistants. A token reads one workspace; it cannot change settings, send emails or see keys."
+        description="Access to this workspace's retention numbers for scripts, dashboards and AI assistants. A token reads one workspace, aggregate metrics only unless you give it customer-level reads; it cannot change settings, send emails or see keys."
       />
       <div className="grid gap-5">
         <Panel>
@@ -106,6 +106,11 @@ curl -H "Authorization: Bearer ${token}" \\
                   node: (
                     <span className="grid min-w-0">
                       <span className="font-medium text-fg [overflow-wrap:anywhere]">{t.name}</span>
+                      <span className="text-[11.5px] text-muted" data-testid="token-scopes-cell">
+                        {parseScopes(t.scopes)
+                          .map((s) => SCOPE_LABELS[s])
+                          .join(" · ")}
+                      </span>
                       {/* On phones the Token column is hidden; its prefix goes under the name. */}
                       <code className="justify-self-start text-[11.5px] text-muted sm:hidden">{t.prefix}…</code>
                     </span>

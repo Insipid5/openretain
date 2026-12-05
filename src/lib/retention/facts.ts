@@ -105,6 +105,7 @@ export async function riskInputs(workspaceId: number, customerId?: number) {
       discountEndsAt: c.discountEndsAt,
       lastAttempt: lastBy.get(c.id) ?? null,
       downgradedAt: downBy.get(c.id) ?? null,
+      usage: c.signalsAt ? { lastActiveAt: c.lastActiveAt, usageTrend: c.usageTrend, healthScore: c.healthScore, at: c.signalsAt } : null,
     } satisfies RiskInput,
   }));
 }

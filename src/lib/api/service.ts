@@ -1,7 +1,13 @@
 import "server-only";
 import { causeOf, type RecoveryCause } from "@/lib/retention/recovery";
 import { atRiskCustomers, customerIdFor, customerRisk, getCustomer, getInstance, listCancelSessions, listCustomers, recoveryData, relChange, retentionOverview, SESSION_OUTCOMES, whyData } from "@/lib/data";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { customers } from "@/db/schema";
 import { requireViewer } from "@/lib/auth";
+import { riskInputs } from "@/lib/retention/facts";
+import { riskScore } from "@/lib/retention/risk";
 import { PRESETS, resolveRange, type Range } from "@/lib/range";
 import type { Overview } from "@/lib/retention/metrics";
 import { ApiInputError, ApiNotFoundError } from "./route";
@@ -253,5 +259,46 @@ export async function whyReport(args: Args) {
     current: overviewJson(w.current),
     previous: overviewJson(w.previous),
     drivers: w.drivers.map((d) => ({ kind: d.kind, title: d.title, sentence: d.sentence, impactCents: d.impactCents, before: d.before, after: d.after })),
+  };
+}
+
+const signalsBody = z
+  .object({
+    last_active_at: z.iso.datetime({ offset: true }).nullable().optional(),
+    usage_trend: z.number().min(-1).max(10).nullable().optional(),
+    health_score: z.number().int().min(0).max(100).nullable().optional(),
+  })
+  .strict()
+  .refine((b) => b.last_active_at !== undefined || b.usage_trend !== undefined || b.health_score !== undefined, "Send at least one of last_active_at, usage_trend, health_score.");
+
+/**
+ * POST /api/v1/customers/:id/signals (scope signals:write): usage and health signals your product knows and Stripe
+ * does not, as inputs of the at-risk score (risk.ts). A field left out keeps its stored value; null clears it.
+ * Answers the customer's id and new score, never their name or email.
+ */
+export async function postSignals(ref: string, body: unknown, now = new Date()) {
+  const parsed = signalsBody.safeParse(body);
+  if (!parsed.success) throw new ApiInputError(parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
+  const b = parsed.data;
+  if (b.last_active_at && new Date(b.last_active_at).getTime() > now.getTime() + 300_000) throw new ApiInputError("last_active_at: is in the future.");
+  const id = await customerIdFor(String(ref).slice(0, 80));
+  if (id === null) throw new ApiNotFoundError("No customer with that id or Stripe id in this workspace.");
+  const v = await requireViewer();
+  const db = await getDb();
+  await db
+    .update(customers)
+    .set({
+      ...(b.last_active_at !== undefined ? { lastActiveAt: b.last_active_at === null ? null : new Date(b.last_active_at) } : {}),
+      ...(b.usage_trend !== undefined ? { usageTrend: b.usage_trend } : {}),
+      ...(b.health_score !== undefined ? { healthScore: b.health_score } : {}),
+      signalsAt: now,
+    })
+    .where(and(eq(customers.id, id), eq(customers.workspaceId, v.workspaceId)));
+  const [row] = await riskInputs(v.workspaceId, id);
+  const risk = row ? riskScore(row.input, now) : null;
+  return {
+    customer: { id, stripeId: row?.customer.stripeId ?? null },
+    signals: { lastActiveAt: iso(row?.customer.lastActiveAt), usageTrend: row?.customer.usageTrend ?? null, healthScore: row?.customer.healthScore ?? null, signalsAt: iso(now) },
+    risk: risk ? { score: risk.score, level: risk.level } : null,
   };
 }

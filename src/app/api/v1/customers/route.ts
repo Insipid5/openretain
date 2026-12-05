@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 /** Customers, most recently changed first. Read-only, bearer token. See docs/api.md. */
 export async function GET(req: NextRequest) {
-  return withApiAuth(req, async () => json(await customersReport(Object.fromEntries(req.nextUrl.searchParams))));
+  return withApiAuth(req, async () => json(await customersReport(Object.fromEntries(req.nextUrl.searchParams))), "customers:read");
 }

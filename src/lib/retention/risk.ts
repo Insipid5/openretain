@@ -7,6 +7,11 @@
  * A customer is "at risk" from 30 points: a failing payment or a dead card on its own, otherwise two signals at once.
  * One weak signal (a new sign-up, a discount ending, one cancel click) only puts a customer on the watch list.
  * The cancel attempt that won a discount is the discount signal, so it is not counted twice.
+ *
+ * Optional usage and health signals, posted by your product (POST /api/v1/customers/:id/signals): no product use for
+ * 30 days 20 (14 days 10) · usage down 50% or more 20 (25% or more 10) · your health score below 30 20 (below 50 10).
+ * Together they add at most 30, and signals not updated for 45 days are ignored, so a stale feed cannot keep a
+ * customer flagged. Without signals the score is exactly what it was.
  */
 
 const DAY = 86_400_000;
@@ -22,10 +27,12 @@ export interface RiskInput {
   /** Most recent cancel flow of this customer: when, how it ended, and the kind of offer taken. */
   lastAttempt: { at: Date; outcome: string | null; offerKind: string | null } | null;
   downgradedAt: Date | null;
+  /** Usage and health signals your product posted, if any (`at`: when they were posted). */
+  usage?: { lastActiveAt: Date | null; usageTrend: number | null; healthScore: number | null; at: Date | null } | null;
 }
 
 export interface RiskReason {
-  key: "payment" | "card" | "discount" | "pause" | "attempt" | "downgrade" | "tenure";
+  key: "payment" | "card" | "discount" | "pause" | "attempt" | "downgrade" | "tenure" | "usage";
   label: string;
   points: number;
 }
@@ -80,7 +87,40 @@ export function riskScore(c: RiskInput, now: Date): Risk {
   if (c.customerSince && t - c.customerSince.getTime() < 60 * DAY) {
     reasons.push({ key: "tenure", label: `Customer for ${plural(Math.max(0, days(t - c.customerSince.getTime())), "day")}`, points: 10 });
   }
+  reasons.push(...usageReasons(c.usage, t));
   reasons.sort((a, b) => b.points - a.points);
   const score = Math.min(100, reasons.reduce((s, r) => s + r.points, 0));
   return { score, level: riskLevel(score), reasons };
+}
+
+/** Signals older than this are ignored. */
+export const SIGNAL_MAX_AGE_DAYS = 45;
+/** The most the usage and health signals add together. */
+export const USAGE_MAX_POINTS = 30;
+
+function usageReasons(u: RiskInput["usage"], t: number): RiskReason[] {
+  if (!u || !u.at || t - u.at.getTime() > SIGNAL_MAX_AGE_DAYS * DAY) return [];
+  const out: RiskReason[] = [];
+  if (u.lastActiveAt) {
+    const idle = days(t - u.lastActiveAt.getTime());
+    if (idle >= 30) out.push({ key: "usage", label: `No product use for ${plural(idle, "day")}`, points: 20 });
+    else if (idle >= 14) out.push({ key: "usage", label: `No product use for ${plural(idle, "day")}`, points: 10 });
+  }
+  if (u.usageTrend !== null && Number.isFinite(u.usageTrend)) {
+    const down = Math.round(-u.usageTrend * 100);
+    if (down >= 50) out.push({ key: "usage", label: `Usage down ${down}%`, points: 20 });
+    else if (down >= 25) out.push({ key: "usage", label: `Usage down ${down}%`, points: 10 });
+  }
+  if (u.healthScore !== null && Number.isFinite(u.healthScore)) {
+    if (u.healthScore < 30) out.push({ key: "usage", label: `Health score ${u.healthScore}/100`, points: 20 });
+    else if (u.healthScore < 50) out.push({ key: "usage", label: `Health score ${u.healthScore}/100`, points: 10 });
+  }
+  // Capped together: the strongest first, the last one trimmed to fit.
+  out.sort((a, b) => b.points - a.points);
+  let left = USAGE_MAX_POINTS;
+  return out.flatMap((r) => {
+    const p = Math.min(r.points, left);
+    left -= p;
+    return p > 0 ? [{ ...r, points: p }] : [];
+  });
 }

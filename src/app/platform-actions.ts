@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { ALERT_KINDS, alertRules, apiTokens, memberships, retentionSettings } from "@/db/schema";
-import { generateApiToken } from "@/lib/api/tokens";
+import { SCOPES, generateApiToken } from "@/lib/api/tokens";
 import { audit } from "@/lib/audit";
 import { isDemo, ReadOnlyError, requireAdmin, requireViewer } from "@/lib/auth";
 import { ALERT_DEFAULTS } from "@/lib/notify/alerts";
@@ -39,9 +39,11 @@ export async function createApiTokenAction(_: TokenState, form: FormData): Promi
     const db = await getDb();
     const open = await db.select({ id: apiTokens.id }).from(apiTokens).where(and(eq(apiTokens.workspaceId, v.workspaceId), isNull(apiTokens.revokedAt)));
     if (open.length >= 25) return { error: "This workspace has 25 active tokens. Revoke one you no longer use first." };
+    // Aggregate metrics always; customer-level reads and signal writes only when ticked.
+    const scopes = SCOPES.filter((s) => s === "metrics:read" || form.get(`scope:${s}`) === "on");
     const t = generateApiToken();
-    await db.insert(apiTokens).values({ workspaceId: v.workspaceId, name, tokenHash: t.hash, prefix: t.prefix, createdBy: v.user?.id ?? null });
-    await audit(v, "api_token.created", name);
+    await db.insert(apiTokens).values({ workspaceId: v.workspaceId, name, tokenHash: t.hash, prefix: t.prefix, createdBy: v.user?.id ?? null, scopes: scopes.join(",") });
+    await audit(v, "api_token.created", `${name} (${scopes.join(", ")})`);
     revalidatePath("/developers");
     return { ok: true, message: "Copy the token now: it is shown only once.", token: t.token };
   } catch (err) {

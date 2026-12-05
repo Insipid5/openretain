@@ -243,6 +243,17 @@ export const customers = pgTable(
     discountEndsAt: timestamp("discount_ends_at", { withTimezone: true }),
     /** When the subscription ended (customer.subscription.deleted). */
     canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    /*
+     * Usage and health signals your product posts (POST /api/v1/customers/:id/signals, docs/api.md); optional inputs
+     * of the at-risk score. Each is null until posted; signals older than 45 days are ignored.
+     */
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    /** Change in usage over your own window, -1 to 1 (-0.4: down 40%). */
+    usageTrend: doublePrecision("usage_trend"),
+    /** Your own health score, 0 (worst) to 100. */
+    healthScore: integer("health_score"),
+    /** When the signals were last posted. */
+    signalsAt: timestamp("signals_at", { withTimezone: true }),
     /* Lifecycle email claims: each is set by a conditional update BEFORE the email is sent, so overlapping cron runs send once. */
     /** "YYYY-MM" of the card expiry the expiry email was sent for. */
     cardNoticeFor: text("card_notice_for"),
@@ -534,6 +545,11 @@ export const apiTokens = pgTable(
     prefix: text("prefix").notNull(),
     /** Null in open mode (no accounts). A token stops working when its creator is no longer an owner or admin here. */
     createdBy: integer("created_by"),
+    /**
+     * Comma-separated scopes (src/lib/api/tokens.ts SCOPES). New tokens: metrics:read unless more is chosen. Migration
+     * 0014 gave tokens that existed before scopes "metrics:read,customers:read", so they keep reading what they could.
+     */
+    scopes: text("scopes").notNull().default("metrics:read"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),

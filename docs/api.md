@@ -1,8 +1,9 @@
 # Read-only API and MCP server
 
 OpenRetain serves its retention numbers as JSON at `/api/v1` and as an MCP server for AI assistants at `/api/mcp`. Both
-are read-only: a token reads one workspace and cannot change settings, start or end cancel flows, send emails or see
-keys. The in-app page is **Setup › API & MCP**.
+are read-only, with one exception: a token with the `signals:write` scope can post usage and health signals for the
+at-risk score. A token works in one workspace and cannot change settings, start or end cancel flows, send emails or
+see keys. The in-app page is **Setup › API & MCP**.
 
 Example responses below are from the demo (`npm run demo`), shortened where marked with `…`.
 
@@ -22,6 +23,24 @@ curl -H "Authorization: Bearer $OPENRETAIN_TOKEN" "https://retain.example.com/ap
 A token reads the workspace it was created in, and only while its creator is still an owner or admin there: remove that
 person, or make them a viewer, and their tokens stop working (`401`). Signed-in browser sessions do not open the API;
 every request needs a token.
+
+### Scopes
+
+Each token has scopes, chosen when it is made and shown in the token list:
+
+| Scope | Allows | Endpoints and tools |
+|---|---|---|
+| `metrics:read` | Aggregate numbers only: no customer name, email, id or invoice | `/workspace`, `/metrics`, `/why`; `get_workspace`, `get_metrics`, `explain_churn_change` |
+| `customers:read` | Customer-level data | `/customers`, `/customers/:id`, `/at-risk`, `/cancel-flows`, `/failed-payments`; the other five MCP tools |
+| `signals:write` | Posting usage and health signals for the at-risk score, nothing else | `POST /customers/:id/signals` |
+
+A new token gets `metrics:read`; tick **Customer-level data** or **Write usage signals** to add the others. A dashboard
+or an assistant that only charts trends never needs to see who your customers are. Tokens made before scopes existed
+(OpenRetain 0.2) keep `metrics:read` and `customers:read`, what they could read then. The demo token has both read
+scopes. A valid token without the scope an endpoint needs gets `403` with
+`WWW-Authenticate: Bearer error="insufficient_scope", scope="…"`; over MCP, a tool it lacks the scope for is not
+listed and calling it is an unknown-tool error. Tests: `tests/platform.integration.test.ts` ("token scopes") and
+`tests/migrations.test.ts` (existing tokens keep their reads after the upgrade).
 
 ### The demo token
 
@@ -50,6 +69,7 @@ curl -H "Authorization: Bearer or_demo_read_only" "https://<the demo>/api/v1/wor
 |---|---|
 | `400` | A bad parameter (range, page, limit, status, outcome). The message says which. |
 | `401` | No token, a malformed or unknown token, a revoked token, or a token whose creator lost access. `WWW-Authenticate: Bearer` is set. |
+| `403` | A valid token without the scope this endpoint needs (see Scopes). |
 | `404` | An unknown customer, or an unknown endpoint under `/api/v1`. |
 | `429` | Over the rate limit; wait `Retry-After` seconds. |
 | `500` | A bug; the server log has the details, the response does not. |
@@ -164,6 +184,39 @@ cancel attempt, failed payments and the newest 100 timeline events. Unknown: `40
 }
 ```
 
+### `POST /api/v1/customers/:id/signals`
+
+Usage and health signals your product knows and Stripe does not, for the at-risk score. Needs a token with the
+`signals:write` scope (and only that, for a feed from your backend). `:id` is the OpenRetain id or the Stripe id. Every
+field is optional; send at least one. A field left out keeps its stored value; `null` clears it.
+
+| Field | Value | Points |
+|---|---|---|
+| `last_active_at` | ISO 8601 time of the customer's last use of your product (not in the future) | no use for 30 days: 20; for 14 days: 10 |
+| `usage_trend` | Change in usage over your own window, `-1` to `10` (`-0.4` is down 40%) | down 50% or more: 20; 25% or more: 10 |
+| `health_score` | Your own health score, `0` (worst) to `100` | below 30: 20; below 50: 10 |
+
+The signals add at most 30 points together, so they can put a customer on the at-risk list but never alone make them
+high risk; signals not updated for 45 days are ignored. Without signals, the score is what it always was.
+
+```bash
+curl -X POST -H "Authorization: Bearer $OPENRETAIN_SIGNALS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"last_active_at":"2026-11-02T09:30:00Z","usage_trend":-0.45,"health_score":38}' \
+  "https://retain.example.com/api/v1/customers/cus_123/signals"
+```
+
+```json
+{
+  "customer": { "id": 4837, "stripeId": "cus_123" },
+  "signals": { "lastActiveAt": "2026-11-02T09:30:00.000Z", "usageTrend": -0.45, "healthScore": 38, "signalsAt": "…" },
+  "risk": { "score": 50, "level": "medium" }
+}
+```
+
+The answer names no person (no name or email). Errors: `400` for a bad body (the message names the field), `403`
+without the scope, `404` for a customer not in the token's workspace. Tests: `tests/risk.test.ts` ("usage and health
+signals") and `tests/platform.integration.test.ts` ("usage signals").
+
 ### `GET /api/v1/at-risk`
 
 Active customers most likely to churn next, highest score first (the **At risk** page). Scores are 0 to 100: `high`
@@ -224,7 +277,7 @@ happened before it was paid ("2 emails sent, update-card link opened, then paid"
 ## MCP server
 
 The same data for AI assistants over the [Model Context Protocol](https://modelcontextprotocol.io). All tools are
-read-only and use the same token.
+read-only and use the same token; a `metrics:read` token sees the first three only.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -283,5 +336,5 @@ npm, so `npx openretain-mcp` works inside the clone only. The bridge stores noth
 
 ## Not in the API
 
-Changing anything (flows, offers, settings, members), Stripe and mail keys, the embed secret, webhook payloads, the audit
+Changing anything other than usage signals (flows, offers, settings, members), Stripe and mail keys, the embed secret, webhook payloads, the audit
 log, and the digest and alert settings. For writes, use the app.

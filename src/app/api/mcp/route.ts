@@ -3,7 +3,7 @@ import { brand } from "@/config/brand";
 import { VERSION } from "@/config/version";
 import { jsonError, withApiAuth } from "@/lib/api/route";
 import { ERRORS, handleMcpBody } from "@/lib/mcp/protocol";
-import { MCP_TOOLS } from "@/lib/mcp/tools";
+import { toolsFor } from "@/lib/mcp/tools";
 
 export const dynamic = "force-dynamic";
 
@@ -22,14 +22,15 @@ export async function POST(req: NextRequest) {
   const origin = req.headers.get("origin");
   // Browsers send Origin; only this app's own pages may call it from a browser (DNS-rebinding guard).
   if (origin && origin !== req.nextUrl.origin) return jsonError(403, "Cross-origin requests are not allowed.");
-  return withApiAuth(req, async () => {
+  return withApiAuth(req, async (token) => {
     let body: unknown;
     try {
       body = await req.json();
     } catch {
       return NextResponse.json({ jsonrpc: "2.0", id: null, error: { code: ERRORS.parse, message: "Parse error" } }, { status: 400 });
     }
-    const out = await handleMcpBody(body, MCP_TOOLS, INFO);
+    // A metrics-only token sees the aggregate tools only.
+    const out = await handleMcpBody(body, toolsFor(token.scopes), INFO);
     if (out === null) return new NextResponse(null, { status: 202 });
     return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
   });

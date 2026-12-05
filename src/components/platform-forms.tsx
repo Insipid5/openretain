@@ -30,9 +30,20 @@ export function CreateTokenForm({ origin }: { origin: string }) {
           Token name
           <input name="name" placeholder="Claude, Metabase, weekly script…" required maxLength={80} />
         </label>
+        <fieldset className="grid min-w-0 flex-[1_1_100%] gap-1.5 text-[13px]" data-testid="token-scopes">
+          <legend className="mb-1 text-[12.5px] text-muted">What it may do: aggregate metrics always; tick more only if the tool needs it.</legend>
+          <label className="check">
+            <input type="checkbox" name="scope:customers:read" />
+            Customer-level data (names, emails, at-risk list, cancel attempts, failed payments)
+          </label>
+          <label className="check">
+            <input type="checkbox" name="scope:signals:write" />
+            Write usage and health signals for the at-risk score
+          </label>
+        </fieldset>
         <Button type="submit" disabled={pending}>
           <KeyRound aria-hidden />
-          {pending ? "Creating…" : "Create read-only token"}
+          {pending ? "Creating…" : "Create token"}
         </Button>
       </form>
       <FormMessage state={state} />

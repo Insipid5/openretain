@@ -57,9 +57,9 @@ export async function seedPlatform(
 
   /* API tokens: what a team's list looks like (hashes of nothing anyone knows, so none of them works). */
   await db.insert(apiTokens).values([
-    { workspaceId, name: "Claude Desktop", tokenHash: randomHash("claude"), prefix: "or_Q7c2xK", createdAt: new Date(today.getTime() - 41 * DAY), lastUsedAt: new Date(today.getTime() - 2 * HOUR - 13 * 60_000) },
-    { workspaceId, name: "Metabase weekly board", tokenHash: randomHash("metabase"), prefix: "or_mB91tZ", createdAt: new Date(today.getTime() - 96 * DAY), lastUsedAt: new Date(today.getTime() - 26 * HOUR) },
-    { workspaceId, name: "Churn notebook (Jonas)", tokenHash: randomHash("notebook"), prefix: "or_Jn4wPe", createdAt: new Date(today.getTime() - 12 * DAY), lastUsedAt: null },
+    { workspaceId, name: "Claude Desktop", tokenHash: randomHash("claude"), prefix: "or_Q7c2xK", scopes: "metrics:read,customers:read", createdAt: new Date(today.getTime() - 41 * DAY), lastUsedAt: new Date(today.getTime() - 2 * HOUR - 13 * 60_000) },
+    { workspaceId, name: "Metabase weekly board", tokenHash: randomHash("metabase"), prefix: "or_mB91tZ", scopes: "metrics:read", createdAt: new Date(today.getTime() - 96 * DAY), lastUsedAt: new Date(today.getTime() - 26 * HOUR) },
+    { workspaceId, name: "Churn notebook (Jonas)", tokenHash: randomHash("notebook"), prefix: "or_Jn4wPe", scopes: "metrics:read,customers:read", createdAt: new Date(today.getTime() - 12 * DAY), lastUsedAt: null },
     { workspaceId, name: "Old reporting script", tokenHash: randomHash("old"), prefix: "or_x0LdR3", createdAt: new Date(today.getTime() - 220 * DAY), lastUsedAt: new Date(today.getTime() - 31 * DAY), revokedAt: new Date(today.getTime() - 30 * DAY) },
   ]);
 

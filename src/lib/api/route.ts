@@ -7,7 +7,7 @@ import { runAsViewer, usersExist, type Viewer } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { clientKey } from "@/lib/login-throttle";
 import { RateLimiter } from "@/lib/rate-limit";
-import { DEMO_API_TOKEN, bearerToken, hashApiToken, looksLikeApiToken } from "./tokens";
+import { DEMO_API_TOKEN, LEGACY_SCOPES, SCOPE_LABELS, bearerToken, hasScope, hashApiToken, looksLikeApiToken, parseScopes, type Scope } from "./tokens";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -42,6 +42,7 @@ export interface VerifiedToken {
   id: number;
   workspaceId: number;
   workspaceName: string;
+  scopes: Scope[];
 }
 
 /**
@@ -54,11 +55,11 @@ export async function verifyApiToken(token: string, now = new Date()): Promise<V
   if (env.demo) {
     if (token !== DEMO_API_TOKEN) return null;
     const [ws] = await db.select({ id: workspaces.id, name: workspaces.name }).from(workspaces).orderBy(asc(workspaces.id)).limit(1);
-    return ws ? { id: 0, workspaceId: ws.id, workspaceName: ws.name } : null;
+    return ws ? { id: 0, workspaceId: ws.id, workspaceName: ws.name, scopes: [...LEGACY_SCOPES] } : null;
   }
   if (!looksLikeApiToken(token)) return null;
   const [row] = await db
-    .select({ id: apiTokens.id, workspaceId: apiTokens.workspaceId, createdBy: apiTokens.createdBy, workspaceName: workspaces.name })
+    .select({ id: apiTokens.id, workspaceId: apiTokens.workspaceId, createdBy: apiTokens.createdBy, scopes: apiTokens.scopes, workspaceName: workspaces.name })
     .from(apiTokens)
     .innerJoin(workspaces, eq(workspaces.id, apiTokens.workspaceId))
     .where(and(eq(apiTokens.tokenHash, hashApiToken(token)), isNull(apiTokens.revokedAt)));
@@ -76,7 +77,7 @@ export async function verifyApiToken(token: string, now = new Date()): Promise<V
     .update(apiTokens)
     .set({ lastUsedAt: now })
     .where(and(eq(apiTokens.id, row.id), or(isNull(apiTokens.lastUsedAt), lt(apiTokens.lastUsedAt, new Date(now.getTime() - 60_000)))));
-  return { id: row.id, workspaceId: row.workspaceId, workspaceName: row.workspaceName };
+  return { id: row.id, workspaceId: row.workspaceId, workspaceName: row.workspaceName, scopes: parseScopes(row.scopes) };
 }
 
 /** The read-only viewer an API request runs as: it sees one workspace and can change nothing. */
@@ -107,7 +108,7 @@ const UNAUTHORIZED = "Send a read-only API token: Authorization: Bearer or_… (
  * shares, a valid token is counted per token AND address, so one visitor cannot use up the limit for everyone. The
  * handler runs as the token's read-only viewer.
  */
-export async function withApiAuth(req: NextRequest, handler: (token: VerifiedToken) => Promise<Response>): Promise<Response> {
+export async function withApiAuth(req: NextRequest, handler: (token: VerifiedToken) => Promise<Response>, scope: Scope | null = "metrics:read"): Promise<Response> {
   const token = bearerToken(req.headers);
   const address = clientKey(req.headers);
   const verified = token ? await verifyApiToken(token) : null;
@@ -119,6 +120,11 @@ export async function withApiAuth(req: NextRequest, handler: (token: VerifiedTok
   }
   const byToken = limiter.take(env.demo ? `token:${hashApiToken(token!)}:${address}` : `token:${hashApiToken(token!)}`);
   if (!byToken.ok) return jsonError(429, "Too many requests for this token. Try again shortly.", { "Retry-After": String(byToken.retryAfterSec) });
+  // The token is valid but not for this: 403, naming the scope it would need (docs/api.md, "Scopes").
+  if (scope && !hasScope(verified.scopes, scope))
+    return jsonError(403, `This token does not have the ${scope} scope (${SCOPE_LABELS[scope].toLowerCase()}). Create a token with it under Setup › API & MCP.`, {
+      "WWW-Authenticate": `Bearer realm="openretain", error="insufficient_scope", scope="${scope}"`,
+    });
   return runAsViewer(tokenViewer(verified), async () => {
     try {
       return await handler(verified);

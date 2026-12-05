@@ -65,7 +65,7 @@ features:
   - id: at-risk
     title: At-risk customers
     shot: at-risk
-    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page"
+    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer, and optional usage and health signals your product posts) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page"
     status: shipped
     evidence:
       - {path: src/lib/retention/risk.ts, pattern: "export function riskScore"}
@@ -305,7 +305,7 @@ features:
   - id: read-api
     title: Read-only API
     shot: api
-    claim: "versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token"
+    claim: "versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, scoped (aggregate metrics by default, customer-level data only when granted), revocable, last-use shown, rate limited; the demo has a public token"
     status: shipped
     evidence:
       - {path: src/lib/api/route.ts, pattern: "export async function withApiAuth"}

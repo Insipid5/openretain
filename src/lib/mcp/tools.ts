@@ -1,6 +1,7 @@
 import "server-only";
 import { atRiskReport, cancelSessionsReport, customerReport, customersReport, failedPaymentsReport, metricsReport, whyReport, workspaceReport, type Args } from "@/lib/api/service";
 import { ToolInputError, type JsonSchema, type McpTool } from "./protocol";
+import { hasScope, type Scope } from "@/lib/api/tokens";
 
 const RANGE = {
   range: { type: "string", enum: ["7", "30", "90", "365"], description: "Last 7, 30, 90 or 365 days ending now. Default 30." },
@@ -78,3 +79,18 @@ export const MCP_TOOLS: McpTool[] = [
     handler: async (args) => failedPaymentsReport(args),
   },
 ];
+
+/** The scope each tool needs: aggregate tools need metrics:read, tools that name customers need customers:read. */
+export const MCP_TOOL_SCOPES: Record<string, Scope> = {
+  get_workspace: "metrics:read",
+  get_metrics: "metrics:read",
+  explain_churn_change: "metrics:read",
+  list_at_risk_customers: "customers:read",
+  list_customers: "customers:read",
+  get_customer: "customers:read",
+  list_cancel_attempts: "customers:read",
+  list_failed_payments: "customers:read",
+};
+
+/** The tools a token with these scopes sees and may call (a tool it lacks the scope for is unknown to it). */
+export const toolsFor = (scopes: readonly Scope[]) => MCP_TOOLS.filter((t) => hasScope(scopes, MCP_TOOL_SCOPES[t.name] ?? "customers:read"));

@@ -185,7 +185,7 @@ async function AtRisk({ page: pageArg, level }: { page: number; level: string })
       <Panel className="pt-1">
         <PanelHeader
           title={view === "watch" ? "Watch list" : view === "high" ? "High risk" : view === "medium" ? "Medium risk" : "Customers at risk"}
-          description={`Highest score first. Points: payment failing 40 · card expired 30 or expiring 15 · kept by a discount that ends soon 20 · pause ending 15 · cancel attempt in 60 days 15 · downgrade 15 · new customer 10. At risk from ${AT_RISK}, high from ${HIGH_RISK}.`}
+          description={`Highest score first. Points: payment failing 40 · card expired 30 or expiring 15 · kept by a discount that ends soon 20 · pause ending 15 · cancel attempt in 60 days 15 · downgrade 15 · new customer 10 · usage signals from your product (inactive, usage falling, low health score) up to 30. At risk from ${AT_RISK}, high from ${HIGH_RISK}.`}
         />
         <nav aria-label="Risk level" className="flex flex-wrap gap-1.5 px-5 pb-3">
           {VIEWS.map((v) => (

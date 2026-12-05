@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
+import { and, eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 /*
@@ -34,9 +35,10 @@ function req(url: string, init: { token?: string | null; method?: string; body?:
   return new NextRequest(`${BASE}${url}`, { method: init.method ?? "GET", headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
 }
 
-async function makeToken(workspaceId: number, createdBy: number | null, name = "test") {
+/** A token; by default with both read scopes (what every token could do before scopes). */
+async function makeToken(workspaceId: number, createdBy: number | null, name = "test", scopes = "metrics:read,customers:read") {
   const t = T.generateApiToken();
-  const [row] = await db.insert(S.apiTokens).values({ workspaceId, name, tokenHash: t.hash, prefix: t.prefix, createdBy }).returning({ id: S.apiTokens.id });
+  const [row] = await db.insert(S.apiTokens).values({ workspaceId, name, tokenHash: t.hash, prefix: t.prefix, createdBy, scopes }).returning({ id: S.apiTokens.id });
   return { token: t.token, id: row!.id };
 }
 
@@ -279,6 +281,118 @@ describe("MCP endpoint", () => {
     expect((await route.POST(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { token: null }))).status).toBe(401);
     expect((await route.POST(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { headers: { origin: "https://evil.example" } }))).status).toBe(403);
     expect((await route.GET()).status).toBe(405);
+  });
+});
+
+describe("token scopes", () => {
+  it("a metrics:read token reads aggregates only: every customer-level endpoint answers 403 naming the scope", async () => {
+    const agg = await makeToken(ws, ownerId, "Aggregate only", "metrics:read");
+    for (const [path, mod] of [
+      ["/api/v1/workspace", "@/app/api/v1/workspace/route"],
+      ["/api/v1/metrics?range=30", "@/app/api/v1/metrics/route"],
+      ["/api/v1/why?range=30", "@/app/api/v1/why/route"],
+    ] as const) {
+      const { GET } = await import(/* @vite-ignore */ mod);
+      expect((await GET(req(path, { token: agg.token }))).status, path).toBe(200);
+    }
+    for (const [path, mod] of [
+      ["/api/v1/customers", "@/app/api/v1/customers/route"],
+      ["/api/v1/at-risk", "@/app/api/v1/at-risk/route"],
+      ["/api/v1/cancel-flows", "@/app/api/v1/cancel-flows/route"],
+      ["/api/v1/failed-payments", "@/app/api/v1/failed-payments/route"],
+    ] as const) {
+      const { GET } = await import(/* @vite-ignore */ mod);
+      const res = await GET(req(path, { token: agg.token }));
+      expect(res.status, path).toBe(403);
+      expect((await res.json()).error).toMatch(/customers:read/);
+      expect(res.headers.get("www-authenticate")).toContain('error="insufficient_scope"');
+    }
+    const one = await import("@/app/api/v1/customers/[id]/route");
+    expect((await one.GET(req("/api/v1/customers/1", { token: agg.token }), { params: Promise.resolve({ id: "1" }) })).status).toBe(403);
+    // The same endpoints answer a token with customers:read.
+    const full = await makeToken(ws, ownerId, "Full read");
+    expect((await (await import("@/app/api/v1/customers/route")).GET(req("/api/v1/customers", { token: full.token }))).status).toBe(200);
+  });
+
+  it("MCP: a metrics:read token sees and calls the aggregate tools only", async () => {
+    const agg = await makeToken(ws, ownerId, "MCP aggregate", "metrics:read");
+    const { POST } = await import("@/app/api/mcp/route");
+    const rpc = (body: unknown, t: string) => POST(req("/api/mcp", { method: "POST", body, token: t }));
+    const list = await (await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, agg.token)).json();
+    expect(list.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(["explain_churn_change", "get_metrics", "get_workspace"]);
+    const call = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_customers", arguments: {} } }, agg.token)).json();
+    expect(JSON.stringify(call)).not.toContain("@");
+    expect(call.error ?? call.result?.isError).toBeTruthy();
+    const full = await makeToken(ws, ownerId, "MCP full");
+    const all = await (await rpc({ jsonrpc: "2.0", id: 3, method: "tools/list" }, full.token)).json();
+    expect(all.result.tools).toHaveLength(8);
+  });
+
+  it("new tokens get metrics:read unless more is ticked; scopes parse strictly", async () => {
+    expect(T.parseScopes("metrics:read, customers:read,admin")).toEqual(["metrics:read", "customers:read"]);
+    expect(T.parseScopes(null)).toEqual([]);
+    const t = T.generateApiToken();
+    const [row] = await db.insert(S.apiTokens).values({ workspaceId: ws, name: "column default", tokenHash: t.hash, prefix: t.prefix, createdBy: ownerId }).returning({ scopes: S.apiTokens.scopes });
+    expect(row!.scopes).toBe("metrics:read");
+    expect(T.DEFAULT_SCOPES).toEqual(["metrics:read"]);
+  });
+});
+
+describe("usage signals", () => {
+  const post = async (path: string, token: string, body: unknown) => {
+    const { POST } = await import("@/app/api/v1/customers/[id]/signals/route");
+    const id = path.split("/")[4]!;
+    return POST(req(path, { method: "POST", token, body }), { params: Promise.resolve({ id }) });
+  };
+
+  it("need the signals:write scope; a read token gets 403 and writes nothing", async () => {
+    const [c] = await db.select().from(S.customers).where(eq(S.customers.workspaceId, ws)).limit(1);
+    const read = await makeToken(ws, ownerId, "Read only");
+    const res = await post(`/api/v1/customers/${c!.id}/signals`, read.token, { health_score: 10 });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/signals:write/);
+    const [after] = await db.select().from(S.customers).where(eq(S.customers.id, c!.id));
+    expect(after!.healthScore).toBeNull();
+  });
+
+  it("store the signals by id or Stripe id, raise the at-risk score, and answer the new score without personal data", async () => {
+    const writer = await makeToken(ws, ownerId, "Product usage feed", "signals:write");
+    const [c] = await db
+      .select()
+      .from(S.customers)
+      .where(and(eq(S.customers.workspaceId, ws), eq(S.customers.status, "active")))
+      .limit(1);
+    const before = (await (await import("@/lib/retention/facts")).riskInputs(ws, c!.id))[0]!;
+    const { riskScore } = await import("@/lib/retention/risk");
+    const was = riskScore(before.input, new Date()).score;
+    const lastActive = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    const res = await post(`/api/v1/customers/${c!.stripeId}/signals`, writer.token, { last_active_at: lastActive, usage_trend: -0.6, health_score: 25 });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.customer).toEqual({ id: c!.id, stripeId: c!.stripeId });
+    expect(body.signals).toMatchObject({ lastActiveAt: lastActive, usageTrend: -0.6, healthScore: 25 });
+    expect(body.risk.score).toBe(Math.min(100, was + 30));
+    expect(JSON.stringify(body)).not.toContain("@");
+    // A field left out keeps its value; null clears it.
+    expect((await post(`/api/v1/customers/${c!.id}/signals`, writer.token, { health_score: null })).status).toBe(200);
+    const [row] = await db.select().from(S.customers).where(eq(S.customers.id, c!.id));
+    expect(row).toMatchObject({ healthScore: null, usageTrend: -0.6 });
+    // The token cannot read with it.
+    const { GET } = await import("@/app/api/v1/customers/route");
+    expect((await GET(req("/api/v1/customers", { token: writer.token }))).status).toBe(403);
+  });
+
+  it("refuse bad bodies, unknown customers and other workspaces' customers", async () => {
+    const writer = await makeToken(ws, ownerId, "Feed 2", "signals:write");
+    const [c] = await db.select().from(S.customers).where(eq(S.customers.workspaceId, ws)).limit(1);
+    for (const bad of [{}, { health_score: 101 }, { usage_trend: -2 }, { last_active_at: "yesterday" }, { last_active_at: new Date(Date.now() + 86_400_000).toISOString() }, { extra: 1, health_score: 5 }]) {
+      const r = await post(`/api/v1/customers/${c!.id}/signals`, writer.token, bad);
+      expect(r.status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await post("/api/v1/customers/cus_nobody12345/signals", writer.token, { health_score: 5 })).status).toBe(404);
+    const [other] = await db.insert(S.workspaces).values({ name: "Other" }).returning({ id: S.workspaces.id });
+    const [foreign] = await db.insert(S.customers).values({ workspaceId: other!.id, stripeId: "cus_foreignsig1", email: "x@example.com" }).returning({ id: S.customers.id });
+    expect((await post(`/api/v1/customers/${foreign!.id}/signals`, writer.token, { health_score: 5 })).status).toBe(404);
   });
 });
 

@@ -23,6 +23,12 @@ Trust and reliability:
   one that could be cancelled, the cancel page asks which one (plan, amount, seats) instead of picking the highest MRR.
   Each choice reopens the flow with the same signed link and that subscription. A link that names one, or a customer
   with only one, goes straight to the flow as before.
+- **API and MCP token scopes**: `metrics:read` (aggregates only), `customers:read` (customer-level data) and
+  `signals:write`. New tokens get `metrics:read` unless more is ticked; tokens that existed before keep both read scopes
+  (migration 0014). A token without the scope gets `403 insufficient_scope`; MCP lists only the tools it may call.
+- **Usage and health signals for the at-risk score**: `POST /api/v1/customers/:id/signals` (scope `signals:write`)
+  takes `last_active_at`, `usage_trend` and `health_score`. They add at most 30 points, are ignored after 45 days, and
+  change nothing for customers without them ([docs/api.md](docs/api.md#post-apiv1customersidsignals)).
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue

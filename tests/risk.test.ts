@@ -83,3 +83,42 @@ describe("at-risk score", () => {
     expect(riskScore({ ...base, downgradedAt: new Date(now.getTime() - 20 * DAY), lastAttempt: { at: new Date(now.getTime() - 12 * DAY), outcome: "abandoned", offerKind: null } }, now)).toMatchObject({ score: 30, level: "medium" });
   });
 });
+
+describe("usage and health signals (optional, posted by your product)", () => {
+  const at = new Date(now.getTime() - 2 * DAY);
+  const usage = (u: Partial<NonNullable<RiskInput["usage"]>>) => ({ ...base, usage: { lastActiveAt: null, usageTrend: null, healthScore: null, at, ...u } });
+
+  it("change nothing when none were posted", () => {
+    expect(riskScore({ ...base, usage: null }, now)).toEqual(riskScore(base, now));
+  });
+
+  it("count inactivity, falling usage and a low health score, each with its reason", () => {
+    expect(riskScore(usage({ lastActiveAt: new Date(now.getTime() - 40 * DAY) }), now).reasons).toEqual([{ key: "usage", label: "No product use for 40 days", points: 20 }]);
+    expect(riskScore(usage({ lastActiveAt: new Date(now.getTime() - 20 * DAY) }), now).score).toBe(10);
+    expect(riskScore(usage({ lastActiveAt: new Date(now.getTime() - 3 * DAY) }), now).score).toBe(0);
+    expect(riskScore(usage({ usageTrend: -0.6 }), now).reasons[0]).toEqual({ key: "usage", label: "Usage down 60%", points: 20 });
+    expect(riskScore(usage({ usageTrend: -0.3 }), now).score).toBe(10);
+    expect(riskScore(usage({ usageTrend: 0.5 }), now).score).toBe(0);
+    expect(riskScore(usage({ healthScore: 22 }), now).reasons[0]!.label).toBe("Health score 22/100");
+    expect(riskScore(usage({ healthScore: 45 }), now).score).toBe(10);
+    expect(riskScore(usage({ healthScore: 80 }), now).score).toBe(0);
+  });
+
+  it("add at most 30 together, so usage alone makes a customer at risk but never high risk", () => {
+    const r = riskScore(usage({ lastActiveAt: new Date(now.getTime() - 60 * DAY), usageTrend: -0.9, healthScore: 5 }), now);
+    expect(r.score).toBe(30);
+    expect(r.score).toBeGreaterThanOrEqual(AT_RISK);
+    expect(r.level).toBe("medium");
+    expect(r.reasons.map((x) => x.points)).toEqual([20, 10]);
+  });
+
+  it("are ignored once 45 days old, so a stale feed cannot keep a customer flagged", () => {
+    const stale = { ...base, usage: { lastActiveAt: new Date(now.getTime() - 90 * DAY), usageTrend: -0.9, healthScore: 5, at: new Date(now.getTime() - 46 * DAY) } };
+    expect(riskScore(stale, now).score).toBe(0);
+  });
+
+  it("add to the other signals", () => {
+    expect(riskScore({ ...usage({ healthScore: 10 }), openFailedPayments: 1 }, now)).toMatchObject({ score: 60, level: "high" });
+  });
+});
+
