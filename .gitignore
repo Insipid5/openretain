@@ -11,3 +11,8 @@ test-results
 screenshots
 .forge-agent.env
 packages/*/dist
+
+# Private oss-forge notes (ops log, owner checklists): kept on disk, never published.
+.forge/app.log
+.forge/owner-checklist.md
+.forge/owner-compliance.md
