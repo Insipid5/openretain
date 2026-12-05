@@ -1,10 +1,14 @@
 import "server-only";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, notLike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, notLike, or, sql } from "drizzle-orm";
 import { cache } from "react";
 import { requireViewer } from "@/lib/auth";
 import { getDb } from "@/db";
-import { ADAPTIVE, auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, users, workspaces } from "@/db/schema";
+import { ADAPTIVE, alertRules, apiTokens, auditLog, cancelSessions, connections, customers, events, failedPayments, flows, instance, invites, memberships, notifications, stripeEvents, users, workspaces } from "@/db/schema";
+import { brand } from "@/config/brand";
+import { relativeTime } from "@/lib/format";
+import { rulesWithDefaults } from "@/lib/notify/alerts";
 import { presetRange, type Range } from "@/lib/range";
+import { paymentRows, riskInputs, sessionRows } from "@/lib/retention/facts";
 import { PROVIDERS } from "@/config/providers";
 import { connectionView, type ConnectionView } from "@/lib/connections";
 import { convert, missingRates, type FxTable } from "@/lib/fx";
@@ -13,12 +17,13 @@ import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { getSettings, secretFor } from "@/lib/retention/service";
 import { probabilityBest, seeded } from "@/lib/retention/bandit";
-import { riskScore, type Risk, type RiskInput } from "@/lib/retention/risk";
+import { riskScore, type Risk } from "@/lib/retention/risk";
 import { explainChange } from "@/lib/retention/why";
 import { lifecycleOf } from "@/lib/retention/texts";
 import { formatMoney } from "@/lib/retention/mrr";
 import { env } from "@/lib/env";
 import { getMailer } from "@/lib/mail";
+import { lastWebhookAt, previewDigest } from "@/lib/notify/send";
 
 /*
  * EVERY exported loader starts with `await requireViewer()` and filters by the viewer's workspace.
@@ -114,31 +119,10 @@ export type RangeArg = number | Range;
 const asRange = (r: RangeArg): Range => (typeof r === "number" ? presetRange(r) : r);
 
 const since = (days: number) => new Date(Date.now() - days * 86_400_000);
-/** An open upper bound Postgres can still parse (new Date(8.64e15) is year 275760, which it refuses). */
-const FAR_FUTURE = new Date("9999-12-31T00:00:00Z");
 
 async function fxNow(): Promise<Fx> {
   const inst = await getInstance();
   return { reporting: inst.reportingCurrency, table: { base: inst.fxBase ?? inst.reportingCurrency, rates: inst.fxRates } };
-}
-
-async function sessionRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {
-  const db = await getDb();
-  return db
-    .select()
-    .from(cancelSessions)
-    .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, from), lt(cancelSessions.startedAt, to), notLike(cancelSessions.id, "pv_%")))
-    .orderBy(desc(cancelSessions.startedAt));
-}
-
-async function paymentRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {
-  const db = await getDb();
-  return db
-    .select({ fp: failedPayments, name: customers.name, email: customers.email, customerId: customers.id })
-    .from(failedPayments)
-    .leftJoin(customers, eq(customers.id, failedPayments.customerId))
-    .where(and(eq(failedPayments.workspaceId, workspaceId), gte(failedPayments.failedAt, from), lt(failedPayments.failedAt, to)))
-    .orderBy(desc(failedPayments.failedAt));
 }
 
 /** Change of a figure vs the previous period (null without a previous value). */
@@ -205,22 +189,10 @@ export const retentionOverview = cache(async (rangeArg: RangeArg) => {
 export const shellData = cache(async () => {
   const v = await requireViewer();
   const db = await getDb();
-  const [[ws], [last]] = await Promise.all([
-    db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, v.workspaceId)),
-    db
-      .select({ at: events.at })
-      .from(events)
-      .where(and(eq(events.workspaceId, v.workspaceId), inArray(events.type, WEBHOOK_EVENTS), lte(events.at, new Date())))
-      .orderBy(desc(events.at))
-      .limit(1),
-  ]);
-  const at = last?.at ?? null;
+  const [[ws], at] = await Promise.all([db.select({ currency: workspaces.currency }).from(workspaces).where(eq(workspaces.id, v.workspaceId)), lastWebhookAt(v.workspaceId)]);
   // "Fresh" = an event in the last three days; older means the webhook may be broken (or the shop is quiet).
   return { currency: ws?.currency ?? "USD", lastWebhookAt: at, fresh: Boolean(at && Date.now() - at.getTime() < 3 * 86_400_000) };
 });
-
-/** Timeline events that only a Stripe webhook writes. */
-const WEBHOOK_EVENTS = ["payment_failed", "payment_recovered", "payment_lost", "card_updated", "subscription_ended"];
 
 export const listFlowsWithStats = cache(async () => {
   const v = await requireViewer();
@@ -311,54 +283,6 @@ export const whyData = cache(async (rangeArg: RangeArg) => {
   );
   return { ...result, fx, range };
 });
-
-/** Lifecycle facts of customers that the score needs, for one customer or the whole workspace. */
-async function riskInputs(workspaceId: number, customerId?: number) {
-  const db = await getDb();
-  const since90 = since(90);
-  const scope = (col: typeof customers.id | typeof cancelSessions.customerId | typeof failedPayments.customerId | typeof events.customerId) => (customerId ? eq(col, customerId) : undefined);
-  const [list, open, attempts, downgrades] = await Promise.all([
-    db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), ne(customers.status, "canceled"), scope(customers.id))),
-    db
-      .select({ id: failedPayments.customerId, n: sql<number>`count(*)::int` })
-      .from(failedPayments)
-      .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.status, "open"), scope(failedPayments.customerId)))
-      .groupBy(failedPayments.customerId),
-    db
-      .select({ id: cancelSessions.customerId, at: cancelSessions.startedAt, outcome: cancelSessions.outcome, offerKind: cancelSessions.offerKind, completedAt: cancelSessions.completedAt })
-      .from(cancelSessions)
-      .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, since90), notLike(cancelSessions.id, "pv_%"), scope(cancelSessions.customerId)))
-      .orderBy(asc(cancelSessions.startedAt)),
-    db
-      .select({ id: events.customerId, at: events.at })
-      .from(events)
-      .where(and(eq(events.workspaceId, workspaceId), eq(events.type, "downgraded"), gte(events.at, since90), scope(events.customerId))),
-  ]);
-  const openBy = new Map(open.map((o) => [o.id, o.n]));
-  const lastBy = new Map<number, RiskInput["lastAttempt"]>();
-  const downBy = new Map<number, Date>();
-  for (const a of attempts) {
-    if (a.id == null) continue;
-    lastBy.set(a.id, { at: a.at, outcome: a.outcome, offerKind: a.offerKind });
-    // A save by a plan switch is a downgrade too.
-    if (a.outcome === "saved" && a.offerKind === "switch_plan") downBy.set(a.id, a.completedAt ?? a.at);
-  }
-  for (const d of downgrades) if (d.id != null && (!downBy.get(d.id) || downBy.get(d.id)! < d.at)) downBy.set(d.id, d.at);
-  return list.map((c) => ({
-    customer: c,
-    input: {
-      status: c.status,
-      customerSince: c.customerSince,
-      openFailedPayments: openBy.get(c.id) ?? 0,
-      cardExpMonth: c.cardExpMonth,
-      cardExpYear: c.cardExpYear,
-      pauseResumesAt: c.pauseResumesAt,
-      discountEndsAt: c.discountEndsAt,
-      lastAttempt: lastBy.get(c.id) ?? null,
-      downgradedAt: downBy.get(c.id) ?? null,
-    } satisfies RiskInput,
-  }));
-}
 
 /** The 50 customers most likely to churn next, with the reasons, and counts per level. */
 export const atRiskCustomers = cache(async (page = 1, pageSize = 50) => {
@@ -524,4 +448,297 @@ export const installData = cache(async () => {
 export const workspaceSettings = cache(async () => {
   const v = await requireViewer();
   return getSettings(v.workspaceId);
+});
+
+/* ------------------------------------------------------------------------------------------- Platform: API, alerts, data health */
+
+const OUTCOME_FILTERS = ["saved", "canceled", "abandoned", "open"] as const;
+
+/** Cancel-flow visits in a range, newest first, one page at a time (API: /api/v1/cancel-flows). */
+export const listCancelSessions = cache(async (rangeArg: RangeArg, outcome: string, page = 1, pageSize = 50) => {
+  const v = await requireViewer();
+  const range = asRange(rangeArg);
+  const db = await getDb();
+  const conds = [eq(cancelSessions.workspaceId, v.workspaceId), gte(cancelSessions.startedAt, range.from), lt(cancelSessions.startedAt, range.to), notLike(cancelSessions.id, "pv_%")];
+  const cutoff = new Date(Date.now() - M.ABANDON_AFTER_MS);
+  if (outcome === "saved" || outcome === "canceled") conds.push(eq(cancelSessions.outcome, outcome));
+  // Without a decision: abandoned after two hours, still open before that (the same rule as the metrics).
+  if (outcome === "abandoned") conds.push(or(eq(cancelSessions.outcome, "abandoned"), and(isNull(cancelSessions.outcome), lt(cancelSessions.startedAt, cutoff)))!);
+  if (outcome === "open") conds.push(and(isNull(cancelSessions.outcome), gte(cancelSessions.startedAt, cutoff))!);
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(cancelSessions).where(and(...conds));
+  const total = counted?.total ?? 0;
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(total / pageSize)));
+  const [rows, flowList] = await Promise.all([
+    db
+      .select({ s: cancelSessions, name: customers.name, email: customers.email, stripeId: customers.stripeId })
+      .from(cancelSessions)
+      .leftJoin(customers, eq(customers.id, cancelSessions.customerId))
+      .where(and(...conds))
+      .orderBy(desc(cancelSessions.startedAt), desc(cancelSessions.id))
+      .limit(pageSize)
+      .offset((at - 1) * pageSize),
+    db.select({ id: flows.id, name: flows.name, reasons: flows.reasons, offers: flows.offers }).from(flows).where(eq(flows.workspaceId, v.workspaceId)),
+  ]);
+  const byId = new Map(flowList.map((f) => [f.id, f]));
+  const now = new Date();
+  return {
+    range,
+    total,
+    page: at,
+    pageSize,
+    rows: rows.map(({ s, name, email, stripeId }) => {
+      const f = s.flowId ? byId.get(s.flowId) : undefined;
+      return {
+        ...s,
+        outcome: M.outcomeOf(s, now),
+        customer: s.customerId ? { id: s.customerId, name, email, stripeId } : null,
+        flowName: f?.name ?? null,
+        reasonLabel: s.reasonId ? (f?.reasons.find((r) => r.id === s.reasonId)?.label ?? s.reasonId) : null,
+        offerTitle: s.offerId ? (f?.offers.find((o) => o.id === s.offerId)?.title ?? s.offerId) : null,
+      };
+    }),
+  };
+});
+export const SESSION_OUTCOMES = OUTCOME_FILTERS;
+
+/** A customer of this workspace by its id or its Stripe id (cus_…). */
+export const customerIdFor = cache(async (ref: string): Promise<number | null> => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const cond = /^\d{1,9}$/.test(ref) ? eq(customers.id, Number(ref)) : /^cus_[A-Za-z0-9]{1,64}$/.test(ref) ? eq(customers.stripeId, ref) : null;
+  if (!cond) return null;
+  const [c] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.workspaceId, v.workspaceId), cond));
+  return c?.id ?? null;
+});
+
+/** API tokens of this workspace (never the tokens themselves: prefix and hash only), newest first. */
+export const listApiTokens = cache(async () => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const rows = await db
+    .select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt, revokedAt: apiTokens.revokedAt, createdBy: users.name })
+    .from(apiTokens)
+    .leftJoin(users, eq(users.id, apiTokens.createdBy))
+    .where(eq(apiTokens.workspaceId, v.workspaceId))
+    .orderBy(sql`${apiTokens.revokedAt} is not null`, desc(apiTokens.createdAt));
+  // The demo has no accounts: its sample tokens are shown as made by the sample team.
+  return v.kind === "demo" ? rows.map((r, i) => ({ ...r, createdBy: r.name.includes("Jonas") ? "Jonas Weber" : i % 2 ? "Jonas Weber" : "Maya Fischer" })) : rows;
+});
+
+export const WEBHOOK_FILTERS = ["all", "failed", "processed", "ignored"] as const;
+
+/** The Stripe webhook log: newest first, filtered by status, one page at a time, with counts for the last 7 days. */
+export const webhookLog = cache(async (status: string, page = 1, pageSize = 50) => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const conds = [eq(stripeEvents.workspaceId, v.workspaceId), lte(stripeEvents.receivedAt, new Date())];
+  if (status === "failed" || status === "processed" || status === "ignored") conds.push(eq(stripeEvents.status, status));
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(stripeEvents).where(and(...conds));
+  const total = counted?.total ?? 0;
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(total / pageSize)));
+  const [rows, week] = await Promise.all([
+    db
+      .select({
+        id: stripeEvents.id,
+        eventId: stripeEvents.eventId,
+        type: stripeEvents.type,
+        status: stripeEvents.status,
+        result: stripeEvents.result,
+        error: stripeEvents.error,
+        hasPayload: sql<boolean>`${stripeEvents.payload} is not null`,
+        attempts: stripeEvents.attempts,
+        receivedAt: stripeEvents.receivedAt,
+        replayedAt: stripeEvents.replayedAt,
+        replayStatus: stripeEvents.replayStatus,
+      })
+      .from(stripeEvents)
+      .where(and(...conds))
+      .orderBy(desc(stripeEvents.receivedAt), desc(stripeEvents.id))
+      .limit(pageSize)
+      .offset((at - 1) * pageSize),
+    db
+      .select({ status: stripeEvents.status, n: sql<number>`count(*)::int` })
+      .from(stripeEvents)
+      .where(and(eq(stripeEvents.workspaceId, v.workspaceId), gte(stripeEvents.receivedAt, since(7)), lte(stripeEvents.receivedAt, new Date())))
+      .groupBy(stripeEvents.status),
+  ]);
+  const counts = Object.fromEntries(week.map((r) => [r.status, r.n])) as Partial<Record<string, number>>;
+  return { rows, total, page: at, pageSize, week: { processed: counts.processed ?? 0, ignored: counts.ignored ?? 0, failed: counts.failed ?? 0 } };
+});
+
+export type CheckStatus = "ok" | "warn" | "bad";
+export interface SetupCheck {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+  fix?: { href: string; label: string };
+}
+
+const DOCS = (file: string, anchor = "") => `${brand.repo}/blob/main/docs/${file}${anchor ? `#${anchor}` : ""}`;
+
+/** Setup checks for Data health: what is missing for emails, webhooks and the cancel flow to work, each with where to fix it. */
+export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const demo = v.kind === "demo";
+  const [stripe, last, [embed], [failed]] = await Promise.all([
+    connectionView(v.workspaceId, "stripe"),
+    lastWebhookAt(v.workspaceId),
+    db
+      .select({ at: sql<string | null>`max(${cancelSessions.startedAt})` })
+      .from(cancelSessions)
+      .where(and(eq(cancelSessions.workspaceId, v.workspaceId), eq(cancelSessions.test, false), notLike(cancelSessions.id, "pv_%"), lte(cancelSessions.startedAt, new Date()))),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(stripeEvents)
+      .where(and(eq(stripeEvents.workspaceId, v.workspaceId), eq(stripeEvents.status, "failed"), gte(stripeEvents.receivedAt, since(7)))),
+  ]);
+  const env_ = (ok: boolean) => (demo ? true : ok);
+  let mail: { status: CheckStatus; detail: string };
+  try {
+    const m = getMailer();
+    mail = m ? { status: "ok", detail: `${m.name === "brevo" ? "Brevo" : "Resend"} sends as ${process.env.MAIL_FROM}.` } : { status: "bad", detail: "No mail key: recovery, lifecycle and digest emails are not sent. Set BREVO_API_KEY or RESEND_API_KEY with MAIL_FROM." };
+  } catch (err) {
+    mail = { status: "bad", detail: err instanceof Error ? err.message : String(err) };
+  }
+  if (demo) mail = { status: "ok", detail: "Brevo sends as Acme Analytics <billing@acme-analytics.example>." };
+  const stripeKey = demo || stripe.savedSecrets.includes("secretKey");
+  const whsec = demo || stripe.savedSecrets.includes("webhookSecret");
+  const ageH = last ? (Date.now() - last.getTime()) / 3_600_000 : null;
+  const embedAt = embed?.at ? new Date(embed.at) : null;
+  const embedDays = embedAt ? (Date.now() - embedAt.getTime()) / 86_400_000 : null;
+  const failedN = failed?.n ?? 0;
+  return [
+    {
+      id: "public-url",
+      label: "PUBLIC_URL",
+      status: env_(Boolean(env.publicUrl)) ? "ok" : "bad",
+      detail: demo ? "https://demo.openretain.example" : env.publicUrl ? env.publicUrl : "Not set: update-card and comeback links in emails cannot be built, and pages guess this install's address from the request.",
+      fix: env_(Boolean(env.publicUrl)) ? undefined : { href: DOCS("environment.md"), label: "Set PUBLIC_URL" },
+    },
+    { id: "mail", label: "Mail provider", status: mail.status, detail: mail.detail, fix: mail.status === "ok" ? undefined : { href: DOCS("environment.md"), label: "Add a mail key" } },
+    {
+      id: "cron",
+      label: "CRON_SECRET",
+      status: env_(Boolean(env.cronSecret)) ? "ok" : "bad",
+      detail: env_(Boolean(env.cronSecret)) ? "Set. Call POST /api/cron every hour with it: recovery, lifecycle and digest emails and alerts run there." : "Not set: no recovery, lifecycle or digest email and no alert is ever sent.",
+      fix: env_(Boolean(env.cronSecret)) ? undefined : { href: DOCS("environment.md"), label: "Schedule the job" },
+    },
+    {
+      id: "app-secret",
+      label: "APP_SECRET",
+      status: env_(Boolean(process.env.APP_SECRET)) ? "ok" : env.production ? "bad" : "warn",
+      detail: env_(Boolean(process.env.APP_SECRET)) ? "Set. Saved keys and signed links survive a redeploy." : "Not set: a development secret in the data folder is used. Set one before you deploy, or saved keys stop working.",
+      fix: env_(Boolean(process.env.APP_SECRET)) ? undefined : { href: DOCS("environment.md"), label: "Generate one" },
+    },
+    {
+      id: "stripe-key",
+      label: "Stripe key",
+      status: stripeKey ? "ok" : "bad",
+      detail: stripeKey ? "Saved (encrypted). Offers are applied and cancellations made in Stripe." : "Not saved: cancel flows cannot read subscriptions or apply offers.",
+      fix: stripeKey ? undefined : { href: "/connections", label: "Connect Stripe" },
+    },
+    {
+      id: "webhook-secret",
+      label: "Webhook signing secret",
+      status: whsec ? "ok" : "bad",
+      detail: whsec ? "Saved. Every event is checked against it." : "Not saved: Stripe events are refused, so failed payments and cancellations made in Stripe are missed.",
+      fix: whsec ? undefined : { href: "/connections", label: "Paste the signing secret" },
+    },
+    {
+      id: "last-webhook",
+      label: "Last webhook",
+      status: ageH === null ? (whsec ? "bad" : "warn") : ageH < 72 ? "ok" : "warn",
+      detail:
+        last === null
+          ? "No Stripe event has arrived yet. Add the endpoint in Stripe (Install shows it) and send a test event."
+          : `${relativeTime(last)}. ${ageH! < 72 ? "Events are arriving." : "Quiet for more than three days: check the endpoint and its signing secret in Stripe, or it is a quiet week."}`,
+      fix: ageH !== null && ageH < 72 ? undefined : { href: "/install", label: "Webhook endpoint" },
+    },
+    {
+      id: "failed-events",
+      label: "Failed events",
+      status: failedN ? "warn" : "ok",
+      detail: failedN ? `${failedN} event${failedN === 1 ? "" : "s"} failed in the last 7 days. Replay them below once the cause is fixed.` : "None in the last 7 days.",
+      fix: failedN ? { href: "/data-health?status=failed#events", label: "Show failed events" } : undefined,
+    },
+    {
+      id: "embed",
+      label: "Cancel flow installed",
+      status: embedDays === null ? "warn" : embedDays <= 30 ? "ok" : "warn",
+      detail:
+        embedAt === null
+          ? "No customer has opened a cancel flow from your app yet (previews do not count)."
+          : `Last opened by a customer ${relativeTime(embedAt)}.${embedDays! > 30 ? " Nothing for a month: check that the button still loads embed.js." : ""}`,
+      fix: embedDays !== null && embedDays <= 30 ? undefined : { href: "/install", label: "Install the button" },
+    },
+  ];
+});
+
+/** The demo has no accounts: what the opt-ins of a team look like. */
+const DEMO_OPT_INS = [
+  { userId: -1, name: "Maya Fischer", email: "maya@acme-analytics.example", role: "owner" as const, weeklyDigest: true, alertEmails: true },
+  { userId: -2, name: "Jonas Weber", email: "jonas@acme-analytics.example", role: "admin" as const, weeklyDigest: true, alertEmails: false },
+  { userId: -3, name: "Priya Patel", email: "priya@acme-analytics.example", role: "viewer" as const, weeklyDigest: false, alertEmails: false },
+];
+
+/** Digest & alerts: rules, who gets what, the next digest and the message log. */
+export const alertsData = cache(async (page = 1, pageSize = 25) => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const demo = v.kind === "demo";
+  const [inst, ruleRows, settings, slack, team, [counted]] = await Promise.all([
+    getInstance(),
+    db.select().from(alertRules).where(eq(alertRules.workspaceId, v.workspaceId)),
+    getSettings(v.workspaceId),
+    connectionView(v.workspaceId, "slack"),
+    demo
+      ? Promise.resolve(DEMO_OPT_INS)
+      : db
+          .select({ userId: users.id, name: users.name, email: users.email, role: memberships.role, weeklyDigest: memberships.weeklyDigest, alertEmails: memberships.alertEmails })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(eq(memberships.workspaceId, v.workspaceId))
+          .orderBy(asc(users.id)),
+    db.select({ total: sql<number>`count(*)::int` }).from(notifications).where(and(eq(notifications.workspaceId, v.workspaceId), lte(notifications.createdAt, new Date()))),
+  ]);
+  const total = counted?.total ?? 0;
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), Math.max(1, Math.ceil(total / pageSize)));
+  const log = await db
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.workspaceId, v.workspaceId), lte(notifications.createdAt, new Date())))
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(pageSize)
+    .offset((at - 1) * pageSize);
+  let mailReady = demo;
+  if (!demo) {
+    try {
+      mailReady = Boolean(getMailer());
+    } catch {
+      mailReady = false;
+    }
+  }
+  const me = demo ? DEMO_OPT_INS[0]! : v.user ? (team.find((m) => m.userId === v.user!.id) ?? null) : null;
+  return {
+    rules: rulesWithDefaults(ruleRows),
+    currency: inst.reportingCurrency,
+    digestSlack: demo ? true : settings.digestSlack,
+    slackConnected: demo || slack.savedSecrets.includes("webhookUrl"),
+    mailReady,
+    cronReady: demo || Boolean(env.cronSecret),
+    team: v.isOwner || demo ? team : [],
+    me,
+    log,
+    total,
+    page: at,
+    pageSize,
+  };
+});
+
+/** The digest the next cron run would send for this workspace. */
+export const digestPreview = cache(async () => {
+  const v = await requireViewer();
+  return previewDigest(v.workspaceId, new Date(), env.publicUrl ?? (v.kind === "demo" ? "https://demo.openretain.example" : null));
 });

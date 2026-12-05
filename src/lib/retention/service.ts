@@ -427,7 +427,7 @@ export async function notify(workspaceId: number, type: string, payload: { text:
 
 /* ----------------------------------------------------------------------------------------------- Stripe webhooks */
 
-interface StripeEvent {
+export interface StripeEvent {
   id: string;
   type: string;
   data: { object: Record<string, unknown> };

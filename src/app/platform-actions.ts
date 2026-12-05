@@ -1,0 +1,147 @@
+"use server";
+
+import { and, eq, isNull } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { ALERT_KINDS, alertRules, apiTokens, memberships, retentionSettings } from "@/db/schema";
+import { generateApiToken } from "@/lib/api/tokens";
+import { audit } from "@/lib/audit";
+import { isDemo, ReadOnlyError, requireAdmin, requireViewer } from "@/lib/auth";
+import { ALERT_DEFAULTS } from "@/lib/notify/alerts";
+import { sendTestDigest } from "@/lib/notify/send";
+import { getSettings } from "@/lib/retention/service";
+import { replayStripeEvent, ReplayError } from "@/lib/retention/webhook-log";
+import type { ActionState } from "./actions";
+
+function fail(err: unknown): ActionState {
+  if (err instanceof z.ZodError) return { error: err.issues[0]?.message ?? "Invalid input." };
+  return { error: err instanceof Error ? err.message : "Something went wrong." };
+}
+
+/* ------------------------------------------------------------------------------------------------ API tokens */
+
+export interface TokenState extends ActionState {
+  /** The new token, returned once and never stored in plain text. */
+  token?: string;
+}
+
+/** Creates a read-only token for the current workspace. Owners and admins only; shown once, stored as a SHA-256. */
+export async function createApiTokenAction(_: TokenState, form: FormData): Promise<TokenState> {
+  try {
+    const v = await requireAdmin();
+    const name = z.string().trim().min(1, "Give the token a name, e.g. Claude or Metabase.").max(80, "At most 80 characters.").parse(form.get("name"));
+    const db = await getDb();
+    const open = await db.select({ id: apiTokens.id }).from(apiTokens).where(and(eq(apiTokens.workspaceId, v.workspaceId), isNull(apiTokens.revokedAt)));
+    if (open.length >= 25) return { error: "This workspace has 25 active tokens. Revoke one you no longer use first." };
+    const t = generateApiToken();
+    await db.insert(apiTokens).values({ workspaceId: v.workspaceId, name, tokenHash: t.hash, prefix: t.prefix, createdBy: v.user?.id ?? null });
+    await audit(v, "api_token.created", name);
+    revalidatePath("/developers");
+    return { ok: true, message: "Copy the token now: it is shown only once.", token: t.token };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function revokeApiTokenAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const id = Number(form.get("id"));
+    const db = await getDb();
+    const done = await db
+      .update(apiTokens)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(apiTokens.id, id), eq(apiTokens.workspaceId, v.workspaceId), isNull(apiTokens.revokedAt)))
+      .returning({ name: apiTokens.name });
+    if (!done.length) return { error: "That token is not an active token of this workspace." };
+    await audit(v, "api_token.revoked", done[0]!.name);
+    revalidatePath("/developers");
+    return { ok: true, message: "Revoked. Requests with this token now get 401." };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------ digest and alerts */
+
+/** Alert rules (on/off, threshold, Slack, email) and whether the digest also goes to Slack. Owners and admins. */
+export async function saveAlertRulesAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const db = await getDb();
+    const rows = ALERT_KINDS.map((kind) => {
+      const d = ALERT_DEFAULTS[kind];
+      let threshold: number | null = null;
+      if (d.threshold !== null) {
+        const raw = String(form.get(`threshold.${kind}`) ?? "").trim();
+        threshold = raw === "" ? d.threshold : Number(raw);
+        if (!Number.isFinite(threshold) || threshold < (d.min ?? 0) || threshold > (d.max ?? 1e9)) throw new Error(`${d.title}: the threshold must be between ${d.min} and ${d.max}.`);
+      }
+      return { workspaceId: v.workspaceId, kind, enabled: form.get(`enabled.${kind}`) === "on", threshold, slack: form.get(`slack.${kind}`) === "on", email: form.get(`email.${kind}`) === "on", updatedAt: new Date() };
+    });
+    for (const r of rows) {
+      await db
+        .insert(alertRules)
+        .values(r)
+        .onConflictDoUpdate({ target: [alertRules.workspaceId, alertRules.kind], set: { enabled: r.enabled, threshold: r.threshold, slack: r.slack, email: r.email, updatedAt: r.updatedAt } });
+    }
+    await getSettings(v.workspaceId);
+    await db.update(retentionSettings).set({ digestSlack: form.get("digestSlack") === "on", updatedAt: new Date() }).where(eq(retentionSettings.workspaceId, v.workspaceId));
+    await audit(v, "alerts.saved", rows.map((r) => `${r.kind}:${r.enabled ? "on" : "off"}`).join(" "));
+    revalidatePath("/alerts");
+    return { ok: true, message: "Saved. Rules are checked on every scheduled run." };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Each member's own opt-ins: the weekly digest and alert emails. Viewers may set their own; the demo saves nothing. */
+export async function saveMyNotificationsAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    if (isDemo()) throw new ReadOnlyError();
+    const v = await requireViewer();
+    if (!v.user) return { error: "Emails go to team members. Turn on accounts (ADMIN_PASSWORD) to get the digest by email; Slack works without them." };
+    const db = await getDb();
+    const weeklyDigest = form.get("weeklyDigest") === "on";
+    const alertEmails = form.get("alertEmails") === "on";
+    await db.update(memberships).set({ weeklyDigest, alertEmails }).where(and(eq(memberships.userId, v.user.id), eq(memberships.workspaceId, v.workspaceId)));
+    await audit(v, "notifications.saved", `digest ${weeklyDigest ? "on" : "off"}, alerts ${alertEmails ? "on" : "off"}`);
+    revalidatePath("/alerts");
+    return { ok: true, message: `Saved. ${weeklyDigest || alertEmails ? `Emails go to ${v.user.email}.` : "You get no emails from this workspace."}` };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Sends the digest preview now, to the signed-in admin's email or to Slack. */
+export async function sendTestDigestAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const to = form.get("to") === "slack" ? { slack: true } : { email: v.user?.email };
+    if (!to.slack && !to.email) return { error: "Sign in with an account to send a test email, or send it to Slack." };
+    await sendTestDigest(v.workspaceId, to);
+    revalidatePath("/alerts");
+    return { ok: true, message: to.slack ? "Sent to Slack." : `Sent to ${to.email}.` };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------ data health */
+
+/** Runs a failed Stripe event again from its stored payload. */
+export async function replayEventAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const id = Number(form.get("id"));
+    if (!Number.isInteger(id) || id < 1) return { error: "Unknown event." };
+    const r = await replayStripeEvent(v.workspaceId, id);
+    await audit(v, "webhook.replayed", `event ${id}: ${r.ok ? "ok" : "failed"}`);
+    revalidatePath("/data-health");
+    return r.ok ? { ok: true, message: r.message } : { error: r.message };
+  } catch (err) {
+    if (err instanceof ReplayError) return { error: err.message };
+    return fail(err);
+  }
+}

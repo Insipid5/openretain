@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /*
  * Decided before v1 (OpenMargin reworked schema and auth twice by adding these late):
@@ -60,6 +60,9 @@ export const memberships = pgTable(
     userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     role: text("role", { enum: ROLES }).notNull(),
+    /** Per-member opt-ins (each member sets their own on the Digest & alerts page). */
+    weeklyDigest: boolean("weekly_digest").notNull().default(false),
+    alertEmails: boolean("alert_emails").notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.userId, t.workspaceId] })],
 );
@@ -360,5 +363,109 @@ export const retentionSettings = pgTable("retention_settings", {
   dunningSteps: jsonb("dunning_steps").$type<DunningStep[]>().notNull().default([]),
   /** Card-expiry, pause-ending and win-back emails; missing keys fall back to DEFAULT_LIFECYCLE (texts.ts). */
   lifecycle: jsonb("lifecycle").$type<Partial<LifecycleSettings>>().notNull().default({}),
+  /** Also post the weekly digest to the workspace's Slack connection. */
+  digestSlack: boolean("digest_slack").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ------------------------------------------------------------------------------------------------------------
+ * Platform: read API tokens, the Stripe webhook log, alert rules and every digest/alert message sent.
+ * ---------------------------------------------------------------------------------------------------------- */
+
+/** Read-only API and MCP tokens, one workspace each. Only a SHA-256 of the token is stored; it is shown once. */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** The first characters ("or_AbC1x…"), so a token can be recognised in the list. */
+    prefix: text("prefix").notNull(),
+    /** Null in open mode (no accounts). A token stops working when its creator is no longer an owner or admin here. */
+    createdBy: integer("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [index("api_tokens_ws_idx").on(t.workspaceId)],
+);
+
+export const WEBHOOK_STATUSES = ["processed", "ignored", "failed"] as const;
+export type WebhookStatus = (typeof WEBHOOK_STATUSES)[number];
+
+/**
+ * Every signed Stripe event, once per event id (a Stripe retry updates the row). The payload is kept only while an
+ * event has failed, so it can be replayed from Data health; processed events keep type, result and times only.
+ */
+export const stripeEvents = pgTable(
+  "stripe_events",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    type: text("type").notNull(),
+    status: text("status", { enum: WEBHOOK_STATUSES }).notNull(),
+    /** What the handler did ("failed payment recorded", "ignored: no customer"). */
+    result: text("result"),
+    error: text("error"),
+    payload: jsonb("payload").$type<Record<string, unknown>>(),
+    /** Deliveries of this event id: Stripe's retries plus replays. */
+    attempts: integer("attempts").notNull().default(1),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    replayedAt: timestamp("replayed_at", { withTimezone: true }),
+    /** "ok" or "failed" after a replay from Data health. */
+    replayStatus: text("replay_status"),
+  },
+  (t) => [uniqueIndex("stripe_events_ws_event_idx").on(t.workspaceId, t.eventId), index("stripe_events_ws_received_idx").on(t.workspaceId, t.receivedAt)],
+);
+
+export const ALERT_KINDS = ["high_mrr_cancel", "save_rate_drop", "failed_payment_spike", "webhook_silent", "webhook_failed"] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+
+/** Alert rules per workspace. A missing row means the defaults in src/lib/notify/alerts.ts. */
+export const alertRules = pgTable(
+  "alert_rules",
+  {
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ALERT_KINDS }).notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    threshold: doublePrecision("threshold"),
+    slack: boolean("slack").notNull().default(true),
+    email: boolean("email").notNull().default(true),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.kind] })],
+);
+
+export interface Delivery {
+  channel: "email" | "slack";
+  /** An email address, or "Slack". */
+  to: string;
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Weekly digests, alerts and test messages. `dedupKey` is unique per workspace and is claimed by the insert BEFORE
+ * anything is sent ("digest:2026-W49", "webhook_silent:<last event time>"), so overlapping cron runs and a condition
+ * that stays true never send the same message twice. A message whose every delivery failed may be retried twice.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["digest", "alert", "test"] }).notNull(),
+    alertKind: text("alert_kind"),
+    dedupKey: text("dedup_key").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    /** sending, sent, partial (some deliveries failed), failed, skipped (nowhere to send it). */
+    status: text("status").notNull().default("sending"),
+    deliveries: jsonb("deliveries").$type<Delivery[]>().notNull().default([]),
+    attempts: integer("attempts").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("notifications_ws_key_idx").on(t.workspaceId, t.dedupKey), index("notifications_ws_created_idx").on(t.workspaceId, t.createdAt)],
+);

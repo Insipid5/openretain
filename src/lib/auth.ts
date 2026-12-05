@@ -1,4 +1,5 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, count, eq, gt, lt, ne } from "drizzle-orm";
 import { cache } from "react";
@@ -56,7 +57,8 @@ export async function authMode(): Promise<AuthMode> {
 }
 
 export interface Viewer {
-  kind: "user" | "open" | "demo";
+  /** "api": a read-only API or MCP token (src/lib/api/route.ts), never able to edit. */
+  kind: "user" | "open" | "demo" | "api";
   user: { id: number; email: string; name: string; totpEnabled: boolean } | null;
   role: Role;
   workspaceId: number;
@@ -90,7 +92,22 @@ function pick<T extends { id: number }>(list: T[], wanted: string | undefined): 
   return list.find((w) => w.id === id) ?? list[0];
 }
 
+/*
+ * API and MCP requests carry a bearer token, not a cookie. After the token is verified, the request runs inside
+ * runAsViewer() with a read-only viewer for the token's workspace, so it reads through the same loaders (and the
+ * same workspace filter) as the pages. Kept on globalThis: route handlers and pages may load separate module copies.
+ */
+const gAls = globalThis as unknown as { __viewerAls?: AsyncLocalStorage<Viewer> };
+const trusted = (gAls.__viewerAls ??= new AsyncLocalStorage<Viewer>());
+
+/** Runs `fn` as `viewer`. Only for callers that have authenticated the request themselves (API tokens). */
+export function runAsViewer<T>(viewer: Viewer, fn: () => Promise<T>): Promise<T> {
+  return trusted.run(viewer, fn);
+}
+
 export const getViewer = cache(async (): Promise<Viewer | null> => {
+  const asApi = trusted.getStore();
+  if (asApi) return asApi;
   const mode = await authMode();
   const jar = await cookies();
   if (mode === "locked") return null;

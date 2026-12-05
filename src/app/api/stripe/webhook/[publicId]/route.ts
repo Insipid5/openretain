@@ -1,10 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { handleStripeEvent, workspaceForWebhook } from "@/lib/retention/service";
+import { workspaceForWebhook } from "@/lib/retention/service";
+import { processStripeEvent } from "@/lib/retention/webhook-log";
 import { verifyStripeSignature } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 
-/** Stripe webhook endpoint, one per workspace. Signature-checked over the raw body; 400 on a bad signature so Stripe shows it. */
+/**
+ * Stripe webhook endpoint, one per workspace. Signature-checked over the raw body; 400 on a bad signature so Stripe shows it.
+ * Every signed event lands in the webhook log (Data health), with its payload kept while it has failed so it can be replayed.
+ */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ publicId: string }> }) {
   const { publicId } = await params;
   const ws = await workspaceForWebhook(publicId);
@@ -22,7 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pub
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
   try {
-    const result = await handleStripeEvent(ws.workspaceId, event);
+    const result = await processStripeEvent(ws.workspaceId, event);
     return NextResponse.json({ received: true, result });
   } catch (err) {
     console.error(`[stripe webhook] ${event?.type}: ${err instanceof Error ? err.message : err}`);

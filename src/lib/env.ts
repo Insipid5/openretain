@@ -18,6 +18,8 @@ export const env = {
   defaultTheme: process.env.DEFAULT_THEME || undefined,
   /** Public URL of this install, for invitation links in emails (else taken from the request). */
   publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, "") || undefined,
+  /** Read API and MCP requests per minute, per client address and per token (default 120). */
+  apiRateLimit: Math.max(1, Number(process.env.API_RATE_LIMIT) || 120),
 };
 
 let cachedSecret: string | undefined;
