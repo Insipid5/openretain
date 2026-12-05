@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
-import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { shortDay } from "@/lib/format";
 import type { ChartStyle } from "@/themes/registry";
+import { chartWeekly } from "./buckets";
 
 export interface DailyPoint {
   day: string;
@@ -54,16 +55,18 @@ function niceTicks(max: number): number[] {
 
 /**
  * Customers decided per day: saved and cancelled stacked in one bar, so the bar is the day's decisions and
- * the dark part the share kept. Recovered payments are dots (whole counts, never a curve between days).
+ * the dark part the share kept. Recovered payments get their own thin strip below, on their own scale, so they
+ * never sit as dots inside the decision bars.
  * Weekly buckets for long ranges, and for short ones with under three decisions a day.
  */
 export function DailyChart({ data: raw, style, weekly: longRange }: { data: DailyPoint[]; style: ChartStyle; weekly?: boolean }) {
   const { data, weekly } = useMemo(() => {
-    const decided = raw.reduce((n, p) => n + p.saved + p.canceled, 0);
-    const sparse = !longRange && raw.length > 14 && decided / raw.length < 3;
-    return sparse ? { data: toWeeks(raw), weekly: true } : { data: raw, weekly: Boolean(longRange) };
+    const b = chartWeekly(raw, Boolean(longRange));
+    return { data: b.fold ? toWeeks(raw) : raw, weekly: b.weekly };
   }, [raw, longRange]);
-  const ticks = useMemo(() => niceTicks(Math.max(0, ...data.map((p) => Math.max(p.saved + p.canceled, p.recovered)))), [data]);
+  const ticks = useMemo(() => niceTicks(Math.max(0, ...data.map((p) => p.saved + p.canceled))), [data]);
+  const maxRec = Math.max(0, ...data.map((p) => p.recovered));
+  const gap = data.length > 45 ? "18%" : style.barGap;
   const r = style.barRadius;
   const empty = data.every((p) => !p.saved && !p.canceled && !p.recovered);
   return (
@@ -71,15 +74,16 @@ export function DailyChart({ data: raw, style, weekly: longRange }: { data: Dail
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-5">
         <LegendItem color="var(--chart-saved)" label="Saved" />
         <LegendItem color="var(--chart-canceled)" label="Cancelled" />
-        <LegendItem color="var(--chart-recovered)" label="Payments recovered" shape="dot" />
+        <LegendItem color="var(--chart-recovered)" label="Payments recovered (strip below)" />
         <span className="ml-auto text-[12px] text-muted">{weekly ? "per week" : "per day"}</span>
       </div>
       {empty ? (
         <div className="grid h-[250px] place-items-center px-5 text-center text-[13px] text-muted">Nothing happened in this range yet.</div>
       ) : (
-      <div className="h-[250px] w-full" role="img" aria-label={`Customers saved and cancelled, and payments recovered, per ${weekly ? "week" : "day"}`}>
+      <div role="img" aria-label={`Customers saved and cancelled, and payments recovered, per ${weekly ? "week" : "day"}`}>
+      <div className="h-[230px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: -12 }} barCategoryGap={data.length > 45 ? "18%" : style.barGap}>
+          <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: -12 }} barCategoryGap={gap} accessibilityLayer={false}>
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" strokeDasharray="2 4" />
             <XAxis dataKey="day" tickFormatter={(d: string) => shortDay(d).toUpperCase()} tickLine={false} axisLine={false} tick={tick} minTickGap={28} tickMargin={8} />
             <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={tick} width={42} domain={[0, ticks[ticks.length - 1]!]} ticks={ticks} />
@@ -117,22 +121,18 @@ export function DailyChart({ data: raw, style, weekly: longRange }: { data: Dail
             />
             <Bar dataKey="saved" stackId="decided" fill="var(--chart-saved)" maxBarSize={28} isAnimationActive={false} />
             <Bar dataKey="canceled" stackId="decided" fill="var(--chart-canceled)" radius={[r, r, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-            <Line
-              dataKey="recovered"
-              stroke="none"
-              legendType="circle"
-              isAnimationActive={false}
-              dot={(d: { cx?: number; cy?: number; value?: number; index?: number }) =>
-                d.value && d.cx != null && d.cy != null ? (
-                  <circle key={d.index} cx={d.cx} cy={d.cy} r={data.length > 60 ? 2.5 : 3.5} fill="var(--chart-recovered)" stroke="var(--surface)" strokeWidth={1.5} />
-                ) : (
-                  <g key={d.index} />
-                )
-              }
-              activeDot={{ r: 5, strokeWidth: 2, stroke: "var(--surface)", fill: "var(--chart-recovered)" }}
-            />
           </ComposedChart>
         </ResponsiveContainer>
+      </div>
+      <div className="h-[34px] w-full" data-testid="recovered-strip">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 4, right: 16, bottom: 0, left: -12 }} barCategoryGap={gap} accessibilityLayer={false}>
+            <XAxis dataKey="day" hide />
+            <YAxis width={42} tickLine={false} axisLine={false} tick={tick} domain={[0, Math.max(1, maxRec)]} ticks={[maxRec || 1]} />
+            <Bar dataKey="recovered" fill="var(--chart-recovered)" radius={[r, r, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
       </div>
       )}
     </div>
