@@ -130,6 +130,13 @@ export function FieldHelp({ field }: { field: ProviderField }) {
 /** A saved secret: masked; "Change" opens an empty field. Left empty, the saved secret is kept. */
 function SecretInput({ field, saved, readOnly, mask }: { field: ProviderField; saved: boolean; readOnly: boolean; mask?: string }) {
   const [changing, setChanging] = useState(!saved);
+  // The same field can get another `saved` without remounting (Remove, or a workspace switch on this page): an unsaved
+  // secret is always an open field, never "•••• saved".
+  const [wasSaved, setWasSaved] = useState(saved);
+  if (wasSaved !== saved) {
+    setWasSaved(saved);
+    setChanging(!saved);
+  }
   useEffect(() => {
     // After an app-update reload the draft names this secret: reopen the field so it can be pasted again.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage exists only after hydration

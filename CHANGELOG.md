@@ -7,6 +7,8 @@ Fixes:
   now recorded and gets recovery emails; a declined sign-up on a payment form is still ignored.
 - Data health's Stripe key check says what a missing key costs: failed payments and new subscriptions of customers
   OpenRetain does not know yet are ignored (Connections already refuses the signing secret without the key).
+- Connections: a secret field no longer reads "•••• saved" after Remove or after switching workspace on the page,
+  and shows as saved right after a save (its open/closed state followed the first render only).
 - The scheduled Stripe import takes turns one page at a time across workspaces, so every workspace mid-import gets an
   equal share and time left by finished imports goes to the others.
 

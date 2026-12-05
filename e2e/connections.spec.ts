@@ -80,6 +80,8 @@ test("the webhook signing secret cannot be saved without the API key (v2 review 
   await switcher.getByRole("button", { name: "Switch" }).click();
   await expect(page.getByTestId("workspace-card")).toContainText(name);
   const form = page.locator('[data-form="connect-stripe"]');
+  // Switched on this page: the new workspace's secrets are not shown as saved (they were, before the fix).
+  await expect(form.locator("[data-saved-secret]")).toHaveCount(0);
   // The browser's own check would stop an empty required field first; the server must refuse it too.
   await form.getByLabel("Restricted API key").evaluate((el) => el.removeAttribute("required"));
   await form.getByLabel("Webhook signing secret").fill("whsec_e2eSigningSecretOnly123");
@@ -91,4 +93,14 @@ test("the webhook signing secret cannot be saved without the API key (v2 review 
   const check = page.locator('[data-check="stripe-key"]');
   await expect(check).toHaveAttribute("data-status", "bad");
   await expect(check).toContainText("failed payments and new subscriptions");
+  // Saved, then removed: the fields open again instead of still reading "•••• saved".
+  await page.goto("/connections");
+  await form.getByLabel("Restricted API key").fill("rk_test_e2eRemoveMe123456");
+  await form.getByLabel("Webhook signing secret").fill("whsec_e2eRemoveMe123456");
+  await form.getByRole("button", { name: /onnect Stripe/ }).click();
+  await expect(form.getByRole("status")).toContainText("Saved");
+  await expect(form.locator("[data-saved-secret]")).toHaveCount(2);
+  await page.getByRole("button", { name: "Remove Stripe" }).click();
+  await expect(form.locator("[data-saved-secret]")).toHaveCount(0);
+  await expect(form.getByLabel("Restricted API key")).toBeVisible();
 });
