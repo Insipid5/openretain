@@ -49,6 +49,7 @@ const HIDE_BELOW = {
   "2xl": "@max-2xl:hidden",
   "3xl": "@max-3xl:hidden",
   "4xl": "@max-4xl:hidden",
+  "5xl": "@max-5xl:hidden",
 } as const;
 
 const hideCls = (c: Column) => cn(c.hideOnMobile && "max-sm:hidden", c.hideBelow && HIDE_BELOW[c.hideBelow]);

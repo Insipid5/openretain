@@ -131,7 +131,8 @@ export default async function FlowsPage() {
             { key: "name", label: "Flow", wrap: true },
             { key: "status", label: "Status" },
             { key: "who", label: "Who sees it", hideBelow: "4xl", wrap: true },
-            { key: "weight", label: "Weight", numeric: true, hideBelow: "3xl" },
+            // The traffic split also shows on each A/B test card: the first column to go when the table gets narrow.
+            { key: "weight", label: "Weight", numeric: true, hideBelow: "5xl" },
             { key: "visits", label: "Visits (90d)", numeric: true, hideBelow: "lg" },
             { key: "rate", label: "Save rate", numeric: true },
             { key: "durable", label: "Active after 90 days", numeric: true, hideBelow: "3xl" },
