@@ -204,3 +204,67 @@ describe("send_invoice subscriptions", () => {
     expect(after!.cardUpdatedAt).toBeNull();
   });
 });
+
+describe("usage-based (metered) prices", () => {
+  it("counts no MRR for a metered item and marks the subscription metered", async () => {
+    const { toSubscriptionInfo } = await import("@/lib/stripe");
+    const { itemMrrCents } = await import("@/lib/retention/mrr");
+    expect(itemMrrCents({ price: { unit_amount: 2, currency: "usd", recurring: { interval: "month", interval_count: 1, usage_type: "metered" } } })).toBe(0);
+    expect(itemMrrCents({ quantity: 3, price: { unit_amount: 1000, currency: "usd", recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } } })).toBe(3000);
+    const raw = {
+      id: "sub_meteredRaw",
+      status: "active",
+      start_date: 1_700_000_000,
+      trial_end: null,
+      cancel_at_period_end: false,
+      items: {
+        data: [
+          { id: "si_base", quantity: 1, price: { id: "price_base", unit_amount: 4900, currency: "usd", recurring: { interval: "month" as const, interval_count: 1, usage_type: "licensed" } } },
+          { id: "si_api", price: { id: "price_api_calls", unit_amount: 1, currency: "usd", recurring: { interval: "month" as const, interval_count: 1, usage_type: "metered" } } },
+        ],
+      },
+    };
+    const info = toSubscriptionInfo(raw);
+    expect(info.metered).toBe(true);
+    expect(info.mrrCents).toBe(4900);
+    expect(toSubscriptionInfo({ ...raw, items: { data: [raw.items.data[0]!] } }).metered).toBe(false);
+  });
+
+  it("shows no pause, plan switch or longer trial; a discount and cancelling still work", async () => {
+    fake.live.set("cus_metered12345", [sub("sub_meteredB2b", { metered: true })]);
+    // rnd 0.9: "Discount first". "not-using" picks between a pause and a plan switch: both blocked.
+    const id = await start("cus_metered12345", undefined, 0.9);
+    expect((await session(id)).metered).toBe(true);
+    expect(await svc.answer(id, "not-using", "")).toBeNull();
+    // "missing" offers a plan switch: blocked.
+    expect(await svc.answer(await start("cus_metered12345", undefined, 0.9), "missing", "")).toBeNull();
+    // "price" offers 50% off: shown, and applied.
+    const id3 = await start("cus_metered12345", undefined, 0.9);
+    expect((await svc.answer(id3, "price", ""))?.kind).toBe("discount");
+    fake.calls.length = 0;
+    await svc.acceptOffer(id3);
+    expect(fake.calls).toEqual(["discount sub_meteredB2b 50% 2mo"]);
+    // Cancelling is unchanged.
+    fake.live.set("cus_metered67890", [sub("sub_meteredB2c", { metered: true })]);
+    const id4 = await start("cus_metered67890", undefined, 0.9);
+    await svc.answer(id4, "not-using", "");
+    fake.calls.length = 0;
+    await svc.confirmCancel(id4);
+    expect(fake.calls).toEqual(["cancel sub_meteredB2c"]);
+  });
+
+  it("refuses a blocked offer at accept time too", async () => {
+    fake.live.set("cus_metered24680", [sub("sub_meteredB2d", { metered: true })]);
+    const id = await start("cus_metered24680", undefined, 0.9);
+    const { getDb } = await import("@/db");
+    const { cancelSessions } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    // As if a pause had been put on screen (an older version, a race): accepting it writes nothing.
+    await (await getDb()).update(cancelSessions).set({ offerId: "pause", reasonId: "not-using" }).where(eq(cancelSessions.id, id));
+    fake.calls.length = 0;
+    await expect(svc.acceptOffer(id)).rejects.toThrow(/not available for this subscription/);
+    expect(fake.calls).toEqual([]);
+    expect(svc.blockedKindsOf({ subscriptionScheduleId: null, metered: true })).toEqual(new Set(["pause", "switch_plan", "extend_trial"]));
+    expect(svc.blockedKindsOf({ subscriptionScheduleId: "sub_sched", metered: true })).toEqual(new Set(["switch_plan", "extend_trial", "discount", "pause"]));
+  });
+});

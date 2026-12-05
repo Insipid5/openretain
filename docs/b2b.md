@@ -1,8 +1,64 @@
-# B2B subscriptions: several subscriptions, seats, schedules and invoices
+# B2B subscriptions: several subscriptions, seats, schedules, invoices and usage
 
 Business customers rarely have one card and one plan. This page says what OpenRetain does with customers that have
-several subscriptions, seat-based quantities, subscription schedules and invoices they pay by hand. Each rule here is
-covered by `tests/b2b.integration.test.ts`.
+several subscriptions, seat-based quantities, subscription schedules, invoices they pay by hand and usage-based prices,
+who in an account may cancel, and how your app's entitlements stay in step. Each rule here is covered by
+`tests/b2b.integration.test.ts`.
+
+## Who may cancel: account owners only
+
+OpenRetain does not know your app's users or roles; it knows Stripe customers. Your app decides who may cancel:
+
+- **Render the cancel button only for the users you allow** (the account owner, a billing admin). Other members of the
+  account never get the button.
+- **Sign the link token on your server, for that user's request only** (README, "Add the cancel button to your app").
+  The token names the Stripe customer and, optionally, one subscription (`c` and `s` claims), expires (at most 7 days,
+  an hour is plenty), and opens one cancel session: opened again, it resumes that session while it is undecided, and
+  once the customer decided it opens nothing new. Without your embed secret, nobody can make a token, so a member who
+  copies the page's HTML or edits the customer or subscription id gets "The link was signed for another subscription"
+  or an invalid signature. (This holds for link tokens. A workspace that still accepts legacy customer hashes, which
+  never expire, should turn them off on the Install page; they are off for workspaces made from 0.3.0 on.)
+- **Name the subscription** when the button belongs to one (a workspace's plan, a team's add-on): the flow is then
+  about that subscription only and the customer is never asked to choose among the account's subscriptions.
+- Check the role again on your server when you make the token (not only when you render the button): the token is the
+  permission.
+
+## Keeping your app's entitlements in sync
+
+Every change OpenRetain makes is made in Stripe: a discount, a pause (`pause_collection`), a plan switch, a longer trial,
+or `cancel_at_period_end`. So the source of truth for what a customer may use stays where it is today:
+
+- **Stripe webhooks to your app.** If your app already grants access from Stripe events, nothing changes. The ones
+  that matter here: `customer.subscription.updated` (plan switch: the item's price changes; pause:
+  `pause_collection` is set, with `resumes_at`; longer trial: `trial_end` moves; cancel at period end:
+  `cancel_at_period_end` becomes true while the subscription stays `active` until the period ends) and
+  `customer.subscription.deleted` (the period ended: revoke access). Keep access until `deleted`, not when
+  `cancel_at_period_end` turns true: the customer paid for the rest of the period. Whether a paused customer keeps
+  access is your product's decision; Stripe keeps the subscription `active` with collection paused.
+- **OpenRetain's outbound webhook** (Connections › Webhook, signed, retried with backoff, see
+  [webhooks.md](webhooks.md#2-openretain--your-endpoint)) sends `customer.saved` (with the `offer` kind and
+  `mrr_cents`), `customer.canceled` (with the `reason`) and `payment.recovered` (with the `invoice` and
+  `recovered_by`). They say what happened in the cancel flow and in recovery, for your CRM, analytics or a message to
+  the account team. They do not carry the Stripe customer or subscription id, so they are not a replacement for the
+  Stripe events above as the trigger for entitlements.
+
+## Usage-based (metered) prices
+
+A subscription item whose price is usage-based (`recurring.usage_type: metered`) is billed in arrears for the usage
+you report, so its cost to the customer is not known in advance.
+
+- **MRR** counts licensed items only (flat and per-seat prices). A metered item adds nothing to MRR, so OpenRetain's
+  MRR figures for a subscription with usage are its fixed part.
+- **Offers.** For a subscription with any metered item, OpenRetain does **not** show a pause (`pause_collection` voids
+  the invoices of the paused months, usage lines included), a longer trial (it moves the subscription's billing, usage
+  included) or a plan switch (it changes the first item only, which may be the metered one). The cost of each depends
+  on usage OpenRetain does not see, so it can neither be weighed against the MRR kept nor capped by the guardrails. An
+  adaptive answer picks among its other candidates; an answer with only such an offer goes straight to the cancel
+  confirmation, and an offer of a blocked kind is also refused when accepted.
+- **A discount** is still offered: the coupon applies to the subscription's invoices, usage lines included, so it can
+  cost more than "MRR saved" shows. Cap it with the offer guardrails (maximum percentage and months) on the Safety page.
+- **A "talk to us" link** and **cancelling** work as usual. Cancelling sets `cancel_at_period_end` and nothing else, so
+  OpenRetain changes nothing about how Stripe invoices the period's usage.
 
 ## Customers with several subscriptions
 

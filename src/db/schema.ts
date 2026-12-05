@@ -303,6 +303,8 @@ export const cancelSessions = pgTable(
     subscriptionId: text("subscription_id"),
     /** The subscription schedule managing that subscription: price and trial offers are not shown, a cancel releases it first. */
     subscriptionScheduleId: text("subscription_schedule_id"),
+    /** The subscription has a usage-based (metered) item: pause, plan switch and longer trial offers are not shown (docs/b2b.md). */
+    metered: boolean("metered").notNull().default(false),
     locale: text("locale").notNull().default("en"),
     mrrCents: integer("mrr_cents").notNull().default(0),
     /** MRR still billed right after the accepted offer (discounted price, new plan); null until saved. */

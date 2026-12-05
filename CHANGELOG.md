@@ -12,6 +12,14 @@ Trust and reliability:
 - **Too few cases to call.** The holdout panels, the Overview's incremental panel and the A/B test now work out how
   many cases each group needs to detect the observed difference (80% power, 5% level) and warn while either group has
   fewer, next to the 95% interval. An A/B test no longer names a winner below that count, even past |z| 1.96.
+- **Usage-based (metered) prices.** A subscription with a metered item gets no pause, plan-switch or longer-trial offer
+  (their cost depends on usage OpenRetain does not see); a discount and cancelling work as before, and a blocked offer
+  is also refused when accepted. Metered items count 0 MRR instead of their per-unit price (migration 0017 records the
+  flag on the cancel session). [docs/b2b.md](docs/b2b.md) now also covers account-owner-only cancellation and keeping
+  your app's entitlements in sync (Stripe events, and OpenRetain's outbound events).
+- **Dependency scanning.** Dependabot (npm, GitHub Actions, Docker; weekly), a CodeQL workflow (javascript-typescript;
+  it skips itself while the repository is private) and an `npm audit --omit=dev --audit-level=high` CI step next to the
+  full audit.
 - **Legacy customer hashes are off for new workspaces.** Workspaces that had them on keep them (an upgrade does not
   break a live cancel button), with a warning on Install and a new Data health check until an admin turns them off.
   Removal schedule: deprecated and off for new workspaces in this release (0.3.0), **removed in 0.4.0**. Installs

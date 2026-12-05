@@ -69,6 +69,8 @@ export interface SubscriptionInfo {
   scheduleId?: string | null;
   /** charge_automatically (a card on file) or send_invoice (the customer pays each invoice by hand). */
   collectionMethod?: string | null;
+  /** Some item has a usage-based (metered) price: its usage is not in mrrCents, and some offers are not shown (docs/b2b.md). */
+  metered?: boolean;
 }
 
 export interface CardInfo {
@@ -256,6 +258,7 @@ export function toSubscriptionInfo(s: RawSub, productNames: Record<string, strin
     quantity: typeof item?.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
     scheduleId: typeof s.schedule === "string" ? s.schedule : (s.schedule?.id ?? null),
     collectionMethod: s.collection_method ?? null,
+    metered: s.items.data.some((i) => i.price.recurring?.usage_type === "metered"),
   };
 }
 

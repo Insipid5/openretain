@@ -4,7 +4,8 @@ export interface StripeItemLike {
   price: {
     unit_amount: number | null;
     currency: string;
-    recurring: { interval: "day" | "week" | "month" | "year"; interval_count: number } | null;
+    /** usage_type "metered": billed in arrears for the usage reported, so it is not recurring revenue (counts 0). */
+    recurring: { interval: "day" | "week" | "month" | "year"; interval_count: number; usage_type?: string | null } | null;
   };
 }
 
@@ -19,6 +20,8 @@ export function itemMrrCents(item: StripeItemLike): number {
   const unit = item.price?.unit_amount;
   // Never negative and never NaN, also for a malformed payload (a string amount, a negative quantity, an odd interval).
   if (!r || typeof unit !== "number" || !Number.isFinite(unit) || unit < 0 || !PER_MONTH[r.interval]) return 0;
+  // A usage-based price's unit amount is per unit of usage, not per month: MRR counts licensed (flat, per-seat) items only.
+  if (r.usage_type === "metered") return 0;
   const qty = typeof item.quantity === "number" && Number.isFinite(item.quantity) ? Math.max(0, item.quantity) : 1;
   const count = typeof r.interval_count === "number" && r.interval_count >= 1 ? r.interval_count : 1;
   return Math.round((unit * qty * PER_MONTH[r.interval]!) / count);

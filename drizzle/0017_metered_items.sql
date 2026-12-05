@@ -1,0 +1,1 @@
+ALTER TABLE "cancel_sessions" ADD COLUMN "metered" boolean DEFAULT false NOT NULL;

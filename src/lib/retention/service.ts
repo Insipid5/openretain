@@ -354,6 +354,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
       customerId,
       subscriptionId: sub.id,
       subscriptionScheduleId: sub.scheduleId ?? null,
+      metered: Boolean(sub.metered),
       locale,
       mrrCents: sub.mrrCents,
       currency: sub.currency,
@@ -417,6 +418,20 @@ export function cancelTarget(subs: SubscriptionInfo[], subscriptionId?: string |
  * A pause (pause_collection) is not a phase setting and stays; so does a "talk to us" link.
  */
 export const SCHEDULE_BLOCKED_KINDS = ["switch_plan", "extend_trial", "discount"];
+
+/**
+ * Offers never shown for a subscription with a usage-based (metered) item (docs/b2b.md, "Usage-based prices"). A pause
+ * voids the invoices of the paused months, usage included; a longer trial moves billing, usage included; a plan switch
+ * changes only the first item, which may be the metered one. Their cost depends on usage OpenRetain does not see, so it
+ * can be neither weighed against the MRR kept nor capped by the guardrails. A discount (a coupon, which applies to the
+ * usage lines as well and is capped in percent and months by the guardrails) and a "talk to us" link stay.
+ */
+export const METERED_BLOCKED_KINDS = ["pause", "switch_plan", "extend_trial"];
+
+/** The offer kinds a cancel session may not get because of its subscription (a schedule, a metered item). */
+export function blockedKindsOf(session: { subscriptionScheduleId: string | null; metered?: boolean | null }): Set<string> {
+  return new Set<string>([...(session.subscriptionScheduleId ? SCHEDULE_BLOCKED_KINDS : []), ...(session.metered ? METERED_BLOCKED_KINDS : [])]);
+}
 
 /** An admin preview of a flow: no Stripe, nothing is charged or cancelled, not counted in metrics. */
 export async function startPreview(workspaceId: number, flowId: number, locale = "en"): Promise<string> {
@@ -488,7 +503,7 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
     const offerId = reason.offerId === "none" ? null : (reason.offerId || (await defaultOfferId(session.flowId)));
     offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
     if (offer && guard && (await tookOfferRecently(session.customerId, offer.kind, undefined, guard.cooldownMs))) offer = null;
-    if (offer && session.subscriptionScheduleId && SCHEDULE_BLOCKED_KINDS.includes(offer.kind)) offer = null;
+    if (offer && blockedKindsOf(session).has(offer.kind)) offer = null;
     const blocked = offer && guard ? guardrailBlock(guard.rails, offer, guard.facts) : null;
     if (blocked) {
       note = ` (no offer: ${blocked})`;
@@ -579,7 +594,7 @@ export async function armStats(flowId: number, reasonId: string, stay: Map<strin
 
 /** An "adaptive" answer: Thompson sampling over its candidate offers, skipping offers this customer may not get again. */
 async function adaptiveOffer(
-  session: { workspaceId: number; flowId: number | null; customerId: number | null; subscriptionScheduleId: string | null },
+  session: { workspaceId: number; flowId: number | null; customerId: number | null; subscriptionScheduleId: string | null; metered?: boolean | null },
   reason: Reason,
   offers: Offer[],
   preview: boolean,
@@ -588,7 +603,7 @@ async function adaptiveOffer(
 ): Promise<Offer | null> {
   const candidates = (reason.candidates ?? []).map((id) => offers.find((o) => o.id === id)).filter((o): o is Offer => Boolean(o));
   if (!candidates.length) return null;
-  const blockedKinds = new Set<string>(session.subscriptionScheduleId ? SCHEDULE_BLOCKED_KINDS : []);
+  const blockedKinds = blockedKindsOf(session);
   if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind, undefined, guard?.cooldownMs)) blockedKinds.add(kind);
   const stats = session.flowId ? await armStats(session.flowId, reason.id, await stayFactors(session.workspaceId, new Date(), horizonOf((await getSettings(session.workspaceId)).safety))) : new Map();
   const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind) || Boolean(guard && guardrailBlock(guard.rails, c, guard.facts)), rnd);
@@ -612,6 +627,8 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
   // The guardrails are checked again: the flow or the limits may have changed while the offer was on screen.
   const guard = isPreview(sessionId) ? null : await guardOf(session);
   if (guard && guardrailBlock(guard.rails, offer, guard.facts)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
+  // Never shown for this subscription (schedule, metered item); refused here too, whatever the session says it showed.
+  if (!isPreview(sessionId) && blockedKindsOf(session).has(offer.kind)) throw new FlowError("This offer is not available for this subscription. You can keep your plan as it is, or cancel.", 409);
   await claim(sessionId);
   // Checked again after the claim: several cancel pages opened at once must not each grant the same offer.
   if (guard && (await tookOfferRecently(session.customerId, offer.kind, sessionId, guard.cooldownMs))) {
