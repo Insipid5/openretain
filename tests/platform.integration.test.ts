@@ -375,6 +375,29 @@ describe("alerts", () => {
   });
 });
 
+describe("a mail key without MAIL_FROM (v2 review P2 15)", () => {
+  it("is reported by the cron jobs and the Emails page instead of stopping them", async () => {
+    const KEY = "BREVO_API_KEY";
+    const before = { key: process.env[KEY], from: process.env.MAIL_FROM };
+    process.env[KEY] = "placeholder-not-a-real-value";
+    delete process.env.MAIL_FROM;
+    try {
+      const svc = await import("@/lib/retention/service");
+      expect((await svc.runDunning(new Date(), "https://x.example")).skipped.join(" ")).toMatch(/MAIL_FROM/);
+      expect((await svc.runLifecycle(new Date())).skipped.join(" ")).toMatch(/MAIL_FROM/);
+      const { runAsViewer } = await import("@/lib/auth");
+      const data = await import("@/lib/data");
+      const viewer = { kind: "user" as const, user: { id: ownerId, email: "o@example.com", name: "O", totpEnabled: false }, role: "owner" as const, workspaceId: ws, workspaceName: "W", workspaces: [{ id: ws, name: "W", role: "owner" as const }], canEdit: true, isOwner: true, sessionId: null };
+      const lc = await runAsViewer(viewer, () => data.lifecycleData());
+      expect(lc.setup.join(" ")).toMatch(/MAIL_FROM/);
+    } finally {
+      if (before.key === undefined) delete process.env[KEY];
+      else process.env[KEY] = before.key;
+      if (before.from !== undefined) process.env.MAIL_FROM = before.from;
+    }
+  });
+});
+
 describe("Stripe webhook log", () => {
   it("logs processed and ignored events without their payload", async () => {
     const { processStripeEvent } = await import("@/lib/retention/webhook-log");
@@ -424,6 +447,32 @@ describe("Stripe webhook log", () => {
     await expect(replayStripeEvent(ws, failed.id)).rejects.toBeInstanceOf(ReplayError);
     const [other] = await db.insert(S.workspaces).values({ name: "Not yours" }).returning({ id: S.workspaces.id });
     await expect(replayStripeEvent(other!.id, failed.id)).rejects.toThrow(/not in this workspace/);
+  });
+
+  it("does not run an event twice, and keeps only the fields the handlers read (v2 review P2 13)", async () => {
+    const { processStripeEvent, minimalEvent } = await import("@/lib/retention/webhook-log");
+    const { and, eq } = await import("drizzle-orm");
+    const e = { id: "evt_dup_1", type: "invoice.payment_failed", created: 1_800_000_000, data: { object: { id: "in_dup", customer: "cus_wp3_new", subscription: "sub_1", amount_due: 4900, currency: "usd" } } };
+    expect(await processStripeEvent(ws, e)).toBe("failed payment recorded");
+    expect(await processStripeEvent(ws, e)).toMatch(/^duplicate/);
+    const [row] = await db.select().from(S.stripeEvents).where(and(eq(S.stripeEvents.workspaceId, ws), eq(S.stripeEvents.eventId, "evt_dup_1")));
+    expect(row).toMatchObject({ status: "processed", attempts: 2, customerRef: "cus_wp3_new" });
+    expect(row!.eventCreatedAt?.getTime()).toBe(1_800_000_000_000);
+    const kept = minimalEvent({ id: "evt_x", type: "invoice.payment_failed", data: { object: { id: "in_1", customer: "cus_1", customer_email: "a@b.c", customer_address: { line1: "1 Main St" }, lines: { data: [{ description: "secret" }] }, amount_due: 100 } } });
+    expect(JSON.stringify(kept)).not.toContain("Main St");
+    expect(JSON.stringify(kept)).not.toContain("secret");
+    expect(kept).toMatchObject({ data: { object: { id: "in_1", customer: "cus_1", amount_due: 100 } } });
+  });
+
+  it("alerts name a failed event but never quote its error text", async () => {
+    const { evaluateAlerts, rulesWithDefaults } = await import("@/lib/notify/alerts");
+    const fired = evaluateAlerts(rulesWithDefaults([]), {
+      now: new Date(), currency: "USD", workspace: "W", cancels: [], week: { saved: 0, canceled: 0 }, prevWeek: { saved: 0, canceled: 0 }, failed24h: 0, failedPrev28d: 0, lastWebhookAt: new Date(), webhookExpected: true,
+      failedEvents: [{ eventId: "evt_1", type: "invoice.paid", error: 'insert into "customers" values (\'jane@example.com\')', receivedAt: new Date() }],
+    });
+    expect(fired).toHaveLength(1);
+    expect(fired[0]!.text).not.toContain("jane@example.com");
+    expect(fired[0]!.text).toContain("evt_1");
   });
 
   it("the last webhook time counts the log", async () => {

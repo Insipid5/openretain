@@ -33,6 +33,15 @@ import { missingEventTypes, WEBHOOK_EVENT_TYPES } from "@/lib/stripe-requirement
  * e2e/auth.spec.ts enforce it.
  */
 
+/** What keeps emails from going out, for the setup lists; a mail key without MAIL_FROM is named, not thrown. */
+function mailProblem(): string | null {
+  try {
+    return getMailer() ? null : "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM";
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
 /** Install-wide settings (theme default, reporting currency, rates). Not secret. */
 export const getInstance = cache(async () => {
   await requireViewer();
@@ -368,7 +377,7 @@ export const lifecycleData = cache(async () => {
     ? []
     : [
         !env.publicUrl && "PUBLIC_URL (for the update-card and comeback links)",
-        !getMailer() && "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM",
+        mailProblem(),
         !env.cronSecret && "CRON_SECRET, and a job that calls POST /api/cron every hour",
       ].filter((x): x is string => Boolean(x));
   return { lifecycle: lifecycleOf(settings.lifecycle), brand: settings.brandName, recent, counts: Object.fromEntries(counts.map((c) => [c.type, c.n])) as Record<string, number>, setup };
@@ -460,7 +469,7 @@ export const recoveryData = cache(async (rangeArg: RangeArg) => {
     ? []
     : [
         !env.publicUrl && "PUBLIC_URL (the https:// address customers reach this install at)",
-        !getMailer() && "a mail key: BREVO_API_KEY or RESEND_API_KEY, with MAIL_FROM",
+        mailProblem(),
         !env.cronSecret && "CRON_SECRET, and a job that calls POST /api/cron every hour",
       ].filter((x): x is string => Boolean(x));
   return {

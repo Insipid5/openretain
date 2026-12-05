@@ -59,6 +59,8 @@ export interface SubscriptionInfo {
   pauseResumesAt: Date | null;
   /** The earliest end of an expanded discount (Discount.end), if any. */
   discountEndsAt: Date | null;
+  /** Quantity of the first item (seats). */
+  quantity: number;
 }
 
 export interface CardInfo {
@@ -151,6 +153,7 @@ export function toSubscriptionInfo(s: RawSub, productNames: Record<string, strin
     cancelAtPeriodEnd: s.cancel_at_period_end,
     pauseResumesAt: s.pause_collection?.resumes_at ? new Date(s.pause_collection.resumes_at * 1000) : null,
     discountEndsAt: discountEnd(s.discounts),
+    quantity: typeof item?.quantity === "number" && item.quantity > 0 ? item.quantity : 1,
   };
 }
 
@@ -346,6 +349,7 @@ export class DemoStripe implements StripeApi {
           cancelAtPeriodEnd: false,
           pauseResumesAt: null,
           discountEndsAt: null,
+          quantity: 1,
         },
       ],
       card: { expMonth: 12, expYear: new Date().getUTCFullYear() + 2 },
@@ -370,7 +374,7 @@ export class DemoStripe implements StripeApi {
   async updateCardUrl(_c: string, returnUrl: string) {
     return returnUrl;
   }
-  async invoiceStatus() {
+  async invoiceStatus(_invoiceId: string) {
     return "open";
   }
   async comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string) {

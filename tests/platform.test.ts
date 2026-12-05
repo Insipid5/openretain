@@ -69,7 +69,7 @@ describe("alerts", () => {
       ["high_mrr_cancel", true, 250],
       ["save_rate_drop", true, 25],
       ["failed_payment_spike", true, 2],
-      ["webhook_silent", true, 24],
+      ["webhook_silent", true, 72],
       ["webhook_failed", true, null],
     ]);
   });
@@ -106,7 +106,9 @@ describe("alerts", () => {
     expect(evaluateAlerts(rules, facts({ failed24h: 2, failedPrev28d: 0 }))).toEqual([]);
   });
   it("report a silent webhook once per silence (the key is the last event's time)", () => {
-    const last = new Date(now.getTime() - 30 * 3_600_000);
+    const last = new Date(now.getTime() - 80 * 3_600_000);
+    // 72 hours by default (v2 review P2 16): a quiet day is not an alert.
+    expect(evaluateAlerts(rules, facts({ lastWebhookAt: new Date(now.getTime() - 30 * 3_600_000) })).filter((a) => a.kind === "webhook_silent")).toEqual([]);
     const fired = evaluateAlerts(rules, facts({ lastWebhookAt: last }));
     expect(fired.map((a) => a.key)).toEqual([`webhook_silent:${last.toISOString()}`]);
     expect(evaluateAlerts(rules, facts({ lastWebhookAt: last, webhookExpected: false }))).toEqual([]);

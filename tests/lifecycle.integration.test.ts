@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { FakeStripe, sub } from "./fake-stripe";
 
 /*
  * Card-expiry, pause-ending and win-back emails against a real (embedded) Postgres with the demo data.
@@ -55,13 +56,21 @@ beforeAll(async () => {
     { stripeId: "cus_lc_back", name: "Back Due", email: "back@lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY) },
     { stripeId: "cus_lc_backsoon", name: "Back Soon", email: "backsoon@lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 5 * DAY) },
     { stripeId: "cus_lc_backold", name: "Back Old", email: "backold@lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 300 * DAY) },
+    // Canceled here, but Stripe says otherwise (a second subscription), or Stripe cannot be asked.
+    { stripeId: "cus_lc_backlive", name: "Back Live", email: "backlive@lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY) },
+    { stripeId: "cus_lc_backdown", name: "Back Down", email: "backdown@lifecycle.test", status: "canceled", canceledAt: new Date(now.getTime() - 31 * DAY) },
   ];
   const inserted = await db
     .insert(customers)
     .values(rows.map((r) => ({ ...base, ...r })))
     .returning({ id: customers.id, stripeId: customers.stripeId });
   ids = Object.fromEntries(inserted.map((r) => [r.stripeId, r.id]));
+  fake.live.set("cus_lc_backlive", [sub("sub_backlive")]);
+  fake.failing.add("cus_lc_backdown");
+  svc.setStripeForTests(() => fake);
 }, 60_000);
+
+const fake = new FakeStripe();
 
 describe("lifecycle emails", () => {
   it("never sends in the demo without an injected mailer", async () => {
@@ -94,6 +103,22 @@ describe("lifecycle emails", () => {
     expect(pause.subject).toMatch(/^Your Acme Analytics pause ends on \w+ \d+, \d{4}$/);
     const back = f.mine().find((m) => m.to === "back@lifecycle.test")!;
     expect(back.text).toContain(`${PUBLIC}/u/back/`);
+  });
+
+  it("asks Stripe before a win-back: a live subscription or no answer means no email (v2 review P1 5)", async () => {
+    const f = fakeMailer();
+    const r = await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
+    expect(f.mine().map((m) => m.to)).not.toContain("backlive@lifecycle.test");
+    expect(f.mine().map((m) => m.to)).not.toContain("backdown@lifecycle.test");
+    // Asked in the first run already, and set back to active then: a later run does not even consider it for a win-back.
+    expect(fake.asked).toContain("cus_lc_backlive");
+    expect(r.skipped.some((x) => x.startsWith("cus_lc_backdown: Stripe did not answer"))).toBe(true);
+    expect(fake.asked).toContain("cus_lc_back");
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [live] = await (await getDb()).select().from(customers).where(eq(customers.id, ids.cus_lc_backlive!));
+    expect(live!.status).toBe("active");
   });
 
   it("sends the rest when their day comes", async () => {

@@ -50,7 +50,8 @@ export const ALERT_DEFAULTS: Record<AlertKind, AlertDefault> = {
   webhook_silent: {
     title: "Stripe webhook silent",
     describe: "No Stripe webhook for {t} hours. Sent once per silence; a new event re-arms it.",
-    threshold: 24,
+    // Three days, as Data health: a small account has quiet days, and 24 hours alerted on them.
+    threshold: 72,
     unit: "hours",
     min: 1,
     max: 24 * 14,
@@ -207,7 +208,8 @@ export function evaluateAlerts(rules: RuleView[], f: AlertFacts): FiredAlert[] {
         kind: "webhook_failed",
         key: `webhook_failed:${e.eventId}`,
         subject: `Stripe event ${e.type} failed`,
-        text: `${e.type} (${e.eventId}) could not be processed: ${e.error ?? "unknown error"}. Replay it from Data health once the cause is fixed.`,
+        // Not the error text: it can quote database queries and customer values. Data health shows it to the team.
+        text: `${e.type} (${e.eventId}) could not be processed. Data health shows the error; replay it there once the cause is fixed.`,
       });
     }
   }

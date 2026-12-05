@@ -8,7 +8,7 @@ import { connectionSecrets } from "@/lib/connections";
 import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
-import { cardOf, DemoStripe, RestStripe, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
+import { cardOf, DemoStripe, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
 import { chooseAdaptive } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
@@ -62,7 +62,14 @@ export async function brandFor(publicId: string): Promise<{ brandName: string; a
   return row ? { brandName: row.brandName, accent: row.accent } : null;
 }
 
+let stripeOverride: ((workspaceId: number) => StripeApi | null) | null = null;
+/** Tests only: answer stripeFor with this (a fake with chosen customers) instead of the connection or DemoStripe. */
+export function setStripeForTests(f: ((workspaceId: number) => StripeApi | null) | null) {
+  stripeOverride = f;
+}
+
 export async function stripeFor(workspaceId: number): Promise<StripeApi | null> {
+  if (stripeOverride) return stripeOverride(workspaceId);
   if (env.demo) return new DemoStripe();
   const s = await connectionSecrets(workspaceId, "stripe");
   return s.secretKey ? new RestStripe(s.secretKey) : null;
@@ -70,7 +77,18 @@ export async function stripeFor(workspaceId: number): Promise<StripeApi | null> 
 
 /* ----------------------------------------------------------------------------------------------- customers */
 
-export async function upsertCustomer(workspaceId: number, c: Pick<CustomerInfo, "id" | "email" | "name" | "createdAt" | "card">, sub?: SubscriptionInfo | null, status?: string) {
+/**
+ * Writes a customer as Stripe described it. `stateAt` is when that description was true (the API read, or an event's
+ * created time): a row that already reflects a newer Stripe state is left alone, so a late event or a slow sync page
+ * never undoes newer facts. Returns the row id either way.
+ */
+export async function upsertCustomer(
+  workspaceId: number,
+  c: Pick<CustomerInfo, "id" | "email" | "name" | "createdAt" | "card">,
+  sub?: SubscriptionInfo | null,
+  status?: string,
+  stateAt?: Date,
+) {
   const db = await getDb();
   const data = {
     email: c.email,
@@ -85,14 +103,62 @@ export async function upsertCustomer(workspaceId: number, c: Pick<CustomerInfo, 
     currency: sub?.currency ?? "USD",
     status: status ?? sub?.status ?? "active",
     customerSince: sub?.startedAt ?? c.createdAt,
+    ...(sub ? { quantity: sub.quantity } : {}),
+    ...(stateAt ? { stripeStateAt: stateAt } : {}),
     updatedAt: new Date(),
   };
   const [row] = await db
     .insert(customers)
     .values({ workspaceId, stripeId: c.id, ...data })
-    .onConflictDoUpdate({ target: [customers.workspaceId, customers.stripeId], set: data })
+    .onConflictDoUpdate({
+      target: [customers.workspaceId, customers.stripeId],
+      set: data,
+      setWhere: stateAt ? or(isNull(customers.stripeStateAt), lte(customers.stripeStateAt, stateAt)) : undefined,
+    })
     .returning({ id: customers.id });
-  return row!.id;
+  return row?.id ?? (await customerIdByStripe(workspaceId, c.id))!;
+}
+
+/** The subscription that describes a customer: the first live one that is not cancelling at period end, else the first live one. */
+export function mainSubscription(subs: SubscriptionInfo[]): SubscriptionInfo | null {
+  return subs.find((x) => !x.cancelAtPeriodEnd) ?? subs[0] ?? null;
+}
+
+export type FreshResult = { kind: "stale" } | { kind: "none" } | { kind: "live"; id: number; before: typeof customers.$inferSelect | null; sub: SubscriptionInfo } | { kind: "ended"; id: number; before: typeof customers.$inferSelect };
+
+/**
+ * Applies what Stripe says about a customer right now (`info` from stripe.customer() or a sync page, read at `readAt`).
+ * With a live subscription the customer is active (or trialing, past_due) whatever an older event said; with none left
+ * a known customer becomes canceled. `endedAt` is when the last subscription ended (customer.subscription.deleted);
+ * without it (a sync) canceled_at is left as it was, so no win-back email is ever triggered by an import.
+ * Customers that OpenRetain has never seen and that have no live subscription are not added.
+ */
+export async function applyFreshCustomer(workspaceId: number, info: CustomerInfo, readAt: Date, ended?: { at: Date; subscriptionId: string | null }): Promise<FreshResult> {
+  const db = await getDb();
+  const [before] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, info.id)));
+  if (before?.stripeStateAt && before.stripeStateAt > readAt) return { kind: "stale" };
+  const sub = mainSubscription(info.subscriptions);
+  if (sub) {
+    const id = await upsertCustomer(workspaceId, info, sub, sub.status, readAt);
+    return { kind: "live", id, before: before ?? null, sub };
+  }
+  if (!before) return { kind: "none" };
+  const alreadyCanceled = before.status === "canceled";
+  await db
+    .update(customers)
+    .set({
+      status: "canceled",
+      canceledAt: alreadyCanceled ? before.canceledAt : (ended?.at ?? before.canceledAt),
+      ...(ended && !alreadyCanceled ? { endedSubscriptionId: ended.subscriptionId } : {}),
+      pauseResumesAt: null,
+      discountEndsAt: null,
+      email: info.email ?? before.email,
+      name: info.name ?? before.name,
+      stripeStateAt: readAt,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(customers.id, before.id), or(isNull(customers.stripeStateAt), lte(customers.stripeStateAt, readAt))));
+  return { kind: "ended", id: before.id, before };
 }
 
 async function customerIdByStripe(workspaceId: number, stripeId: string): Promise<number | null> {
@@ -131,7 +197,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
   const info = await stripe.customer(input.customer);
   const sub = input.subscription ? info.subscriptions.find((s) => s.id === input.subscription) : info.subscriptions.find((s) => !s.cancelAtPeriodEnd);
   if (!sub) throw new FlowError("This customer has no active subscription to cancel.", 404);
-  const customerId = await upsertCustomer(ws, info, sub);
+  const customerId = await upsertCustomer(ws, info, sub, undefined, new Date());
   const db = await getDb();
   const all = await db.select().from(flows).where(eq(flows.workspaceId, ws)).orderBy(asc(flows.id));
   const flow = pickFlow(all, { priceId: sub.priceId, plan: sub.plan, interval: sub.interval, mrrCents: sub.mrrCents, tenureDays: Math.floor((Date.now() - sub.startedAt.getTime()) / DAY) }, rnd);
@@ -449,8 +515,19 @@ export async function notify(workspaceId: number, type: string, payload: { text:
 export interface StripeEvent {
   id: string;
   type: string;
+  /** Unix seconds when Stripe created the event. */
+  created?: number;
   data: { object: Record<string, unknown> };
 }
+
+/** When the event happened in Stripe (null for hand-made events without `created`). */
+const eventTime = (ev: StripeEvent) => (typeof ev.created === "number" ? new Date(ev.created * 1000) : null);
+/** The row already reflects a Stripe state newer than this event: applying it would undo newer facts. */
+const olderThanRow = (ev: StripeEvent, row: { stripeStateAt: Date | null }) => {
+  const at = eventTime(ev);
+  return Boolean(at && row.stripeStateAt && at < row.stripeStateAt);
+};
+const STALE = "ignored: older than the customer's current state";
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
@@ -491,62 +568,30 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       await notify(workspaceId, "payment.recovered", { text: `Recovered a failed payment of ${formatMoney(fp.amountCents, fp.currency)}`, invoice: invoiceId, amount_cents: fp.amountCents, currency: fp.currency });
       return "recovered";
     }
-    case "customer.subscription.deleted": {
-      if (!customerStripe) return "ignored";
-      const cid = await customerIdByStripe(workspaceId, customerStripe);
-      if (!cid) return "unknown customer";
-      const endedAt = typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : new Date();
-      await db.update(customers).set({ status: "canceled", canceledAt: endedAt, pauseResumesAt: null, discountEndsAt: null, updatedAt: new Date() }).where(eq(customers.id, cid));
-      const lost = await db
-        .update(failedPayments)
-        .set({ status: "lost", resolvedAt: new Date() })
-        .where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open")))
-        .returning({ id: failedPayments.id });
-      await addEvent(workspaceId, cid, "subscription_ended", lost.length ? "Ended after failed payments" : "Subscription ended");
-      return "subscription ended";
-    }
     case "customer.subscription.created":
-    case "customer.subscription.updated": {
-      if (!customerStripe) return "ignored";
-      const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
-      if (!cust) return "unknown customer";
-      const pause = o.pause_collection as { resumes_at?: number | null } | null | undefined;
-      const items = (o.items as { data?: (StripeItemLike & { price: { id?: string } })[] } | undefined)?.data ?? [];
-      // Webhook payloads carry discount ids only, so this MRR is before discounts: compare it with the list price we knew.
-      const listMrr = items.length ? subscriptionMrrCents(items, []) : null;
-      const priceId = items[0]?.price.id ?? null;
-      const downgraded = listMrr !== null && priceId !== null && cust.priceId !== null && priceId !== cust.priceId && listMrr < cust.mrrCents;
-      await db
-        .update(customers)
-        .set({
-          status: str(o.status) ?? "active",
-          pauseResumesAt: pause?.resumes_at ? new Date(pause.resumes_at * 1000) : null,
-          ...(priceId ? { priceId } : {}),
-          ...(downgraded ? { mrrCents: listMrr! } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(customers.id, cust.id));
-      if (downgraded) await addEvent(workspaceId, cust.id, "downgraded", `Moved to a cheaper plan (${priceId})`, listMrr!, cust.currency);
-      return downgraded ? "downgrade recorded" : "status updated";
-    }
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted":
+      return subscriptionEvent(workspaceId, ev, customerStripe);
     case "customer.discount.created":
     case "customer.discount.updated":
     case "customer.discount.deleted": {
       // Discount objects carry their end; the at-risk score watches discounts that run out soon.
       if (!customerStripe || !str(o.subscription)) return "ignored";
-      const cid = await customerIdByStripe(workspaceId, customerStripe);
-      if (!cid) return "unknown customer";
+      const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
+      if (!cust) return "unknown customer";
+      if (olderThanRow(ev, cust)) return STALE;
       const end = ev.type === "customer.discount.deleted" || typeof o.end !== "number" ? null : new Date((o.end as number) * 1000);
-      await db.update(customers).set({ discountEndsAt: end, updatedAt: new Date() }).where(eq(customers.id, cid));
+      await db.update(customers).set({ discountEndsAt: end, updatedAt: new Date() }).where(eq(customers.id, cust.id));
       return end ? "discount end recorded" : "discount cleared";
     }
     case "payment_method.automatically_updated":
     case "payment_method.updated": {
       if (!customerStripe) return "ignored";
       const card = cardOf(o as Parameters<typeof cardOf>[0]);
-      const cid = await customerIdByStripe(workspaceId, customerStripe);
-      if (!cid || !card) return "ignored";
-      await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cid));
+      const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
+      if (!cust || !card) return "ignored";
+      if (olderThanRow(ev, cust)) return STALE;
+      await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cust.id));
       return "card expiry updated";
     }
     case "payment_method.attached": {
@@ -576,6 +621,98 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
   }
 }
 
+/** The customer from Stripe; a customer deleted in Stripe reads as one with no subscription. Other errors propagate. */
+async function customerOrGone(stripe: StripeApi, id: string): Promise<CustomerInfo> {
+  try {
+    return await stripe.customer(id);
+  } catch (err) {
+    if (err instanceof StripeError && err.status === 404) return { id, email: null, name: null, createdAt: new Date(), subscriptions: [] };
+    throw err;
+  }
+}
+
+/**
+ * customer.subscription.created / updated / deleted. The payload says what one subscription looked like when the event
+ * was made; Stripe does not promise order, and a customer can have several subscriptions (a plan change can end one and
+ * start another). So the customer is read from Stripe again and written as it is NOW: canceled only when no live
+ * subscription is left. Without a Stripe key the payload is used, guarded by the event's created time.
+ */
+async function subscriptionEvent(workspaceId: number, ev: StripeEvent, customerStripe: string | null): Promise<string> {
+  if (!customerStripe) return "ignored";
+  const db = await getDb();
+  const o = ev.data.object;
+  const [cust] = await db.select().from(customers).where(and(eq(customers.workspaceId, workspaceId), eq(customers.stripeId, customerStripe)));
+  if (cust && olderThanRow(ev, cust)) return STALE;
+  const ended = ev.type === "customer.subscription.deleted" ? { at: typeof o.ended_at === "number" ? new Date(o.ended_at * 1000) : (eventTime(ev) ?? new Date()), subscriptionId: str(o.id) } : undefined;
+  const stripe = await stripeFor(workspaceId);
+  if (stripe) {
+    // Errors propagate: the event is logged as failed and Stripe retries it.
+    const readAt = new Date();
+    const r = await applyFreshCustomer(workspaceId, await customerOrGone(stripe, customerStripe), readAt, ended);
+    if (r.kind === "stale") return STALE;
+    if (r.kind === "none") return "ignored: no live subscription";
+    if (r.kind === "ended") {
+      if (r.before.status === "canceled") return "already ended";
+      const lost = await db
+        .update(failedPayments)
+        .set({ status: "lost", resolvedAt: new Date() })
+        .where(and(eq(failedPayments.customerId, r.id), eq(failedPayments.status, "open")))
+        .returning({ id: failedPayments.id });
+      await addEvent(workspaceId, r.id, "subscription_ended", lost.length ? "Ended after failed payments" : "Subscription ended");
+      return "subscription ended";
+    }
+    const { before, sub } = r;
+    if (!before) {
+      await addEvent(workspaceId, r.id, "subscription_started", `${sub.plan ?? "Subscription"} started`, sub.mrrCents, sub.currency);
+      return "customer added";
+    }
+    if (before.status === "canceled") {
+      await addEvent(workspaceId, r.id, "resubscribed", `Back on ${sub.plan ?? "a subscription"}`, sub.mrrCents, sub.currency);
+      return "resubscribed";
+    }
+    if (before.priceId && sub.priceId && sub.priceId !== before.priceId && sub.mrrCents < before.mrrCents) {
+      await addEvent(workspaceId, r.id, "downgraded", `Moved to a cheaper plan (${sub.plan ?? sub.priceId})`, sub.mrrCents, sub.currency);
+      return "downgrade recorded";
+    }
+    return ev.type === "customer.subscription.deleted" ? "subscription ended; another subscription is still live" : "status updated";
+  }
+  // No Stripe key saved: the payload is all there is.
+  if (!cust) return "unknown customer";
+  const stateAt = eventTime(ev);
+  if (ended) {
+    await db
+      .update(customers)
+      .set({ status: "canceled", canceledAt: ended.at, endedSubscriptionId: ended.subscriptionId, pauseResumesAt: null, discountEndsAt: null, ...(stateAt ? { stripeStateAt: stateAt } : {}), updatedAt: new Date() })
+      .where(eq(customers.id, cust.id));
+    const lost = await db
+      .update(failedPayments)
+      .set({ status: "lost", resolvedAt: new Date() })
+      .where(and(eq(failedPayments.customerId, cust.id), eq(failedPayments.status, "open")))
+      .returning({ id: failedPayments.id });
+    await addEvent(workspaceId, cust.id, "subscription_ended", lost.length ? "Ended after failed payments" : "Subscription ended");
+    return "subscription ended";
+  }
+  const pause = o.pause_collection as { resumes_at?: number | null } | null | undefined;
+  const items = (o.items as { data?: (StripeItemLike & { price: { id?: string } })[] } | undefined)?.data ?? [];
+  // Webhook payloads carry discount ids only, so this MRR is before discounts: compare it with the list price we knew.
+  const listMrr = items.length ? subscriptionMrrCents(items, []) : null;
+  const priceId = items[0]?.price.id ?? null;
+  const downgraded = listMrr !== null && priceId !== null && cust.priceId !== null && priceId !== cust.priceId && listMrr < cust.mrrCents;
+  await db
+    .update(customers)
+    .set({
+      status: str(o.status) ?? "active",
+      pauseResumesAt: pause?.resumes_at ? new Date(pause.resumes_at * 1000) : null,
+      ...(priceId ? { priceId } : {}),
+      ...(downgraded ? { mrrCents: listMrr! } : {}),
+      ...(stateAt ? { stripeStateAt: stateAt } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(customers.id, cust.id));
+  if (downgraded) await addEvent(workspaceId, cust.id, "downgraded", `Moved to a cheaper plan (${priceId})`, listMrr!, cust.currency);
+  return downgraded ? "downgrade recorded" : "status updated";
+}
+
 export async function workspaceForWebhook(publicId: string) {
   const s = await settingsByPublicId(publicId);
   if (!s) return null;
@@ -588,6 +725,15 @@ export async function workspaceForWebhook(publicId: string) {
 export interface DunningResult {
   sent: number;
   skipped: string[];
+}
+
+/** The mailer, or why there is none (a mail key without MAIL_FROM is reported, not thrown: the other cron jobs still run). */
+function mailerOrProblem(): { mailer: Mailer | null; problem: string } {
+  try {
+    return { mailer: getMailer(), problem: "no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM" };
+  } catch (err) {
+    return { mailer: null, problem: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 /** The update-card token of a failed payment: derived, so every email for it carries the same working link. */
@@ -607,11 +753,11 @@ async function settleFailedPayment(workspaceId: number, invoiceId: string, statu
 }
 
 /** Sends the dunning emails that are due. Called by /api/cron (hourly is plenty). */
-export async function runDunning(now = new Date(), publicUrl = env.publicUrl): Promise<DunningResult> {
+export async function runDunning(now = new Date(), publicUrl = env.publicUrl, opts: { mailer?: Mailer | null } = {}): Promise<DunningResult> {
   const result: DunningResult = { sent: 0, skipped: [] };
-  if (env.demo) return { sent: 0, skipped: ["demo mode"] };
-  const mailer = getMailer();
-  if (!mailer) return { sent: 0, skipped: ["no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM"] };
+  if (env.demo && !opts.mailer) return { sent: 0, skipped: ["demo mode"] };
+  const { mailer, problem } = opts.mailer === undefined ? mailerOrProblem() : { mailer: opts.mailer, problem: "no mail key" };
+  if (!mailer) return { sent: 0, skipped: [problem] };
   if (!publicUrl) return { sent: 0, skipped: ["PUBLIC_URL is not set, so the update-card link cannot be built"] };
   const db = await getDb();
   const open = await db
@@ -634,7 +780,16 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl): P
     const tpl = [...settings.dunningSteps].sort((a, b) => a.day - b.day)[step]!;
     // Stripe does not promise event order: ask for the invoice before emailing, and close rows that are settled.
     const stripe = await stripeFor(fp.workspaceId);
-    const status = stripe ? await stripe.invoiceStatus(fp.invoiceId).catch(() => "open") : "open";
+    if (!stripe) {
+      result.skipped.push(`${fp.invoiceId}: Stripe is not connected, so the invoice cannot be checked before emailing`);
+      continue;
+    }
+    // A Stripe error is not "unpaid": skip this run (the next one asks again) instead of mailing a customer who paid.
+    const status = await stripe.invoiceStatus(fp.invoiceId).catch(() => null);
+    if (status === null) {
+      result.skipped.push(`${fp.invoiceId}: Stripe did not answer; tried again next run`);
+      continue;
+    }
     if (status !== "open") {
       await settleFailedPayment(fp.workspaceId, fp.invoiceId, status === "paid" ? "recovered" : "lost", now);
       result.skipped.push(`${fp.invoiceId}: already ${status} in Stripe`);
@@ -717,11 +872,13 @@ function customerToken(kind: "card" | "back", customerId: number): string {
 export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | null; publicUrl?: string | null } = {}): Promise<LifecycleResult> {
   const result: LifecycleResult = { sent: { cardExpiry: 0, pauseEnding: 0, winback: 0 }, skipped: [] };
   if (env.demo && !opts.mailer) return { ...result, skipped: ["demo mode"] };
-  const mailer = opts.mailer ?? getMailer();
-  if (!mailer) return { ...result, skipped: ["no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM"] };
+  const fallback = opts.mailer === undefined ? mailerOrProblem() : { mailer: opts.mailer, problem: "no mail key: set BREVO_API_KEY or RESEND_API_KEY and MAIL_FROM" };
+  const mailer = fallback.mailer;
+  if (!mailer) return { ...result, skipped: [fallback.problem] };
   const publicUrl = opts.publicUrl === undefined ? env.publicUrl : opts.publicUrl;
   const db = await getDb();
   const all = await db.select().from(retentionSettings);
+  const stripeCache = new Map<number, StripeApi | null>();
   for (const settings of all) {
     const lc = lifecycleOf(settings.lifecycle);
     if (!lc.cardExpiry.enabled && !lc.pauseEnding.enabled && !lc.winback.enabled) continue;
@@ -793,8 +950,26 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
           }
         }
       }
-      // Win-back: N days after the subscription ended.
+      // Win-back: N days after the subscription ended, only to a customer Stripe confirms has no live subscription now.
       if (!live && lc.winback.enabled && winbackDue(c, lc.winback.days, now)) {
+        const stripe = stripeCache.has(ws) ? stripeCache.get(ws)! : await stripeFor(ws);
+        stripeCache.set(ws, stripe);
+        if (!stripe) {
+          result.skipped.push(`${c.stripeId}: Stripe is not connected, so the win-back cannot be checked against Stripe`);
+          continue;
+        }
+        let info: CustomerInfo;
+        try {
+          info = await customerOrGone(stripe, c.stripeId);
+        } catch (err) {
+          result.skipped.push(`${c.stripeId}: Stripe did not answer (${err instanceof Error ? err.message : "error"}); tried again next run`);
+          continue;
+        }
+        if (mainSubscription(info.subscriptions)) {
+          await applyFreshCustomer(ws, info, new Date());
+          result.skipped.push(`${c.stripeId}: has a live subscription in Stripe, no win-back`);
+          continue;
+        }
         const token = customerToken("back", c.id);
         const link = lc.winback.url || (publicUrl && c.priceId ? `${publicUrl}/u/back/${token}` : null);
         if (!link) {

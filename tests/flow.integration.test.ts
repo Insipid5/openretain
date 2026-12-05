@@ -1,7 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FakeStripe, sub } from "./fake-stripe";
 
 /*
  * The whole cancel flow and the Stripe webhooks against a real (embedded) Postgres with the demo data:
@@ -155,7 +156,65 @@ describe("Stripe webhooks", () => {
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_3", customer: "cus_demo1002", amount_due: 2900, currency: "usd", subscription: "sub_y" }));
     expect(await svc.handleStripeEvent(1, ev("payment_method.attached", { id: "pm_1", customer: "cus_demo1002" }))).toBe("retried 1, paid 1");
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_4", customer: "cus_demo1003", amount_due: 2900, currency: "usd", subscription: "sub_z" }));
-    expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_z", customer: "cus_demo1003" }))).toBe("subscription ended");
+    const fake = new FakeStripe();
+    svc.setStripeForTests(() => fake);
+    try {
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_z", customer: "cus_demo1003" }))).toBe("subscription ended");
+    } finally {
+      svc.setStripeForTests(null);
+    }
+  });
+
+  describe("subscription events act on fresh state (v2 review P1 5)", () => {
+    const fake = new FakeStripe();
+    const row = async (stripeId: string) => {
+      const { getDb } = await import("@/db");
+      const { customers } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      return (await (await getDb()).select().from(customers).where(eq(customers.stripeId, stripeId)))[0]!;
+    };
+    beforeAll(() => svc.setStripeForTests(() => fake));
+    afterAll(() => svc.setStripeForTests(null));
+
+    it("a customer with another live subscription stays active when one subscription ends", async () => {
+      fake.live.set("cus_demo1020", [sub("sub_second")]);
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_first", customer: "cus_demo1020", ended_at: Math.floor(Date.now() / 1000) }))).toMatch(/still live/);
+      expect(await row("cus_demo1020")).toMatchObject({ status: "active", canceledAt: null });
+    });
+
+    it("a plan change that deletes one subscription and creates another ends active", async () => {
+      fake.live.set("cus_demo1021", [sub("sub_new", { priceId: "price_team_annual", interval: "year" })]);
+      await svc.handleStripeEvent(1, ev("customer.subscription.created", { id: "sub_new", customer: "cus_demo1021" }));
+      await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_old", customer: "cus_demo1021", ended_at: Math.floor(Date.now() / 1000) }));
+      expect(await row("cus_demo1021")).toMatchObject({ status: "active", priceId: "price_team_annual" });
+    });
+
+    it("subscription.created brings a canceled customer back, and adds a new one", async () => {
+      fake.live.delete("cus_demo1022");
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_a", customer: "cus_demo1022", ended_at: Math.floor(Date.now() / 1000) - 60 }))).toBe("subscription ended");
+      expect((await row("cus_demo1022")).status).toBe("canceled");
+      fake.live.set("cus_demo1022", [sub("sub_b")]);
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.created", { id: "sub_b", customer: "cus_demo1022" }))).toBe("resubscribed");
+      expect((await row("cus_demo1022")).status).toBe("active");
+      fake.live.set("cus_brandnew1", [sub("sub_c")]);
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.created", { id: "sub_c", customer: "cus_brandnew1" }))).toBe("customer added");
+    });
+
+    it("an old event replayed after newer state does not regress it (test R4)", async () => {
+      fake.live.set("cus_demo1023", [sub("sub_live")]);
+      // A newer event (now) was applied...
+      await svc.handleStripeEvent(1, { ...ev("customer.subscription.updated", { id: "sub_live", customer: "cus_demo1023" }), created: Math.floor(Date.now() / 1000) });
+      // ...then an 8-day-old deletion arrives late, or is replayed from Data health.
+      const old = { ...ev("customer.subscription.deleted", { id: "sub_gone", customer: "cus_demo1023", ended_at: Math.floor(Date.now() / 1000) - 8 * 86400 }), created: Math.floor(Date.now() / 1000) - 8 * 86400 };
+      expect(await svc.handleStripeEvent(1, old)).toMatch(/^ignored: older/);
+      expect(await row("cus_demo1023")).toMatchObject({ status: "active", canceledAt: null });
+      // Without a Stripe key the payload is all there is, and the created time still guards it.
+      svc.setStripeForTests(() => null);
+      expect(await svc.handleStripeEvent(1, old)).toMatch(/^ignored: older/);
+      expect((await row("cus_demo1023")).status).toBe("active");
+      expect(await svc.handleStripeEvent(1, { ...ev("payment_method.updated", { id: "pm_x", customer: "cus_demo1023", card: { exp_month: 1, exp_year: 2020 } }), created: Math.floor(Date.now() / 1000) - 8 * 86400 })).toMatch(/^ignored: older/);
+      svc.setStripeForTests(() => fake);
+    });
   });
 
   it("keeps card expiry, pause end, discount end and downgrades up to date from webhooks", async () => {
@@ -169,13 +228,44 @@ describe("Stripe webhooks", () => {
     expect(await svc.handleStripeEvent(1, ev("customer.discount.created", { id: "di_9", customer: "cus_demo1010", subscription: "sub_9", end: 1_900_000_000 }))).toBe("discount end recorded");
     expect((await row()).discountEndsAt?.getTime()).toBe(1_900_000_000_000);
     const before = await row();
-    const cheaper = { id: "sub_9", customer: "cus_demo1010", status: "active", pause_collection: { behavior: "void", resumes_at: 1_910_000_000 }, items: { data: [{ quantity: 1, price: { id: "price_cheaper_x", unit_amount: 100, currency: "usd", recurring: { interval: "month", interval_count: 1 } } }] } };
-    expect(await svc.handleStripeEvent(1, ev("customer.subscription.updated", cheaper))).toBe(before.mrrCents > 100 ? "downgrade recorded" : "status updated");
-    expect(await row()).toMatchObject({ priceId: "price_cheaper_x", mrrCents: 100 });
-    expect((await row()).pauseResumesAt?.getTime()).toBe(1_910_000_000_000);
-    expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_9", customer: "cus_demo1010", ended_at: 1_800_000_000 }))).toBe("subscription ended");
-    expect(await row()).toMatchObject({ status: "canceled", pauseResumesAt: null, discountEndsAt: null });
-    expect((await row()).canceledAt?.getTime()).toBe(1_800_000_000_000);
+    // Subscription events read the customer from Stripe again (here a fake that answers with the cheaper plan).
+    const fake = new FakeStripe();
+    fake.live.set("cus_demo1010", [sub("sub_9", { priceId: "price_cheaper_x", mrrCents: 100, pauseResumesAt: new Date(1_910_000_000_000) })]);
+    svc.setStripeForTests(() => fake);
+    try {
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.updated", { id: "sub_9", customer: "cus_demo1010" }))).toBe(before.mrrCents > 100 ? "downgrade recorded" : "status updated");
+      expect(await row()).toMatchObject({ priceId: "price_cheaper_x", mrrCents: 100 });
+      expect((await row()).pauseResumesAt?.getTime()).toBe(1_910_000_000_000);
+      fake.live.delete("cus_demo1010");
+      expect(await svc.handleStripeEvent(1, ev("customer.subscription.deleted", { id: "sub_9", customer: "cus_demo1010", ended_at: 1_800_000_000 }))).toBe("subscription ended");
+      expect(await row()).toMatchObject({ status: "canceled", pauseResumesAt: null, discountEndsAt: null, endedSubscriptionId: "sub_9" });
+      expect((await row()).canceledAt?.getTime()).toBe(1_800_000_000_000);
+    } finally {
+      svc.setStripeForTests(null);
+    }
+  });
+
+  it("never sends a recovery email when Stripe cannot say the invoice is still open (v2 review P2 24)", async () => {
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_dun_down", customer: "cus_demo1030", amount_due: 2900, currency: "usd", subscription: "sub_d1" }));
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_dun_paid", customer: "cus_demo1031", amount_due: 2900, currency: "usd", subscription: "sub_d2" }));
+    const fake = new FakeStripe();
+    fake.invoices.set("in_dun_down", "throw");
+    fake.invoices.set("in_dun_paid", "paid");
+    const sent: string[] = [];
+    svc.setStripeForTests(() => fake);
+    try {
+      const r = await svc.runDunning(new Date(), "https://retain.example.com", { mailer: { name: "brevo", send: async (m) => void sent.push(m.subject) } });
+      expect(r.skipped.some((x) => x.startsWith("in_dun_down: Stripe did not answer"))).toBe(true);
+      expect(r.skipped.some((x) => x.startsWith("in_dun_paid: already paid"))).toBe(true);
+      const { getDb } = await import("@/db");
+      const { failedPayments } = await import("@/db/schema");
+      const { inArray } = await import("drizzle-orm");
+      const rows = await (await getDb()).select().from(failedPayments).where(inArray(failedPayments.invoiceId, ["in_dun_down", "in_dun_paid"]));
+      expect(rows.find((x) => x.invoiceId === "in_dun_down")).toMatchObject({ status: "open", emailsSent: 0 });
+      expect(rows.find((x) => x.invoiceId === "in_dun_paid")).toMatchObject({ status: "recovered" });
+    } finally {
+      svc.setStripeForTests(null);
+    }
   });
 
   it("closes a tracked failure when Stripe voids the invoice", async () => {
