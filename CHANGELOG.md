@@ -7,6 +7,9 @@ Production safety:
   restores, rotating every secret, the emergency rollback and rolling back a release.
   `scripts/backup-restore-check.mjs` dumps a Postgres database, restores it into a scratch database and compares every
   table; CI runs it, and a test runs the embedded-database round trip.
+- **Security self-review** ([docs/security-review.md](docs/security-review.md)): each area (sign-in, authorization,
+  customer links, webhooks, Stripe writes, outgoing requests, secrets) with its code and tests. A new source check
+  fails the tests when an exported data loader or server action does not check who is calling.
 - **Stripe test-mode suite** (opt-in, `STRIPE_TEST_KEY=sk_test_...`): a coupon save and its retry, a pause, a
   cancellation at period end, a failed renewal recovered by a new card (test clocks), and duplicate and out-of-order
   webhooks, through the real client and webhook handling. Live keys are refused. CI runs the same requests against

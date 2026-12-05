@@ -298,7 +298,7 @@ For Claude Desktop and other local clients there is a stdio bridge, `bin/openret
 
 ## Security
 
-Stripe access is a restricted key with only the permissions above; stored keys and secrets are encrypted with AES-256-GCM, and session, invitation, API and email-link tokens are stored as hashes. What each credential allows, what to do if one leaks, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
+Stripe access is a restricted key with only the permissions above; stored keys and secrets are encrypted with AES-256-GCM, and session, invitation, API and email-link tokens are stored as hashes. What each credential allows, what to do if one leaks, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md). How each part is protected, with the tests behind it: [docs/security-review.md](docs/security-review.md) (a self-review, not an audit).
 
 ## Themes
 

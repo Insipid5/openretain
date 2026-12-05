@@ -14,6 +14,9 @@ link, or bypass the login throttle or 2FA.
 
 ## Threat model
 
+A walk-through of each area with the code and the tests behind it: [docs/security-review.md](docs/security-review.md)
+(a self-review by the maintainers, not an audit).
+
 OpenRetain is self-hosted: you run it, your database holds the data, and it talks to Stripe with a key you give it. The
 design goal is that each credential can do as little as possible, and that losing one does not hand over the others.
 
