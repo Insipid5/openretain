@@ -3,6 +3,10 @@
 ## Unreleased
 
 Production safety:
+- **Offer guardrails** (Safety page): days between offers of one kind per customer (replaces the fixed year; 0 turns
+  it off), minimum customer age, eligible plans or prices, minimum MRR, and the largest discount percent and length.
+  Enforced on the server when an offer is chosen (an offer outside them is not shown, never shrunk; the reason is on
+  the customer's timeline) and again when it is accepted.
 - **Operations guide** ([docs/operations.md](docs/operations.md)): backups (`pg_dump` and the embedded database folder),
   restores, rotating every secret, the emergency rollback and rolling back a release.
   `scripts/backup-restore-check.mjs` dumps a Postgres database, restores it into a scratch database and compares every

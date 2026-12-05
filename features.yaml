@@ -270,6 +270,16 @@ features:
       - {path: src/app/(app)/safety/page.tsx, pattern: "SafetyForm"}
     tests:
       - {path: tests/safety.integration.test.ts, pattern: "writes nothing to Stripe"}
+  - id: offer-guardrails
+    title: Offer guardrails
+    claim: "server-side limits, checked when an offer is chosen and again when it is accepted: days between offers of one kind per customer (a year by default), minimum customer age, eligible plans, minimum MRR, and the largest discount percent and months"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/guardrails.ts, pattern: "export function guardrailBlock"}
+      - {path: src/lib/retention/service.ts, pattern: "await guardOf"}
+    tests:
+      - {path: tests/safety.integration.test.ts, pattern: "an offer on screen when the limits tighten cannot be accepted"}
+      - {path: e2e/safety.spec.ts, pattern: "an owner sets offer guardrails"}
   - id: read-api
     title: Read-only API
     shot: api

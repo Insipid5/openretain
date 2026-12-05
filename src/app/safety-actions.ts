@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { KILL_SWITCHES, retentionSettings, type SafetySettings } from "@/db/schema";
+import { KILL_SWITCHES, retentionSettings, type Guardrails, type SafetySettings } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
 import { getSettings } from "@/lib/retention/service";
@@ -48,6 +48,45 @@ export async function saveSafetyAction(_: ActionState, form: FormData): Promise<
       ok: true,
       message: shadow ? "Saved. Shadow mode is on: nothing is written to Stripe and no customer email is sent." : stopped.length ? `Saved. Switched off: ${stopped.length} feature${stopped.length === 1 ? "" : "s"}.` : "Saved. Everything is on.",
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+const optInt = (min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? undefined : Number(v)))
+    .pipe(z.number().int(`use a whole number from ${min} to ${max}`).min(min).max(max).optional());
+
+/** Offer guardrails (the Safety page): limits on who gets an offer and how much one may give away. */
+export async function saveGuardrailsAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const get = (k: string) => String(form.get(k) ?? "");
+    const cooldownDays = optInt(0, 730).parse(get("cooldownDays")) ?? 365;
+    const minTenureDays = optInt(0, 3650).parse(get("minTenureDays"));
+    const maxPercentOff = optInt(1, 100).parse(get("maxPercentOff"));
+    const maxDiscountMonths = optInt(1, 36).parse(get("maxDiscountMonths"));
+    const mrr = get("minMrr").trim();
+    const minMrrCents = mrr === "" ? undefined : Math.round(z.number().min(0).max(1_000_000).parse(Number(mrr)) * 100);
+    const plans = get("plans")
+      .split(",")
+      .map((p) => p.trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, 50);
+    const guardrails: Guardrails = {
+      cooldownDays,
+      ...(minTenureDays ? { minTenureDays } : {}),
+      ...(plans.length ? { plans } : {}),
+      ...(minMrrCents ? { minMrrCents } : {}),
+      ...(maxPercentOff ? { maxPercentOff } : {}),
+      ...(maxDiscountMonths ? { maxDiscountMonths } : {}),
+    };
+    const { before } = await patchSafety(v.workspaceId, (s) => ({ ...s, guardrails }));
+    await audit(v, "guardrails.saved", JSON.stringify({ before: before.guardrails ?? null, after: guardrails }).slice(0, 500));
+    return { ok: true, message: "Saved. The limits apply to the next offer chosen or accepted." };
   } catch (err) {
     return fail(err);
   }

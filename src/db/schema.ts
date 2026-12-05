@@ -392,7 +392,7 @@ export interface LifecycleSettings {
 export const KILL_SWITCHES = ["cancelFlow", "cancelOffers", "recoveryEmails", "paymentBanner", "lifecycleEmails"] as const;
 export type KillSwitch = (typeof KILL_SWITCHES)[number];
 
-/** Server-side limits on what an offer may give away (docs/operations.md, "Offer guardrails"). */
+/** Server-side limits on who gets a save offer and what one may give away (src/lib/retention/guardrails.ts). */
 export interface Guardrails {
   /** Days before the same customer may get a discount, pause or longer trial again (default 365). */
   cooldownDays?: number;
@@ -402,9 +402,9 @@ export interface Guardrails {
   plans?: string[];
   /** Only subscriptions with at least this MRR (cents) get offers. */
   minMrrCents?: number;
-  /** Discount offers above this percentage are capped to it. */
+  /** Discount offers above this percentage are never shown (nor accepted). */
   maxPercentOff?: number;
-  /** Discount offers longer than this are capped to it (months). */
+  /** Discount offers longer than this (months) are never shown (nor accepted). */
   maxDiscountMonths?: number;
 }
 

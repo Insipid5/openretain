@@ -146,3 +146,65 @@ describe("kill switches", () => {
     await expect(start("cus_kill0004")).rejects.toThrow(/paused/);
   });
 });
+
+describe("offer guardrails", () => {
+  it("decide pure: tenure, plan, MRR and the size of a discount; a talk-to-us offer always passes", async () => {
+    const { guardrailBlock, cooldownDays } = await import("@/lib/retention/guardrails");
+    const facts = { customerSince: new Date(Date.now() - 40 * 86_400_000), plan: "Team", priceId: "price_team", mrrCents: 9900 };
+    const discount = { kind: "discount", percentOff: 30, durationMonths: 3 };
+    expect(guardrailBlock(undefined, discount, facts)).toBeNull();
+    expect(guardrailBlock({ minTenureDays: 60 }, discount, facts)).toMatch(/less than 60 days/);
+    expect(guardrailBlock({ minTenureDays: 30 }, discount, facts)).toBeNull();
+    expect(guardrailBlock({ minTenureDays: 1 }, discount, { ...facts, customerSince: null })).toMatch(/less than/);
+    expect(guardrailBlock({ plans: ["Pro", "price_team"] }, discount, facts)).toBeNull();
+    expect(guardrailBlock({ plans: ["Pro"] }, discount, facts)).toMatch(/plan/);
+    expect(guardrailBlock({ minMrrCents: 10_000 }, discount, facts)).toMatch(/MRR/);
+    expect(guardrailBlock({ maxPercentOff: 25 }, discount, facts)).toMatch(/above 25%/);
+    expect(guardrailBlock({ maxDiscountMonths: 2 }, discount, facts)).toMatch(/longer than 2 months/);
+    expect(guardrailBlock({ maxPercentOff: 25 }, { kind: "pause" }, facts)).toBeNull();
+    expect(guardrailBlock({ plans: ["Pro"], minMrrCents: 1e9 }, { kind: "contact" }, facts)).toBeNull();
+    expect(cooldownDays(undefined)).toBe(365);
+    expect(cooldownDays({ cooldownDays: 0 })).toBe(0);
+  });
+
+  it("a discount above the limit is not shown, and the reason is on the timeline", async () => {
+    await setSafety({ guardrails: { maxPercentOff: 10 } });
+    const id = await start("cus_guard0001");
+    expect(await svc.answer(id, "price", "", () => 0.1)).toBeNull();
+    const s = (await svc.loadSession(id))!.session;
+    const timeline = await db.select().from(schema.events).where(eq(schema.events.customerId, s.customerId!));
+    expect(timeline.find((e) => e.type === "survey_answered")!.detail).toMatch(/discount above 10%|no offer/);
+  });
+
+  it("customers below the minimum tenure, MRR or off the listed plans get no offer", async () => {
+    await setSafety({ guardrails: { minTenureDays: 400 } });
+    expect(await svc.answer(await start("cus_guard0002"), "price", "", () => 0.1)).toBeNull();
+    await setSafety({ guardrails: { minMrrCents: 20_000 } });
+    expect(await svc.answer(await start("cus_guard0003"), "price", "", () => 0.1)).toBeNull();
+    await setSafety({ guardrails: { plans: ["Enterprise"] } });
+    expect(await svc.answer(await start("cus_guard0004"), "price", "", () => 0.1)).toBeNull();
+    await setSafety({ guardrails: { plans: ["team"], minTenureDays: 100, minMrrCents: 5_000 } });
+    expect(await svc.answer(await start("cus_guard0005"), "price", "", () => 0.1)).not.toBeNull();
+  });
+
+  it("an offer on screen when the limits tighten cannot be accepted", async () => {
+    const id = await start("cus_guard0006");
+    expect(await svc.answer(id, "price", "", () => 0.1)).not.toBeNull();
+    await setSafety({ guardrails: { maxPercentOff: 5 } });
+    fake.calls.length = 0;
+    await expect(svc.acceptOffer(id)).rejects.toThrow(/not available/);
+    expect(writes()).toEqual([]);
+  });
+
+  it("the cooldown between offers of one kind follows the setting (0: none)", async () => {
+    const first = await start("cus_guard0007");
+    expect((await svc.answer(first, "price", "", () => 0.1))?.kind).toBe("discount");
+    await svc.acceptOffer(first);
+    // The default year: the same customer gets no second discount.
+    const second = await start("cus_guard0007");
+    expect(await svc.answer(second, "price", "", () => 0.1)).toBeNull();
+    await setSafety({ guardrails: { cooldownDays: 0 } });
+    const third = await start("cus_guard0007");
+    expect((await svc.answer(third, "price", "", () => 0.1))?.kind).toBe("discount");
+  });
+});

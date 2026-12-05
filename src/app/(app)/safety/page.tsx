@@ -1,10 +1,11 @@
 import { PageHeader } from "@/components/shell/page-header";
-import { SafetyForm } from "@/components/safety-forms";
+import { GuardrailsForm, SafetyForm } from "@/components/safety-forms";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { brand } from "@/config/brand";
 import { KILL_SWITCHES } from "@/db/schema";
 import { requireViewer } from "@/lib/auth";
 import { getSettings } from "@/lib/retention/service";
+import { cooldownDays, describeGuardrails } from "@/lib/retention/guardrails";
 import { KILL_LABELS, safetyOf } from "@/lib/retention/safety";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ export default async function SafetyPage() {
   const safety = safetyOf(settings);
   const stored = settings.safety ?? {};
   const offNow = KILL_SWITCHES.filter((k) => safety.off[k]);
+  const g = stored.guardrails;
+  const str = (n: number | undefined) => (n ? String(n) : "");
   return (
     <>
       <PageHeader
@@ -30,19 +33,47 @@ export default async function SafetyPage() {
         </Notice>
       ) : null}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <Panel>
-          <PanelHeader title="Switches" description="For a trial next to your current tool, or to stop one feature at once without a deploy." />
-          <PanelBody>
-            <SafetyForm
-              readOnly={!v.canEdit}
-              shadow={Boolean(stored.shadowMode)}
-              shadowForced={safety.env.shadow}
-              fallbackUrl={stored.fallbackUrl ?? ""}
-              switches={KILL_SWITCHES.map((k) => ({ key: k, ...KILL_LABELS[k], off: Boolean(stored.off?.[k]), forced: safety.env.off.includes(k) }))}
-            />
-          </PanelBody>
-        </Panel>
         <div className="grid min-w-0 content-start gap-5">
+          <Panel>
+            <PanelHeader title="Switches" description="For a trial next to your current tool, or to stop one feature at once without a deploy." />
+            <PanelBody>
+              <SafetyForm
+                readOnly={!v.canEdit}
+                shadow={Boolean(stored.shadowMode)}
+                shadowForced={safety.env.shadow}
+                fallbackUrl={stored.fallbackUrl ?? ""}
+                switches={KILL_SWITCHES.map((k) => ({ key: k, ...KILL_LABELS[k], off: Boolean(stored.off?.[k]), forced: safety.env.off.includes(k) }))}
+              />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader title="Offer guardrails" description="Who gets a save offer, and how much one may give away, whatever the flows say." />
+            <PanelBody>
+              <GuardrailsForm
+                readOnly={!v.canEdit}
+                values={{
+                  cooldownDays: cooldownDays(g),
+                  minTenureDays: str(g?.minTenureDays),
+                  plans: (g?.plans ?? []).join(", "),
+                  minMrr: g?.minMrrCents ? (g.minMrrCents / 100).toFixed(2) : "",
+                  maxPercentOff: str(g?.maxPercentOff),
+                  maxDiscountMonths: str(g?.maxDiscountMonths),
+                }}
+              />
+            </PanelBody>
+          </Panel>
+        </div>
+        <div className="grid min-w-0 content-start gap-5">
+          <Panel>
+            <PanelHeader title="In force now" />
+            <PanelBody>
+              <ul className="grid list-disc gap-1.5 pl-5 text-[13.5px] text-fg-2" data-testid="guardrails-summary">
+                {describeGuardrails(g).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </PanelBody>
+          </Panel>
           <Panel>
             <PanelHeader title="From the server" />
             <PanelBody className="grid gap-3 text-[13.5px] text-fg-2">

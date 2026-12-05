@@ -27,6 +27,7 @@ const PAGES = [
   { path: "/developers", segments: ["developers"] },
   { path: "/alerts", segments: ["alerts"] },
   { path: "/data-health", segments: ["data-health"] },
+  { path: "/safety", segments: ["safety"] },
 ];
 // The last three come from the pages added in v0.2: an API token name (/developers), a webhook event id
 // (/data-health, the seeded latest event) and an alert subject (/alerts).

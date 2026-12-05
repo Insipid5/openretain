@@ -23,6 +23,7 @@ const PAGES = [
   "/alerts",
   "/developers",
   "/data-health",
+  "/safety",
   "/connections",
   "/install",
   "/settings",

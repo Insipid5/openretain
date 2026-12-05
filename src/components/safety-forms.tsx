@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { ActionState } from "@/app/actions";
-import { saveSafetyAction } from "@/app/safety-actions";
+import { saveGuardrailsAction, saveSafetyAction } from "@/app/safety-actions";
 import { FormMessage } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 
@@ -63,6 +63,66 @@ export function SafetyForm(p: { readOnly: boolean; shadow: boolean; shadowForced
         <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
           <Button type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save switches"}
+          </Button>
+          <FormMessage state={state} />
+        </div>
+      )}
+    </form>
+  );
+}
+
+export interface GuardrailValues {
+  cooldownDays: number;
+  minTenureDays: string;
+  plans: string;
+  minMrr: string;
+  maxPercentOff: string;
+  maxDiscountMonths: string;
+}
+
+/** Offer guardrails: who gets a save offer and how much one may give away. Empty fields mean no limit. */
+export function GuardrailsForm({ readOnly, values }: { readOnly: boolean; values: GuardrailValues }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(saveGuardrailsAction, {});
+  return (
+    <form className="grid gap-4" action={action} data-form="guardrails">
+      <fieldset disabled={readOnly} className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <legend className="sr-only">Offer guardrails</legend>
+        <label className="field">
+          Days between offers of one kind
+          <input name="cooldownDays" type="number" min={0} max={730} required defaultValue={values.cooldownDays} />
+          <span className="text-[12.5px] text-muted">Per customer, for discounts, pauses and longer trials. 0: no limit.</span>
+        </label>
+        <label className="field">
+          Minimum days as a customer
+          <input name="minTenureDays" type="number" min={0} max={3650} defaultValue={values.minTenureDays} placeholder="No minimum" />
+          <span className="text-[12.5px] text-muted">Newer customers see no offer, only the cancel confirmation.</span>
+        </label>
+        <label className="field">
+          Minimum MRR
+          <input name="minMrr" type="number" min={0} step="0.01" defaultValue={values.minMrr} placeholder="No minimum" />
+          <span className="text-[12.5px] text-muted">A month&rsquo;s price in the subscription&rsquo;s own currency, e.g. 20 for 20.00.</span>
+        </label>
+        <label className="field">
+          Plans that get offers
+          <input name="plans" defaultValue={values.plans} placeholder="Every plan" />
+          <span className="text-[12.5px] text-muted">Plan names or Stripe price ids, separated by commas.</span>
+        </label>
+        <label className="field">
+          Largest discount (%)
+          <input name="maxPercentOff" type="number" min={1} max={100} defaultValue={values.maxPercentOff} placeholder="No limit" />
+        </label>
+        <label className="field">
+          Longest discount (months)
+          <input name="maxDiscountMonths" type="number" min={1} max={36} defaultValue={values.maxDiscountMonths} placeholder="No limit" />
+        </label>
+      </fieldset>
+      <p className="text-[12.5px] text-muted">
+        Checked on the server when an offer is chosen and again when it is accepted. A discount above the limits is not shown at all (it is never changed into a smaller one), and a &ldquo;talk to us&rdquo; offer is always allowed.
+      </p>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save guardrails"}
           </Button>
           <FormMessage state={state} />
         </div>

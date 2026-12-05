@@ -20,6 +20,7 @@ import { tagFeedback } from "./themes";
 import { sessionRef, stayFactors } from "./facts";
 import { attributeRecovery, causeOf, RECOVERY_CAUSE_LABELS } from "./recovery";
 import { safetyOf } from "./safety";
+import { cooldownDays, DEFAULT_COOLDOWN_DAYS, guardrailBlock } from "./guardrails";
 
 export class FlowError extends Error {
   constructor(
@@ -396,16 +397,26 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
   if (session.reasonId && !isPreview(sessionId)) return session.offerShown && session.offerId ? content.offers.find((o) => o.id === session.offerId) ?? null : null;
   const text = feedback.trim().slice(0, 2000) || null;
   let offer: Offer | null;
+  let note = "";
+  const guard = isPreview(sessionId) ? null : await guardOf(session);
   if (reason.offerId === ADAPTIVE) {
-    offer = await adaptiveOffer(session, reason, content.offers, isPreview(sessionId), rnd);
+    offer = await adaptiveOffer(session, reason, content.offers, isPreview(sessionId), rnd, guard);
+    if (!offer && guard) {
+      const why = (reason.candidates ?? []).map((id) => content.offers.find((o) => o.id === id)).map((o) => (o ? guardrailBlock(guard.rails, o, guard.facts) : null)).find(Boolean);
+      if (why) note = ` (no offer: ${why})`;
+    }
   } else {
     const offerId = reason.offerId === "none" ? null : (reason.offerId || (await defaultOfferId(session.flowId)));
     offer = offerId ? content.offers.find((o) => o.id === offerId) ?? null : null;
-    if (offer && !isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind))) offer = null;
+    if (offer && guard && (await tookOfferRecently(session.customerId, offer.kind, undefined, guard.cooldownMs))) offer = null;
     if (offer && session.subscriptionScheduleId && SCHEDULE_BLOCKED_KINDS.includes(offer.kind)) offer = null;
+    const blocked = offer && guard ? guardrailBlock(guard.rails, offer, guard.facts) : null;
+    if (blocked) {
+      note = ` (no offer: ${blocked})`;
+      offer = null;
+    }
   }
   // Shadow mode records the offer it would have shown; with offers switched off (or in shadow mode) none is shown.
-  let note = "";
   if (offer && !isPreview(sessionId) && (session.shadow || safety.shadow || safety.off.cancelOffers)) {
     note = session.shadow || safety.shadow ? ` (shadow mode: would have offered ${offerSummary(offer)})` : " (save offers are switched off)";
     offer = null;
@@ -419,13 +430,31 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
   return offer;
 }
 
-/** Discounts, pauses and trial extensions: at most one of each kind per customer a year, or a customer could stay on them forever. */
+/**
+ * Discounts, pauses and trial extensions: at most one of each kind per customer per cooldown (a year unless the
+ * workspace's guardrails say otherwise), or a customer could stay on them forever.
+ */
 export const ONCE_A_YEAR_KINDS = ["discount", "pause", "extend_trial"];
-const OFFER_COOLDOWN_MS = 365 * DAY;
+const OFFER_COOLDOWN_MS = DEFAULT_COOLDOWN_DAYS * DAY;
 
-/** True when another session of this customer took (or is right now taking) an offer of this kind within a year. */
-async function tookOfferRecently(customerId: number | null, kind: string, exceptSessionId?: string): Promise<boolean> {
-  if (!customerId || !ONCE_A_YEAR_KINDS.includes(kind)) return false;
+/** The workspace's guardrails and the facts they are checked against, for one (non-preview) session. */
+async function guardOf(session: { workspaceId: number; customerId: number | null; mrrCents: number }) {
+  const settings = await getSettings(session.workspaceId);
+  const rails = settings.safety?.guardrails;
+  const db = await getDb();
+  const [c] = session.customerId
+    ? await db.select({ customerSince: customers.customerSince, plan: customers.plan, priceId: customers.priceId }).from(customers).where(eq(customers.id, session.customerId))
+    : [];
+  return {
+    rails,
+    cooldownMs: cooldownDays(rails) * DAY,
+    facts: { customerSince: c?.customerSince ?? null, plan: c?.plan ?? null, priceId: c?.priceId ?? null, mrrCents: session.mrrCents },
+  };
+}
+
+/** True when another session of this customer took (or is right now taking) an offer of this kind within the cooldown. */
+async function tookOfferRecently(customerId: number | null, kind: string, exceptSessionId?: string, cooldownMs = OFFER_COOLDOWN_MS): Promise<boolean> {
+  if (!customerId || !ONCE_A_YEAR_KINDS.includes(kind) || cooldownMs <= 0) return false;
   const db = await getDb();
   const [hit] = await db
     .select({ id: cancelSessions.id })
@@ -434,7 +463,7 @@ async function tookOfferRecently(customerId: number | null, kind: string, except
       and(
         eq(cancelSessions.customerId, customerId),
         eq(cancelSessions.offerKind, kind),
-        gte(cancelSessions.startedAt, new Date(Date.now() - OFFER_COOLDOWN_MS)),
+        gte(cancelSessions.startedAt, new Date(Date.now() - cooldownMs)),
         // A claim still in progress counts only while it is fresh: a crash between claim and finish must not block the offer for a year.
         or(eq(cancelSessions.outcome, "saved"), and(isNull(cancelSessions.outcome), isNotNull(cancelSessions.completedAt), gte(cancelSessions.completedAt, new Date(Date.now() - 10 * 60_000)))),
         exceptSessionId ? ne(cancelSessions.id, exceptSessionId) : undefined,
@@ -476,13 +505,14 @@ async function adaptiveOffer(
   offers: Offer[],
   preview: boolean,
   rnd: () => number,
+  guard: Awaited<ReturnType<typeof guardOf>> | null = null,
 ): Promise<Offer | null> {
   const candidates = (reason.candidates ?? []).map((id) => offers.find((o) => o.id === id)).filter((o): o is Offer => Boolean(o));
   if (!candidates.length) return null;
   const blockedKinds = new Set<string>(session.subscriptionScheduleId ? SCHEDULE_BLOCKED_KINDS : []);
-  if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind)) blockedKinds.add(kind);
+  if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind, undefined, guard?.cooldownMs)) blockedKinds.add(kind);
   const stats = session.flowId ? await armStats(session.flowId, reason.id, await stayFactors(session.workspaceId)) : new Map();
-  const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind), rnd);
+  const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind) || Boolean(guard && guardrailBlock(guard.rails, c, guard.facts)), rnd);
   return candidates.find((c) => c.id === id) ?? null;
 }
 
@@ -500,9 +530,12 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
   if (!offer) throw new FlowError("There is no offer to accept on this step.");
   // Switched off (or shadow mode turned on) after the offer was shown: nothing is applied.
   if (!isPreview(sessionId) && (session.shadow || safety.shadow || safety.off.cancelOffers)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
+  // The guardrails are checked again: the flow or the limits may have changed while the offer was on screen.
+  const guard = isPreview(sessionId) ? null : await guardOf(session);
+  if (guard && guardrailBlock(guard.rails, offer, guard.facts)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
   await claim(sessionId);
   // Checked again after the claim: several cancel pages opened at once must not each grant the same offer.
-  if (!isPreview(sessionId) && (await tookOfferRecently(session.customerId, offer.kind, sessionId))) {
+  if (guard && (await tookOfferRecently(session.customerId, offer.kind, sessionId, guard.cooldownMs))) {
     await unclaim(sessionId);
     throw new FlowError("This offer was already used. You can still keep your plan or cancel.", 409);
   }
