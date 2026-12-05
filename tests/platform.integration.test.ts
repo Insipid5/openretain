@@ -555,3 +555,123 @@ describe("cancel-session ids never leave the server (v2 review P0)", () => {
     expect(row!.outcome).toBeNull();
   });
 });
+
+describe("Stripe customer import (v2 review P1 4)", () => {
+  const item = (price: string, product: string, amount: number, interval = "month") => ({ id: `si_${price}`, quantity: 2, price: { id: price, nickname: null, product, unit_amount: amount, currency: "usd", recurring: { interval, interval_count: 1 } } });
+  const rawSub = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    status: "active",
+    start_date: 1_700_000_000,
+    trial_end: null,
+    cancel_at_period_end: false,
+    discounts: [{ id: "di_1", end: 1_900_000_000, coupon: { percent_off: 50 } }],
+    default_payment_method: null,
+    items: { data: [item("price_s_team", "prod_team", 5000)] },
+    ...over,
+  });
+  const page1 = {
+    has_more: true,
+    data: [
+      { id: "cus_sync_a", email: "a@sync.test", name: "Sync A", created: 1_690_000_000, invoice_settings: { default_payment_method: { id: "pm_a", card: { exp_month: 4, exp_year: 2030 } } }, subscriptions: { data: [rawSub("sub_a")] } },
+      { id: "cus_sync_none", email: "none@sync.test", name: "Never paid", created: 1_690_000_000, subscriptions: { data: [] } },
+      { id: "cus_sync_gone", email: "gone@sync.test", name: "Gone", created: 1_690_000_000, subscriptions: { data: [rawSub("sub_g", { status: "canceled" })] } },
+    ],
+  };
+  const page2 = {
+    has_more: false,
+    data: [{ id: "cus_sync_b", email: "b@sync.test", name: "Sync B", created: 1_690_000_000, subscriptions: { data: [rawSub("sub_b", { discounts: [], items: { data: [item("price_s_pro", "prod_pro", 120000, "year")] } })] } }],
+  };
+  function fakeStripe() {
+    const calls: string[] = [];
+    const fetch = async (url: string) => {
+      const u = decodeURIComponent(url);
+      calls.push(u);
+      let body: unknown = {};
+      if (u.includes("/v1/customers?")) body = u.includes("starting_after=cus_sync_gone") ? page2 : page1;
+      if (u.includes("/v1/products?")) body = { data: [{ id: "prod_team", name: "Team" }, { id: "prod_pro", name: "Pro" }] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    return { calls, fetch };
+  }
+  let w: number;
+  const row = async (stripeId: string) => {
+    const { and, eq } = await import("drizzle-orm");
+    return (await db.select().from(S.customers).where(and(eq(S.customers.workspaceId, w), eq(S.customers.stripeId, stripeId))))[0];
+  };
+  beforeAll(async () => {
+    const [x] = await db.insert(S.workspaces).values({ name: "Sync Co" }).returning({ id: S.workspaces.id });
+    w = x!.id;
+    // Known before the import: "gone" was active here, but has no live subscription in Stripe any more.
+    await db.insert(S.customers).values({ workspaceId: w, stripeId: "cus_sync_gone", name: "Gone", email: "gone@sync.test", status: "active", mrrCents: 900 });
+  });
+
+  it("pages through every customer, a batch per run, and continues from the saved cursor", async () => {
+    const { RestStripe } = await import("@/lib/stripe");
+    const { syncStripeCustomers, stripeSyncState } = await import("@/lib/retention/sync");
+    const f = fakeStripe();
+    const stripe = new RestStripe("rk_test_abcdefghijkl", f.fetch);
+    const first = await syncStripeCustomers(w, { stripe, maxPages: 1 });
+    expect(first).toMatchObject({ status: "partial", pages: 1 });
+    expect((await stripeSyncState(w))!.cursor).toBe("cus_sync_gone");
+    const a = (await row("cus_sync_a"))!;
+    expect(a).toMatchObject({ status: "active", plan: "Team", priceId: "price_s_team", interval: "month", quantity: 2, cardExpMonth: 4, cardExpYear: 2030, mrrCents: 5000 });
+    expect(a.discountEndsAt?.getTime()).toBe(1_900_000_000_000);
+    expect(a.customerSince?.getTime()).toBe(1_700_000_000_000);
+    expect(await row("cus_sync_none")).toBeUndefined();
+    // No live subscription left: canceled, but with no cancellation date, so the import never triggers a win-back.
+    expect(await row("cus_sync_gone")).toMatchObject({ status: "canceled", canceledAt: null });
+
+    const second = await syncStripeCustomers(w, { stripe, maxPages: 5 });
+    expect(second).toMatchObject({ status: "done", pages: 1 });
+    expect(await row("cus_sync_b")).toMatchObject({ plan: "Pro", interval: "year", mrrCents: 20000 });
+    const state = (await stripeSyncState(w))!;
+    expect(state.cursor).toBeNull();
+    expect(state.lastFullAt).toBeInstanceOf(Date);
+    expect(state.claimId).toBeNull();
+    expect(await syncStripeCustomers(w, { stripe })).toMatchObject({ status: "idle" });
+
+    // Request shapes: API 2025-03-31.basil (`discounts` plural), expand paths of at most four segments.
+    const list = f.calls.find((c) => c.includes("/v1/customers?"))!;
+    expect(list).toContain("limit=100");
+    expect(list).toContain("data.subscriptions.data.discounts");
+    expect(list).not.toMatch(/\.discount(&|$)/);
+    for (const c of f.calls) for (const m of c.matchAll(/expand\[\d*\]=([^&]+)/g)) expect(m[1]!.split(".").length).toBeLessThanOrEqual(4);
+    expect(f.calls.find((c) => c.includes("starting_after="))).toContain("starting_after=cus_sync_gone");
+  });
+
+  it("starts a new pass on Sync now, and a day after the last one", async () => {
+    const { RestStripe } = await import("@/lib/stripe");
+    const { requestStripeSync, syncStripeCustomers } = await import("@/lib/retention/sync");
+    const stripe = new RestStripe("rk_test_abcdefghijkl", fakeStripe().fetch);
+    await requestStripeSync(w, new Date(Date.now() + 1000));
+    expect((await syncStripeCustomers(w, { stripe })).status).toBe("done");
+    expect((await syncStripeCustomers(w, { stripe })).status).toBe("idle");
+    expect((await syncStripeCustomers(w, { stripe, now: new Date(Date.now() + 25 * 3_600_000) })).status).toBe("done");
+  });
+
+  it("lets one runner work at a time, and never overwrites newer state from a webhook", async () => {
+    const { RestStripe } = await import("@/lib/stripe");
+    const { requestStripeSync, syncStripeCustomers } = await import("@/lib/retention/sync");
+    const { eq } = await import("drizzle-orm");
+    const a = (await row("cus_sync_a"))!;
+    // A webhook applied a newer state (a cheaper plan) after the import's page was read.
+    await db.update(S.customers).set({ priceId: "price_newer", stripeStateAt: new Date(Date.now() + 60_000) }).where(eq(S.customers.id, a.id));
+    await requestStripeSync(w, new Date(Date.now() + 2000));
+    const stripe = new RestStripe("rk_test_abcdefghijkl", fakeStripe().fetch);
+    const both = await Promise.all([syncStripeCustomers(w, { stripe }), syncStripeCustomers(w, { stripe })]);
+    expect(both.map((r) => r.status).sort()).toEqual(["busy", "done"]);
+    expect((await row("cus_sync_a"))!.priceId).toBe("price_newer");
+  });
+
+  it("records a failed run on Data health and frees the lease", async () => {
+    const { RestStripe } = await import("@/lib/stripe");
+    const { requestStripeSync, stripeSyncState, syncStripeCustomers } = await import("@/lib/retention/sync");
+    await requestStripeSync(w, new Date(Date.now() + 3000));
+    const failing = new RestStripe("rk_test_abcdefghijkl", async () => new Response(JSON.stringify({ error: { message: "The provided key does not have the required permissions" } }), { status: 403 }));
+    const r = await syncStripeCustomers(w, { stripe: failing });
+    expect(r.status).toBe("error");
+    const st = (await stripeSyncState(w))!;
+    expect(st.lastError).toMatch(/permissions/);
+    expect(st.claimId).toBeNull();
+  });
+});

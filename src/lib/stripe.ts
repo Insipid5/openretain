@@ -78,6 +78,13 @@ export interface CustomerInfo {
   card?: CardInfo | null;
 }
 
+export interface CustomerPage {
+  customers: CustomerInfo[];
+  hasMore: boolean;
+  /** The last customer id of the page: the cursor of the next page. */
+  lastId: string | null;
+}
+
 export interface ComebackInput {
   customerId: string;
   priceId: string;
@@ -101,6 +108,11 @@ export interface PermissionCheck {
 export interface StripeApi {
   readonly mode: "live" | "test" | "demo";
   customer(id: string): Promise<CustomerInfo>;
+  /**
+   * One page of every customer of the account (newest first), each with its live subscriptions: the customer import.
+   * `products` caches product names across pages.
+   */
+  listCustomers(startingAfter: string | null, limit?: number, products?: Map<string, string>): Promise<CustomerPage>;
   applyDiscount(subId: string, percentOff: number, months: number): Promise<void>;
   pause(subId: string, months: number): Promise<void>;
   switchPlan(subId: string, itemId: string, priceId: string): Promise<void>;
@@ -132,6 +144,18 @@ interface RawSub {
   /** API 2025-03-31.basil removed the singular `discount`; `discounts` holds ids, or Discount objects when expanded. */
   discounts?: StripeDiscountLike[];
   items: { data: (StripeItemLike & { id: string; price: StripeItemLike["price"] & { id: string; nickname?: string | null; product?: string | { name?: string } } })[] };
+}
+
+/** Subscription statuses that count as a paying (or about to pay) customer. */
+const LIVE = ["active", "trialing", "past_due"];
+
+interface RawCustomer {
+  id: string;
+  email: string | null;
+  name: string | null;
+  created: number;
+  deleted?: boolean;
+  invoice_settings?: { default_payment_method?: string | RawPaymentMethod | null };
 }
 
 interface RawPaymentMethod {
@@ -203,7 +227,7 @@ export class RestStripe implements StripeApi {
 
   async customer(id: string): Promise<CustomerInfo> {
     // Expand stays shallow (Stripe allows four levels): the default card for its expiry, discounts for MRR and their end.
-    const c = await this.call<{ id: string; email: string | null; name: string | null; created: number; deleted?: boolean; invoice_settings?: { default_payment_method?: string | RawPaymentMethod | null } }>(
+    const c = await this.call<RawCustomer>(
       "GET",
       `/customers/${encodeURIComponent(id)}`,
       { expand: ["invoice_settings.default_payment_method"] },
@@ -211,7 +235,7 @@ export class RestStripe implements StripeApi {
     if (c.deleted) throw new StripeError("This customer was deleted in Stripe.", 404);
     // Product names are read separately (data.items.data.price.product would be five levels).
     const subs = await this.call<{ data: RawSub[] }>("GET", "/subscriptions", { customer: id, status: "all", limit: 20, expand: ["data.discounts", "data.default_payment_method"] });
-    const live = subs.data.filter((s) => ["active", "trialing", "past_due"].includes(s.status));
+    const live = subs.data.filter((s) => LIVE.includes(s.status));
     const productIds = [...new Set(live.map((s) => s.items.data[0]?.price.product).filter((p): p is string => typeof p === "string"))].slice(0, 5);
     const names: Record<string, string> = {};
     for (const pid of productIds) {
@@ -225,6 +249,43 @@ export class RestStripe implements StripeApi {
       createdAt: new Date(c.created * 1000),
       subscriptions: live.map((s) => toSubscriptionInfo(s, names)),
       card: cardOf(c.invoice_settings?.default_payment_method) ?? cardOf(live[0]?.default_payment_method),
+    };
+  }
+
+  async listCustomers(startingAfter: string | null, limit = 100, products: Map<string, string> = new Map()): Promise<CustomerPage> {
+    // Expand paths stay at four segments or fewer, counting the list's own `data` (Stripe allows four levels).
+    // customer.subscriptions holds the subscriptions that are not canceled; API 2025-03-31.basil: `discounts` plural.
+    const page = await this.call<{
+      data: (RawCustomer & { subscriptions?: { data?: RawSub[] } })[];
+      has_more: boolean;
+    }>("GET", "/customers", {
+      limit,
+      ...(startingAfter ? { starting_after: startingAfter } : {}),
+      expand: ["data.subscriptions", "data.invoice_settings.default_payment_method", "data.subscriptions.data.discounts", "data.subscriptions.data.default_payment_method"],
+    });
+    const live = (c: { subscriptions?: { data?: RawSub[] } }) => (c.subscriptions?.data ?? []).filter((s) => LIVE.includes(s.status));
+    const wanted = [...new Set(page.data.flatMap((c) => live(c).map((s) => s.items.data[0]?.price.product)).filter((p): p is string => typeof p === "string" && !products.has(p)))];
+    for (let i = 0; i < wanted.length; i += 100) {
+      const list = await this.call<{ data: { id: string; name?: string }[] }>("GET", "/products", { ids: wanted.slice(i, i + 100), limit: 100 }).catch(() => ({ data: [] }));
+      for (const p of list.data) if (p.name) products.set(p.id, p.name);
+    }
+    const names = Object.fromEntries(products);
+    return {
+      customers: page.data
+        .filter((c) => !c.deleted)
+        .map((c) => {
+          const subs = live(c);
+          return {
+            id: c.id,
+            email: c.email,
+            name: c.name,
+            createdAt: new Date(c.created * 1000),
+            subscriptions: subs.map((s) => toSubscriptionInfo(s, names)),
+            card: cardOf(c.invoice_settings?.default_payment_method) ?? cardOf(subs[0]?.default_payment_method),
+          };
+        }),
+      hasMore: page.has_more,
+      lastId: page.data.at(-1)?.id ?? null,
     };
   }
 
@@ -373,6 +434,10 @@ export class DemoStripe implements StripeApi {
       ],
       card: { expMonth: 12, expYear: new Date().getUTCFullYear() + 2 },
     };
+  }
+  async listCustomers(): Promise<CustomerPage> {
+    this.calls.push("list customers");
+    return { customers: [], hasMore: false, lastId: null };
   }
   async applyDiscount(subId: string, p: number, m: number) {
     this.calls.push(`discount ${subId} ${p}% ${m}mo`);

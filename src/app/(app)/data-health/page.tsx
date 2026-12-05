@@ -1,14 +1,14 @@
 import { CircleCheck, CircleX, Inbox, TriangleAlert, Webhook } from "lucide-react";
 import Link from "next/link";
-import { ReplayButton } from "@/components/platform-forms";
+import { ReplayButton, StripeImportButtons } from "@/components/platform-forms";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { DataTable } from "@/components/ui/data-table";
 import { Pager } from "@/components/ui/pager";
 import { Notice, Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { replayedEvent, setupChecks, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
-import { fmtDateTime, integer } from "@/lib/format";
+import { replayedEvent, setupChecks, stripeImportData, webhookLog, WEBHOOK_FILTERS, type CheckStatus } from "@/lib/data";
+import { fmtDateTime, integer, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +31,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
   const v = await requireViewer();
   const sp = await searchParams;
   const status = (WEBHOOK_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status! : "all";
-  const [checks, log, replayed] = await Promise.all([setupChecks(), webhookLog(status, Number(sp.page) || 1), sp.replayed ? replayedEvent(Number(sp.replayed)) : null]);
+  const [checks, log, replayed, imp] = await Promise.all([setupChecks(), webhookLog(status, Number(sp.page) || 1), sp.replayed ? replayedEvent(Number(sp.replayed)) : null, stripeImportData()]);
   const problems = checks.filter((c) => c.status !== "ok").length;
   const now = new Date();
   const href = (s: string, p = 1) => {
@@ -93,6 +93,27 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
               );
             })}
           </ul>
+        </Panel>
+
+        <Panel id="import" className="scroll-mt-6" data-testid="stripe-import">
+          <PanelHeader
+            title="Stripe customer import"
+            description="Every Stripe customer with a live subscription, with plan, MRR, card expiry, pause and discount: the at-risk list and the lifecycle emails cover them all, not only customers seen in a cancel flow or a failed payment. A full pass runs daily from the scheduled job, 1,000 customers per run; webhooks keep it current in between."
+          />
+          <div className="grid gap-3 px-5 pb-5 text-[13.5px] text-fg-2">
+            <p data-testid="import-status">
+              {!imp.connected
+                ? "Waiting for the Stripe key (Connections)."
+                : imp.inProgress
+                  ? `Import in progress: ${integer(imp.synced)} customers so far.`
+                  : imp.lastFullAt
+                    ? `Last full pass ${relativeTime(imp.lastFullAt)}: ${integer(imp.synced)} customers with a subscription.`
+                    : "Not imported yet."}{" "}
+              {integer(imp.customers)} customers known in this workspace.
+              {imp.lastError ? <span className="mt-1 block text-bad">Last run failed: {imp.lastError}</span> : null}
+            </p>
+            {imp.canEdit && imp.connected ? <StripeImportButtons /> : null}
+          </div>
         </Panel>
 
         <Panel id="events" className="scroll-mt-6">

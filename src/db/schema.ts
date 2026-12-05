@@ -215,7 +215,7 @@ export const flows = pgTable(
   (t) => [index("flows_ws_idx").on(t.workspaceId)],
 );
 
-/** Customers seen through a cancel flow or a Stripe webhook. */
+/** Stripe customers: imported (src/lib/retention/sync.ts), or seen through a cancel flow or a Stripe webhook. */
 export const customers = pgTable(
   "customers",
   {

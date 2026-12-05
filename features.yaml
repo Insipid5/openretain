@@ -230,18 +230,21 @@ features:
       - {path: e2e/demo.spec.ts, pattern: "why churn changed ranks drivers"}
   - id: at-risk
     title: At-risk customers
-    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer); every customer at risk listed by score, 50 a page, and the score on every customer page"
+    claim: "a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page"
     status: shipped
     evidence:
       - {path: src/lib/retention/risk.ts, pattern: "export function riskScore"}
       - {path: "src/app/(app)/customers/page.tsx", pattern: "Customers at risk"}
       - {path: src/lib/stripe.ts, pattern: "invoice_settings.default_payment_method"}
+      - {path: src/lib/retention/sync.ts, pattern: "export async function syncStripeCustomers"}
+      - {path: src/app/api/cron/route.ts, pattern: "runStripeSyncs"}
     tests:
       - {path: tests/risk.test.ts, pattern: "adds up the signals"}
+      - {path: tests/platform.integration.test.ts, pattern: "pages through every customer, a batch per run"}
       - {path: e2e/demo.spec.ts, pattern: "at-risk customers are listed"}
   - id: lifecycle-emails
     title: Card-expiry, pause-ending and win-back emails
-    claim: "an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount); each sent once by the scheduled job and logged on the timeline"
+    claim: "an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline"
     status: shipped
     evidence:
       - {path: src/lib/retention/service.ts, pattern: "export async function runLifecycle"}
@@ -249,6 +252,7 @@ features:
       - {path: src/app/api/cron/route.ts, pattern: "runLifecycle"}
     tests:
       - {path: tests/lifecycle.integration.test.ts, pattern: "sends each email once, only when due"}
+      - {path: tests/lifecycle.integration.test.ts, pattern: "an unsubscribe link stops every later win-back email"}
       - {path: tests/lifecycle.test.ts, pattern: "wins back N days after the cancellation"}
       - {path: tests/stripe-client.test.ts, pattern: "opens a comeback Checkout"}
   - id: react-component

@@ -16,6 +16,7 @@ import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { getSettings, secretFor } from "@/lib/retention/service";
+import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
 import { probabilityBest, seeded } from "@/lib/retention/bandit";
 import { riskScore, type Risk } from "@/lib/retention/risk";
 import { explainChange } from "@/lib/retention/why";
@@ -659,12 +660,29 @@ function eventTypesCheck(seen: string[], anyEvent: boolean): SetupCheck {
   };
 }
 
+/** The Stripe customer import: the at-risk list and the lifecycle emails only know the customers it brought in. */
+function importCheck(demo: boolean, keySaved: boolean, row: Awaited<ReturnType<typeof stripeSyncState>>): SetupCheck {
+  const base = { id: "stripe-sync", label: "Customer import" };
+  if (demo) return { ...base, status: "ok", detail: "Every Stripe customer with a subscription is imported; the last pass finished 3 hours ago." };
+  if (!keySaved) return { ...base, status: "warn", detail: "Waits for the Stripe key. Until then only customers seen in a cancel flow or a failed payment are known.", fix: { href: "/connections", label: "Connect Stripe" } };
+  if (row?.lastError) return { ...base, status: "bad", detail: `The last run failed: ${row.lastError}`, fix: { href: "/data-health#import", label: "Sync now" } };
+  if (!row?.lastFullAt)
+    return {
+      ...base,
+      status: "warn",
+      detail: row?.cursor ? `First import in progress: ${row.customersSynced} customers so far.` : "Not imported yet: it runs with the scheduled job (/api/cron), or press Sync now.",
+      fix: { href: "/data-health#import", label: "Sync now" },
+    };
+  const late = Date.now() - row.lastFullAt.getTime() > 2 * RESYNC_AFTER_MS;
+  return { ...base, status: late ? "warn" : "ok", detail: `Last full pass ${relativeTime(row.lastFullAt)}.${late ? " Check that the scheduled job runs." : " Runs again daily."}` };
+}
+
 /** Setup checks for Data health: what is missing for emails, webhooks and the cancel flow to work, each with where to fix it. */
 export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
   const v = await requireViewer();
   const db = await getDb();
   const demo = v.kind === "demo";
-  const [stripe, last, [embed], [failed], seenTypes] = await Promise.all([
+  const [stripe, last, [embed], [failed], seenTypes, sync] = await Promise.all([
     connectionView(v.workspaceId, "stripe"),
     lastWebhookAt(v.workspaceId),
     db
@@ -679,6 +697,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       .selectDistinct({ type: stripeEvents.type })
       .from(stripeEvents)
       .where(and(eq(stripeEvents.workspaceId, v.workspaceId), gte(stripeEvents.receivedAt, since(90)))),
+    stripeSyncState(v.workspaceId),
   ]);
   const env_ = (ok: boolean) => (demo ? true : ok);
   let mail: { status: CheckStatus; detail: string };
@@ -743,6 +762,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       fix: ageH !== null && ageH < 72 ? undefined : { href: "/install", label: "Webhook endpoint" },
     },
     eventTypesCheck(demo ? [...WEBHOOK_EVENT_TYPES] : seenTypes.map((r) => r.type), last !== null),
+    importCheck(demo, stripeKey, sync),
     {
       id: "failed-events",
       label: "Failed events",
@@ -761,6 +781,28 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       fix: embedDays !== null && embedDays <= 30 ? undefined : { href: "/install", label: "Install the button" },
     },
   ];
+});
+
+/** Data health: the Stripe customer import (last full pass, a pass in progress, the last error) and the customer count. */
+export const stripeImportData = cache(async () => {
+  const v = await requireViewer();
+  const db = await getDb();
+  const [[count], stripe] = await Promise.all([db.select({ n: sql<number>`count(*)::int` }).from(customers).where(eq(customers.workspaceId, v.workspaceId)), connectionView(v.workspaceId, "stripe")]);
+  if (v.kind === "demo") {
+    const at = new Date(Date.now() - 3 * 3_600_000);
+    return { connected: true, lastFullAt: at, lastRunAt: at, inProgress: false, synced: count?.n ?? 0, lastError: null as string | null, customers: count?.n ?? 0, canEdit: false };
+  }
+  const row = await stripeSyncState(v.workspaceId);
+  return {
+    connected: stripe.savedSecrets.includes("secretKey"),
+    lastFullAt: row?.lastFullAt ?? null,
+    lastRunAt: row?.lastRunAt ?? null,
+    inProgress: Boolean(row?.cursor),
+    synced: row?.customersSynced ?? 0,
+    lastError: row?.lastError ?? null,
+    customers: count?.n ?? 0,
+    canEdit: v.canEdit,
+  };
 });
 
 /** The demo has no accounts: what the opt-ins of a team look like. */

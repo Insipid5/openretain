@@ -1,9 +1,19 @@
 "use client";
 
-import { KeyRound, RotateCcw, Send } from "lucide-react";
+import { KeyRound, RefreshCw, RotateCcw, Send, ShieldCheck } from "lucide-react";
 import { useActionState } from "react";
 import type { ActionState } from "@/app/actions";
-import { createApiTokenAction, replayEventAction, revokeApiTokenAction, saveAlertRulesAction, saveMyNotificationsAction, sendTestDigestAction, type TokenState } from "@/app/platform-actions";
+import {
+  checkStripeKeyAction,
+  createApiTokenAction,
+  replayEventAction,
+  revokeApiTokenAction,
+  saveAlertRulesAction,
+  saveMyNotificationsAction,
+  sendTestDigestAction,
+  syncStripeNowAction,
+  type TokenState,
+} from "@/app/platform-actions";
 import { FormMessage } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 import { CodeBox } from "@/components/ui/code-box";
@@ -200,5 +210,29 @@ export function ReplayButton({ id, type, status }: { id: number; type: string; s
         </span>
       ) : null}
     </form>
+  );
+}
+
+/** Data health: start the Stripe customer import now, and check the restricted key's permissions. */
+export function StripeImportButtons() {
+  const [syncState, sync, syncing] = useActionState<ActionState, FormData>(syncStripeNowAction, {});
+  const [keyState, check, checking] = useActionState<ActionState, FormData>(checkStripeKeyAction, {});
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap gap-2">
+        <form action={sync} data-form="stripe-sync">
+          <Button type="submit" variant="quiet" size="sm" disabled={syncing}>
+            <RefreshCw aria-hidden /> {syncing ? "Importing…" : "Sync now"}
+          </Button>
+        </form>
+        <form action={check} data-form="stripe-key-check">
+          <Button type="submit" variant="quiet" size="sm" disabled={checking}>
+            <ShieldCheck aria-hidden /> {checking ? "Checking…" : "Check the key"}
+          </Button>
+        </form>
+      </div>
+      <FormMessage state={syncState} />
+      <FormMessage state={keyState} />
+    </div>
   );
 }

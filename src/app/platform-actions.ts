@@ -13,6 +13,9 @@ import { ALERT_DEFAULTS } from "@/lib/notify/alerts";
 import { sendTestDigest } from "@/lib/notify/send";
 import { getSettings } from "@/lib/retention/service";
 import { replayStripeEvent, ReplayError } from "@/lib/retention/webhook-log";
+import { requestStripeSync, syncStripeCustomers } from "@/lib/retention/sync";
+import { connectionSecrets } from "@/lib/connections";
+import { RestStripe } from "@/lib/stripe";
 import type { ActionState } from "./actions";
 
 function fail(err: unknown): ActionState {
@@ -150,4 +153,40 @@ export async function replayEventAction(_: ActionState, form: FormData): Promise
   const status = String(form.get("status") ?? "");
   const q = new URLSearchParams({ ...(/^(failed|processed|ignored)$/.test(status) ? { status } : {}), replayed: String(id) });
   redirect(`/data-health?${q.toString()}#events`);
+}
+
+/* ------------------------------------------------------------------------------------------------ Stripe import and key */
+
+/** Data health > Sync now: starts a new pass of the customer import and runs its first pages right away. Admins only. */
+export async function syncStripeNowAction(_: ActionState, _form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    await requestStripeSync(v.workspaceId);
+    const r = await syncStripeCustomers(v.workspaceId, { maxPages: 3 });
+    await audit(v, "stripe.sync", `${r.status}: ${r.written} customers`);
+    revalidatePath("/data-health");
+    if (r.status === "error" || r.status === "skipped") return { error: r.message };
+    return { ok: true, message: r.message };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Data health > Check the key: one cheap read per permission the restricted key needs; names the missing ones. */
+export async function checkStripeKeyAction(_: ActionState, _form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const key = (await connectionSecrets(v.workspaceId, "stripe")).secretKey;
+    if (!key) return { error: "No Stripe key is saved yet. Add one under Connections." };
+    const checks = await new RestStripe(key).checkPermissions();
+    const missing = checks.filter((c) => c.ok === false).map((c) => `${c.resource} (${c.access})`);
+    const unknown = checks.filter((c) => c.ok === null).map((c) => c.resource);
+    if (missing.length) return { error: `The key is missing: ${missing.join(", ")}. Edit the restricted key in Stripe and add them.${unknown.length ? ` Could not check: ${unknown.join(", ")}.` : ""}` };
+    return {
+      ok: true,
+      message: `The key can read everything OpenRetain needs${unknown.length ? ` (could not check ${unknown.join(", ")})` : ""}. Write access is checked by Stripe the first time an offer or link uses it.`,
+    };
+  } catch (err) {
+    return fail(err);
+  }
 }
