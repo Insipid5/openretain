@@ -104,3 +104,37 @@ test("the webhook signing secret cannot be saved without the API key (v2 review 
   await expect(form.locator("[data-saved-secret]")).toHaveCount(0);
   await expect(form.getByLabel("Restricted API key")).toBeVisible();
 });
+
+test("a read-only Stripe key alone runs the read features and switches the write features off, and says so", async ({ page }) => {
+  await signInToOverview(page);
+  // The seeded workspace has a write key: every feature is on.
+  await page.goto("/connections");
+  const features = page.getByTestId("stripe-features");
+  await expect(features).toHaveAttribute("data-access", "write");
+  await expect(features.locator('[data-on="true"]')).toHaveCount(6);
+  // A workspace of its own with only the read-only key.
+  await page.goto("/settings");
+  const name = `Read only ${Date.now() % 100000}`;
+  await page.locator('[data-form="workspace"]').getByLabel("Name").fill(name);
+  await page.getByRole("button", { name: "Add workspace" }).click();
+  await expect(page.getByText(`Created ${name}`)).toBeVisible();
+  await page.goto("/connections");
+  const switcher = page.getByTestId("workspace-switcher");
+  await switcher.getByLabel("Workspace").selectOption({ label: name });
+  await switcher.getByRole("button", { name: "Switch" }).click();
+  await expect(page.getByTestId("workspace-card")).toContainText(name);
+  const form = page.locator('[data-form="connect-stripe"]');
+  await form.getByLabel("Read-only restricted key").fill("rk_test_e2eReadOnlyKey12345");
+  await form.getByLabel("Webhook signing secret").fill("whsec_e2eReadOnlySecret123");
+  await form.getByRole("button", { name: /onnect Stripe/ }).click();
+  await expect(form.getByRole("status")).toContainText("Saved");
+  await page.reload();
+  await expect(page.getByTestId("stripe-features")).toHaveAttribute("data-access", "read");
+  await expect(page.locator('[data-feature="import"]')).toContainText("On");
+  await expect(page.locator('[data-feature="cancel"]')).toContainText("Off: needs the write key");
+  await page.goto("/safety");
+  await expect(page.getByTestId("safety-key-off")).toContainText("Only a read-only Stripe key is saved");
+  await page.goto("/data-health");
+  await expect(page.locator('[data-check="stripe-key"]')).toHaveAttribute("data-status", "warn");
+  await expect(page.locator('[data-check="stripe-key"]')).toContainText("Read-only key only");
+});
