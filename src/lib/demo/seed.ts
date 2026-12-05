@@ -30,8 +30,33 @@ function prng(seed: number) {
   };
 }
 
-const FIRST = ["Maya", "Liam", "Sofia", "Noah", "Ava", "Lucas", "Emma", "Mateo", "Chloe", "Leo", "Nora", "Ethan", "Ines", "Jonas", "Lea", "Omar", "Priya", "Tom", "Zoe", "Felix", "Hana", "Ivan", "Julia", "Kai"];
-const LAST = ["Fischer", "Patel", "Novak", "Garcia", "Kim", "Silva", "Meyer", "Rossi", "Jensen", "Murphy", "Costa", "Nguyen", "Weber", "Dubois", "Moreau", "Kowalski", "Haddad", "Ito", "Larsen", "Brooks"];
+/*
+ * 80 first and 127 last names (127 is prime), combined so every one of the 10,000 demo customers has a different
+ * full name: customer i = q·80 + r gets first name r and last name (q·561 + 7r) mod 127, which is one-to-one for
+ * q < 127 because 561 and 127 share no factor.
+ */
+const FIRST = [
+  "Maya", "Liam", "Sofia", "Noah", "Ava", "Lucas", "Emma", "Mateo", "Chloe", "Leo", "Nora", "Ethan", "Ines", "Jonas", "Lea", "Omar",
+  "Priya", "Tom", "Zoe", "Felix", "Hana", "Ivan", "Julia", "Kai", "Amara", "Bruno", "Carmen", "Dario", "Elif", "Farid", "Greta", "Hugo",
+  "Ingrid", "Jamal", "Keiko", "Lars", "Mina", "Nikolai", "Olga", "Pablo", "Quinn", "Rosa", "Samir", "Tara", "Umar", "Vera", "Wen", "Ximena",
+  "Yusuf", "Zara", "Anika", "Ben", "Clara", "Diego", "Esme", "Finn", "Gabriel", "Helena", "Isaac", "Jana", "Kofi", "Lina", "Marco", "Nadia",
+  "Oscar", "Paula", "Rafael", "Selin", "Theo", "Uma", "Viktor", "Willa", "Yara", "Aiden", "Bea", "Cyrus", "Daria", "Emil", "Freya", "Goran",
+];
+const LAST = [
+  "Fischer", "Patel", "Novak", "Garcia", "Kim", "Silva", "Meyer", "Rossi", "Jensen", "Murphy", "Costa", "Nguyen", "Weber", "Dubois", "Moreau", "Kowalski",
+  "Haddad", "Ito", "Larsen", "Brooks", "Abara", "Bauer", "Castillo", "Demir", "Eriksen", "Ferreira", "Gallo", "Hoffmann", "Iqbal", "Jovanovic", "Kaur", "Lindqvist",
+  "Mendes", "Nakamura", "Okafor", "Petrov", "Quinlan", "Romero", "Schmidt", "Tanaka", "Ueda", "Varga", "Walsh", "Xu", "Yilmaz", "Zimmermann", "Adeyemi", "Becker",
+  "Chen", "Dalton", "Esposito", "Fontaine", "Gupta", "Horvat", "Ibrahim", "Jakobsen", "Keller", "Lopez", "Mancini", "Nielsen", "Ortiz", "Popescu", "Reyes", "Sato",
+  "Torres", "Ulrich", "Vasquez", "Wagner", "Yamamoto", "Zhang", "Andersen", "Bianchi", "Carvalho", "Dimitrov", "Engel", "Fuchs", "Gonzalez", "Hansen", "Ivanova", "Jung",
+  "Kovac", "Lehmann", "Moretti", "Nowak", "Olsen", "Park", "Ramos", "Schulz", "Takahashi", "Vogel", "Wolf", "Young", "Ali", "Berg", "Cruz", "Dahl",
+  "Evans", "Flores", "Graham", "Hughes", "Ikeda", "Jones", "Khan", "Lambert", "Martin", "Navarro", "O'Brien", "Perez", "Richter", "Santos", "Sharma", "Svensson",
+  "Tran", "Vidal", "Watanabe", "Zielinski", "Aydin", "Barros", "Conti", "Duarte", "Ekström", "Farouk", "Grant", "Holm", "Ishikawa", "Juarez", "Kruger",
+];
+export function demoName(i: number): { first: string; last: string } {
+  const q = Math.floor(i / FIRST.length);
+  const r = i % FIRST.length;
+  return { first: FIRST[r]!, last: LAST[(q * (7 * FIRST.length + 1) + 7 * r) % LAST.length]! };
+}
 const CO = ["northwind", "lumen", "brightpath", "fieldnote", "harborlabs", "pinecone", "quartz", "tidewater", "orbit", "maple", "copperline", "sundial", "atlas", "ember", "kitebase", "foxglove"];
 
 const PLANS = [
@@ -203,6 +228,9 @@ export interface DemoPerson {
   pauseResumesAt: Date | null;
   discountEndsAt: Date | null;
   canceledAt: Date | null;
+  /** A recent move to a cheaper plan, and the plan it came from. */
+  downgradedAt?: Date | null;
+  downgradedFrom?: string | null;
 }
 
 export interface DemoSession {
@@ -236,8 +264,7 @@ export function demoData(today: Date) {
 
   const people: DemoPerson[] = Array.from({ length: DEMO_CUSTOMERS }, (_, i) => {
     const plan = PLANS[i % 7 === 0 ? 4 : i % 5 === 0 ? 3 : i % 4 === 0 ? 2 : i % 3 === 0 ? 0 : 1]!;
-    const first = FIRST[i % FIRST.length]!;
-    const last = LAST[(i * 7) % LAST.length]!;
+    const { first, last } = demoName(i);
     const eur = i % 5 === 2;
     // About 20% predate the window; the rest sign up during it, more each month (the demo SaaS is growing).
     const joinsLater = rnd() < 0.8;
@@ -252,7 +279,7 @@ export function demoData(today: Date) {
     return {
       stripeId: `cus_demo${String(1000 + i)}`,
       name: `${first} ${last}`,
-      email: i < 48 ? `${first.toLowerCase()}@${co}.${eur ? "de" : "com"}` : `${first.toLowerCase()}.${last.toLowerCase()}${i}@${co}.${eur ? "de" : "com"}`,
+      email: i < 48 ? `${first.toLowerCase()}@${co}.${eur ? "de" : "com"}` : `${first.toLowerCase()}.${last.toLowerCase().replace(/[^a-z]/g, "")}${i}@${co}.${eur ? "de" : "com"}`,
       plan: plan.name,
       priceId: plan.priceId,
       interval: plan.interval,
@@ -418,7 +445,45 @@ export function demoData(today: Date) {
       p.pauseResumesAt = null;
     }
   }
+  addRiskMix(people, finalSessions, today);
   return { people, sessions: finalSessions, payments: finalPayments };
+}
+
+/**
+ * The signals a real customer base has besides cancel clicks, with their own random stream so the rest of the
+ * demo stays as it was: about half the failing payments are on a card that has since expired, about 3% of other
+ * active customers have a card that expired in the last two months (the next renewal will fail), a few percent
+ * moved to a cheaper plan in the last three months, more often those who clicked Cancel recently and stayed.
+ * Together with failed payments and cancel attempts this puts roughly 4% of active customers at risk, in a mix
+ * of patterns.
+ */
+function addRiskMix(people: DemoPerson[], sessions: DemoSession[], today: Date) {
+  const recentStay = new Set(sessions.filter((s) => s.outcome !== "canceled" && s.offerKind !== "discount" && today.getTime() - s.startedAt.getTime() < 55 * DAY).map((s) => s.person));
+  const rnd = prng(97);
+  const month = (ago: number) => {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - ago, 1));
+    return { m: d.getUTCMonth() + 1, y: d.getUTCFullYear() };
+  };
+  const cheaper: Record<string, (typeof PLANS)[number]> = { price_business_m: PLANS[1], price_team_m: PLANS[0], price_business_y: PLANS[3] };
+  for (const p of people) {
+    if (p.status === "canceled") continue;
+    const r = rnd();
+    const old = today.getTime() - p.customerSince.getTime() > 120 * DAY;
+    if ((p.status === "past_due" && r < 0.5) || (p.status === "active" && old && r < 0.03)) {
+      const e = month(1 + Math.floor(rnd() * 2));
+      p.cardExpMonth = e.m;
+      p.cardExpYear = e.y;
+    }
+    const to = cheaper[p.priceId];
+    const i = people.indexOf(p);
+    if (to && (old || recentStay.has(i)) && rnd() < (recentStay.has(i) ? 0.6 : 0.03)) {
+      p.downgradedAt = new Date(today.getTime() - (2 + Math.floor(rnd() * 80)) * DAY - 6 * 3600_000);
+      p.downgradedFrom = p.plan;
+      p.plan = to.name;
+      p.priceId = to.priceId;
+      p.mrrCents = p.currency === "EUR" ? Math.round((to.cents * 0.93) / 100) * 100 : to.cents;
+    }
+  }
 }
 
 async function wipe(db: Db, workspaceId: number) {
@@ -499,6 +564,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       evs.push({ person: i, type: "card_updated", detail: "New card added after the expiry reminder", at: new Date(today.getTime() - ((i * 7) % 58) * DAY - 3 * 3600_000) });
     }
     if (x.winbackSentAt) evs.push({ person: i, type: "winback_email", detail: brand(lc.winback.subject), at: x.winbackSentAt });
+    if (p.downgradedAt) evs.push({ person: i, type: "downgraded", detail: `Moved from ${p.downgradedFrom} to ${p.plan}`, amountCents: p.mrrCents, currency: p.currency, at: p.downgradedAt });
   });
 
   const fl = demoFlows();

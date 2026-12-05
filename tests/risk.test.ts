@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { riskScore, type RiskInput } from "@/lib/retention/risk";
+import { AT_RISK, riskScore, type RiskInput } from "@/lib/retention/risk";
 
 const DAY = 86_400_000;
 const now = new Date("2026-12-04T12:00:00Z");
@@ -24,17 +24,18 @@ describe("at-risk score", () => {
   it("adds up the signals with their reasons, biggest first", () => {
     const r = riskScore({ ...base, openFailedPayments: 1, cardExpMonth: 12, cardExpYear: 2026 }, now);
     expect(r.score).toBe(55);
-    expect(r.level).toBe("high");
+    expect(r.level).toBe("medium");
+    expect(riskScore({ ...base, openFailedPayments: 1, cardExpMonth: 10, cardExpYear: 2026 }, now)).toMatchObject({ score: 70, level: "high" });
     expect(r.reasons.map((x) => x.key)).toEqual(["payment", "card"]);
     expect(r.reasons[1]!.label).toBe("Card expires Dec 31");
   });
 
   it("flags an expired card, a pause or a discount that ends soon, a recent cancel attempt, a downgrade and low tenure", () => {
-    expect(riskScore({ ...base, cardExpMonth: 10, cardExpYear: 2026 }, now).reasons[0]).toMatchObject({ key: "card", points: 25 });
-    expect(riskScore({ ...base, pauseResumesAt: new Date(now.getTime() + 5 * DAY) }, now).reasons[0]).toMatchObject({ key: "pause", points: 20 });
+    expect(riskScore({ ...base, cardExpMonth: 10, cardExpYear: 2026 }, now).reasons[0]).toMatchObject({ key: "card", points: 30 });
+    expect(riskScore({ ...base, pauseResumesAt: new Date(now.getTime() + 5 * DAY) }, now).reasons[0]).toMatchObject({ key: "pause", points: 15 });
     expect(riskScore({ ...base, pauseResumesAt: new Date(now.getTime() + 40 * DAY) }, now).score).toBe(0);
     const kept = riskScore({ ...base, discountEndsAt: new Date(now.getTime() + 10 * DAY), lastAttempt: { at: new Date(now.getTime() - 80 * DAY), outcome: "saved", offerKind: "discount" } }, now);
-    expect(kept.reasons).toEqual([{ key: "discount", label: "Kept by a discount that ends Dec 14", points: 25 }]);
+    expect(kept.reasons).toEqual([{ key: "discount", label: "Kept by a discount that ends Dec 14", points: 20 }]);
     expect(riskScore({ ...base, discountEndsAt: new Date(now.getTime() + 10 * DAY) }, now).score).toBe(10);
     expect(riskScore({ ...base, lastAttempt: { at: new Date(now.getTime() - 12 * DAY), outcome: "abandoned", offerKind: null } }, now).reasons[0]!.label).toBe("Tried to cancel 12 days ago");
     expect(riskScore({ ...base, lastAttempt: { at: new Date(now.getTime() - 90 * DAY), outcome: "saved", offerKind: "pause" } }, now).score).toBe(0);
@@ -58,6 +59,27 @@ describe("at-risk score", () => {
       now,
     );
     expect(r.score).toBe(100);
-    expect(r.reasons).toHaveLength(7);
+    // The attempt that won the discount is the discount signal: not counted twice.
+    expect(r.reasons.map((x) => x.key)).toEqual(["payment", "card", "discount", "pause", "downgrade", "tenure"]);
+  });
+
+  it("needs a strong signal or two weak ones to call a customer at risk", () => {
+    const weak = [
+      { customerSince: new Date(now.getTime() - 9 * DAY) },
+      { discountEndsAt: new Date(now.getTime() + 10 * DAY) },
+      { cardExpMonth: 12, cardExpYear: 2026 },
+      { pauseResumesAt: new Date(now.getTime() + 5 * DAY) },
+      { lastAttempt: { at: new Date(now.getTime() - 12 * DAY), outcome: "abandoned", offerKind: null } },
+      { downgradedAt: new Date(now.getTime() - 20 * DAY) },
+      { discountEndsAt: new Date(now.getTime() + 10 * DAY), lastAttempt: { at: new Date(now.getTime() - 20 * DAY), outcome: "saved", offerKind: "discount" } },
+    ] satisfies Partial<RiskInput>[];
+    for (const w of weak) {
+      const r = riskScore({ ...base, ...w }, now);
+      expect(r.score).toBeLessThan(AT_RISK);
+      expect(r.level).toBe("low");
+    }
+    expect(riskScore({ ...base, openFailedPayments: 1 }, now).level).toBe("medium");
+    expect(riskScore({ ...base, cardExpMonth: 10, cardExpYear: 2026 }, now).level).toBe("medium");
+    expect(riskScore({ ...base, downgradedAt: new Date(now.getTime() - 20 * DAY), lastAttempt: { at: new Date(now.getTime() - 12 * DAY), outcome: "abandoned", offerKind: null } }, now)).toMatchObject({ score: 30, level: "medium" });
   });
 });
