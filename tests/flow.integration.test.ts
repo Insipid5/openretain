@@ -113,10 +113,22 @@ describe("cancel flow", () => {
 
   it("goes straight to the confirmation when the answer has no offer, and cancels", async () => {
     const id = await start("cus_test67890");
-    expect(await svc.answer(id, "other", "")).toBeNull();
     await expect(svc.answer(id, "not-an-answer", "")).rejects.toThrow(/Pick one/);
+    expect(await svc.answer(id, "other", "")).toBeNull();
     await svc.confirmCancel(id);
     expect((await svc.loadSession(id))!.session.outcome).toBe("canceled");
+  });
+
+  it("keeps the first answer: answering again returns the offer already chosen (v2 review P2 12)", async () => {
+    const id = await start("cus_again12345");
+    expect(await svc.answer(id, "other", "first")).toBeNull();
+    // "Too expensive" would show a discount, but the session already has its answer.
+    expect(await svc.answer(id, "price", "second")).toBeNull();
+    expect((await svc.loadSession(id))!.session).toMatchObject({ reasonId: "other", feedback: "first", offerShown: false });
+    const id2 = await start("cus_again67890");
+    const first = await svc.answer(id2, "price", "", () => 0.001);
+    for (const r of [0.999, 0.5, 0.001]) expect((await svc.answer(id2, "price", "", () => r))?.id).toBe(first?.id);
+    expect((await svc.answer(id2, "other", ""))?.id).toBe(first?.id);
   });
 
   it("previews never touch Stripe and are marked as tests", async () => {

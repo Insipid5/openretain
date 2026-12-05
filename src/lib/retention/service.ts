@@ -261,6 +261,9 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
   const { session, content } = await openSession(sessionId);
   const reason = content.reasons.find((r) => r.id === reasonId);
   if (!reason) throw new FlowError("Pick one of the answers.");
+  // One answer per session: answering again (a reload, a second tab) gets the offer already chosen, so a customer
+  // cannot try every answer for the best offer or re-roll an adaptive one. Previews may be answered again.
+  if (session.reasonId && !isPreview(sessionId)) return session.offerShown && session.offerId ? content.offers.find((o) => o.id === session.offerId) ?? null : null;
   const text = feedback.trim().slice(0, 2000) || null;
   let offer: Offer | null;
   if (reason.offerId === ADAPTIVE) {
