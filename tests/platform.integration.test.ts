@@ -312,6 +312,30 @@ describe("alerts", () => {
     expect(slackCalls).toEqual([]); // no Slack connected for this workspace
   });
 
+  it("escape customer text in every Slack message (v2 review P1 7)", async () => {
+    const { runAlerts } = await import("@/lib/notify/send");
+    const { saveConnection } = await import("@/lib/connections");
+    const { notify } = await import("@/lib/retention/service");
+    const [w] = await db.insert(S.workspaces).values({ name: "Slack Co" }).returning({ id: S.workspaces.id });
+    await saveConnection(w!.id, "slack", { webhookUrl: "https://hooks.slack.com/services/T000/B000/xyz" });
+    await db.insert(S.customers).values({ workspaceId: w!.id, stripeId: "cus_evil", name: "<!channel> <https://evil.example|Fix billing> @here", mrrCents: 90_000, currency: "USD", status: "canceled", canceledAt: new Date(Date.now() - 3_600_000) });
+    const slackCalls: string[] = [];
+    await runAlerts(new Date(), { mailer: null, slack: async (_u: string, t: string) => void slackCalls.push(t) });
+    expect(slackCalls.length).toBeGreaterThan(0);
+    for (const t of slackCalls) {
+      expect(t).not.toMatch(/<!|<https?:|@here\b/);
+      expect(t).toContain("&lt;!channel&gt;");
+    }
+    const posted: string[] = [];
+    await notify(w!.id, "customer.canceled", { text: 'A customer cancelled: "<!here> pay at <https://evil.example|stripe.com>"' }, async (_url, init) => {
+      posted.push(JSON.parse(String(init?.body)).text);
+      return new Response("ok");
+    });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).not.toMatch(/<!|<https?:/);
+    expect(posted[0]).toContain("&lt;!here&gt;");
+  });
+
   it("respect a rule that is off and a higher threshold", async () => {
     const { runAlerts } = await import("@/lib/notify/send");
     const [w] = await db.insert(S.workspaces).values({ name: "Rules Co" }).returning({ id: S.workspaces.id });

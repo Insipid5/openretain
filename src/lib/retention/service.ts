@@ -6,7 +6,8 @@ import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, ret
 import { appSecret, env } from "@/lib/env";
 import { connectionSecrets } from "@/lib/connections";
 import { getMailer, type Mailer } from "@/lib/mail";
-import { safeFetch } from "@/lib/outbound";
+import { safeFetch, type FetchLike } from "@/lib/outbound";
+import { slackEscape } from "@/lib/notify/slack";
 import { cardOf, DemoStripe, RestStripe, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
 import { chooseAdaptive } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
@@ -405,15 +406,16 @@ export function signBody(secret: string, body: string): string {
 }
 
 /** Slack and webhook notifications. Never throws: a broken webhook must not break a customer's cancel flow. */
-export async function notify(workspaceId: number, type: string, payload: { text: string } & Record<string, unknown>) {
+export async function notify(workspaceId: number, type: string, payload: { text: string } & Record<string, unknown>, fetchSlack: FetchLike = safeFetch({ allowHosts: ["hooks.slack.com"] })) {
   if (env.demo) return;
   try {
     const slack = await connectionSecrets(workspaceId, "slack");
     if (slack.webhookUrl) {
-      await safeFetch({ allowHosts: ["hooks.slack.com"] })(slack.webhookUrl, {
+      await fetchSlack(slack.webhookUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: payload.text }),
+        // The text quotes the customer's survey answer: escaped, so it cannot ping the channel or hide a link.
+        body: JSON.stringify({ text: slackEscape(payload.text) }),
       });
     }
   } catch (err) {

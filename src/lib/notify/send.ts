@@ -14,6 +14,7 @@ import * as M from "@/lib/retention/metrics";
 import { riskScore } from "@/lib/retention/risk";
 import { evaluateAlerts, rulesWithDefaults, type AlertFacts, type CancelFact, type FiredAlert } from "./alerts";
 import { buildDigest, lastWeek, type DigestInput, type DigestWeek } from "./digest";
+import { slackEscape } from "./slack";
 
 /*
  * Sending the weekly digest and alerts, called from /api/cron (hourly). Every message is claimed first by inserting its
@@ -122,8 +123,9 @@ async function deliver(id: number, m: Message, to: { emails: string[]; slack: st
     }
   }
   if (to.slack) {
-    // Digests keep their columns in a code block; alerts read as a bold line and a sentence.
-    const text = m.kind === "alert" ? `*${m.subject}*\n${m.body}` : `*${m.subject}*\n\`\`\`${m.body}\`\`\``;
+    // Digests keep their columns in a code block; alerts read as a bold line and a sentence. Subject and body carry
+    // customer names, survey labels and error text: escaped, so nothing in them is read as a Slack command or link.
+    const text = m.kind === "alert" ? `*${slackEscape(m.subject)}*\n${slackEscape(m.body)}` : `*${slackEscape(m.subject)}*\n\`\`\`${slackEscape(m.body)}\`\`\``;
     try {
       await d.slack(to.slack, text);
       out.push({ channel: "slack", to: "Slack", ok: true });
