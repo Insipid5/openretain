@@ -196,6 +196,8 @@ describe("REST endpoints", () => {
     const { GET } = await import("@/app/api/v1/why/route");
     const body = await (await GET(req("/api/v1/why?range=30", { token }))).json();
     expect(Array.isArray(body.drivers)).toBe(true);
+    // Whole cents, as documented (v2 review round 2, P2 8).
+    for (const d of body.drivers) expect(Number.isInteger(d.impactCents)).toBe(true);
   });
 
   it("customers, paginated and filtered, then one customer by id and by Stripe id", async () => {

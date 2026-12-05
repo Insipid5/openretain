@@ -316,6 +316,8 @@ export function explainChange(cur: WhyPeriod, prev: WhyPeriod, fx: Fx, labels: W
       });
     }
   }
+  // Whole cents: the field is documented as cents, and FX and per-month shares make fractions.
+  for (const d of drivers) d.impactCents = Math.round(d.impactCents);
   drivers.sort((a, b) => Math.abs(b.impactCents) - Math.abs(a.impactCents) || a.key.localeCompare(b.key));
 
   const net = current.savedMrrCents - current.lostMrrCents;
