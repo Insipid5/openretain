@@ -7,7 +7,7 @@ export type { KpiItem };
 export async function KpiGrid({ items, className, columns }: { items: KpiItem[]; className?: string; columns?: 2 | 3 | 4 }) {
   const { KpiGrid: Grid } = await themeSlots();
   return (
-    <div className="@container min-w-0">
+    <div className="@container h-full min-w-0">
       <Grid items={items} className={className} columns={columns} />
     </div>
   );
