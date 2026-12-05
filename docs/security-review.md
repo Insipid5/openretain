@@ -22,6 +22,7 @@ tests (every loader and server action checks the caller; every Stripe request an
 | Stripe | `/api/stripe/webhook/<workspace>` | Stripe's signature with the endpoint's signing secret |
 | Your scripts and AI tools | read API, MCP | API token (`or_…`, hash stored), read-only |
 | Your scheduler | `/api/cron` | `CRON_SECRET` |
+| Your mail provider | `/api/mail/webhook/<provider>` (bounce and complaint reports) | Resend's signature (`RESEND_WEBHOOK_SECRET`), or `MAIL_WEBHOOK_SECRET` as a bearer token for Brevo and other senders; off (503) without them |
 | The operator | first-owner setup | `ADMIN_PASSWORD`, `SETUP_TOKEN` or a token printed once to the server log |
 
 ## Areas

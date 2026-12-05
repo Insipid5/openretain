@@ -11,6 +11,12 @@ Measurement:
   The Cancel flows and Failed payments pages compare each holdout with everyone else: both rates, the lift and its 95%
   interval (Newcombe), from the first holdout item on ([docs/experiments.md](docs/experiments.md#holdout-groups)).
 
+Billing reconciliation:
+- **Reconciliation CSV** (Data health, owners and admins): OpenRetain's copy of each customer (status, plan, MRR, pause
+  and discount end), recent cancellations, discounts and pauses, and open failed payments, against Stripe now; one row
+  per check with `match` or `differs` and a note on what to do. Reads Stripe, writes nothing; most relevant customers
+  first, 100 per download by default ([docs/reconciliation.md](docs/reconciliation.md)).
+
 Email deliverability:
 - **Bounce and complaint reports** (`/api/mail/webhook/resend`, `/brevo`, `/generic`): a hard bounce or spam complaint
   puts the address on an install-wide suppression list, and recovery and lifecycle emails skip it. Resend requests are

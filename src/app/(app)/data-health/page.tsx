@@ -1,5 +1,6 @@
 import { CircleCheck, CircleX, Inbox, TriangleAlert, Webhook } from "lucide-react";
 import Link from "next/link";
+import { brand } from "@/config/brand";
 import { ReplayButton, RetryDeliveryButton, StripeImportButtons } from "@/components/platform-forms";
 import { PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -132,6 +133,30 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
               {imp.lastError ? <span className="mt-1 block text-bad">Last run failed: {imp.lastError}</span> : null}
             </p>
             {imp.canEdit && imp.connected ? <StripeImportButtons /> : null}
+          </div>
+        </Panel>
+
+        <Panel id="reconcile" className="scroll-mt-6" data-testid="reconcile">
+          <PanelHeader
+            title="Billing reconciliation"
+            description="What OpenRetain holds against what Stripe says now, as a CSV: each customer's status, plan, MRR, pause and discount; whether recent cancellations, discounts and pauses show on the subscription; and whether open failed payments are still open in Stripe. Reads Stripe and changes nothing. The 100 most relevant customers per download (open failed payments and recent cancel-flow decisions first)."
+          />
+          <div className="grid gap-2 px-5 pb-5 text-[13.5px] text-fg-2">
+            {!imp.connected ? (
+              <p>Waiting for the Stripe key (Connections).</p>
+            ) : imp.canEdit ? (
+              <p>
+                <a href="/api/reconcile" download className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                  Download the reconciliation CSV
+                </a>{" "}
+                (takes up to a minute).{" "}
+                <a href={`${brand.repo}/blob/main/docs/reconciliation.md`} target="_blank" rel="noreferrer" className="underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                  What each check means ↗
+                </a>
+              </p>
+            ) : (
+              <p>Owners and admins can download it.</p>
+            )}
           </div>
         </Panel>
 

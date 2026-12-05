@@ -151,7 +151,7 @@ features:
     status: shipped
     evidence:
       - {path: src/lib/retention/themes.ts, pattern: "export function tagFeedback"}
-      - {path: src/app/api/export/route.ts, pattern: "CSV injection"}
+      - {path: src/lib/csv.ts, pattern: "CSV injection"}
     tests:
       - {path: tests/retention.test.ts, pattern: "tags free text by keyword"}
   - id: timelines
@@ -487,6 +487,16 @@ features:
     tests:
       - {path: tests/mail-events.integration.test.ts, pattern: "skip a suppressed address"}
       - {path: e2e/mail.spec.ts, pattern: "suppresses the address"}
+  - id: billing-reconciliation
+    title: Billing reconciliation
+    claim: a read-only CSV that sets each customer's status, plan, MRR, pause, discount, recent decisions and open failed payments against Stripe
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/reconcile.ts, pattern: "export function compareDecisions"}
+      - {path: src/app/api/reconcile/route.ts, pattern: "requireAdmin"}
+    tests:
+      - {path: tests/reconcile.test.ts, pattern: "latest decision only"}
+      - {path: tests/reconcile.integration.test.ts, pattern: "writes nothing"}
 never_say:
   - "AI-powered"
   - "guaranteed"

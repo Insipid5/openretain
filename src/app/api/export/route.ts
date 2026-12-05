@@ -1,16 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isSignedIn } from "@/lib/auth";
+import { csvOf } from "@/lib/csv";
 import { feedbackData, listCustomers, recoveryData, retentionOverview } from "@/lib/data";
 import { resolveRange } from "@/lib/range";
 
 export const dynamic = "force-dynamic";
 
-const cell = (v: unknown) => {
-  const s = v == null ? "" : String(v);
-  // Quote everything and neutralise spreadsheet formulas (CSV injection) in customer-written text.
-  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
-};
-const csvOf = (head: string, rows: unknown[][]) => [head, ...rows.map((r) => r.map(cell).join(","))].join("\n");
 const major = (cents: number) => (cents / 100).toFixed(2);
 
 /**
