@@ -48,7 +48,7 @@ async function makeUser(email: string, workspaceId: number, role: "owner" | "adm
 
 const fakeMailer = () => {
   const sent: { to: string; subject: string; text: string }[] = [];
-  return { sent, mailer: { send: async (m: { to: string; subject: string; text: string }) => void sent.push(m) } };
+  return { sent, mailer: { name: "brevo" as const, send: async (m: { to: string; subject: string; text: string }) => void sent.push(m) } };
 };
 
 let token: string;
@@ -272,7 +272,7 @@ describe("weekly digest", () => {
   it("is tried again when every delivery failed, at most three times", async () => {
     const { runDigests } = await import("@/lib/notify/send");
     const { and, eq } = await import("drizzle-orm");
-    const failing = { send: async () => Promise.reject(new Error("mail provider down")) };
+    const failing = { name: "brevo" as const, send: async () => Promise.reject(new Error("mail provider down")) };
     const monday = new Date("2026-12-14T08:00:00Z");
     for (let i = 0; i < 5; i++) await runDigests(new Date(monday.getTime() + i * 3_600_000), { mailer: failing });
     const [row] = await db
