@@ -65,7 +65,8 @@ export function buildDigest(d: DigestInput): { subject: string; text: string } {
   const last = new Date(d.week.to.getTime() - DAY);
   const span = `${fmtDay.format(d.week.from)} – ${fmtDayY.format(last)}`;
   const ratePts = c.saveRate !== null && p.saveRate !== null ? Math.round((c.saveRate - p.saveRate) * 1000) / 10 : null;
-  const row = (label: string, value: string, delta: string) => `${label.padEnd(16)}${value.padEnd(14)}${delta}`;
+  // Columns line up in a monospace font; a long value still keeps one space before its comparison.
+  const row = (label: string, value: string, delta: string) => `${label.padEnd(16)}${`${value} `.padEnd(16)}${delta}`.trimEnd();
   const lines = [
     `${d.appName} weekly digest · ${d.workspace}`,
     `Week of ${span} (UTC)`,
@@ -77,7 +78,7 @@ export function buildDigest(d: DigestInput): { subject: string; text: string } {
     row("MRR lost", money(c.lostMrrCents), relative(c.lostMrrCents, p.lostMrrCents)),
     row("Recovered", `${money(c.recoveredCents)} (${c.recovered})`, relative(c.recoveredCents, p.recoveredCents)),
     row("Failed payments", String(c.failed), signed(c.failed - p.failed)),
-    row("At risk now", `${d.atRisk.total} customers`, d.atRisk.high ? `${d.atRisk.high} high (${money(d.atRisk.highMrrCents)} MRR)` : ""),
+    row("At risk now", `${d.atRisk.total.toLocaleString("en-US")} customers`, d.atRisk.high ? `${d.atRisk.high} high (${money(d.atRisk.highMrrCents)} MRR)` : ""),
   ];
   if (d.topReasons.length) {
     lines.push("", "Top reasons");
