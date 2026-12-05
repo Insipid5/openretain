@@ -1,0 +1,396 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { NextRequest } from "next/server";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+/*
+ * WP3 end to end against a real (embedded) Postgres with the demo data in a NON-demo install (SEED_DEMO): API tokens
+ * and every /api/v1 route, the MCP endpoint, digest and alert runs with their dedup, and the Stripe webhook log with
+ * replay. Route handlers are called directly with NextRequest; mailer and Slack are fakes.
+ */
+process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "openretain-wp3-"));
+process.env.SEED_DEMO = "true";
+process.env.APP_SECRET = "integration-test-secret-0123456789abcdef";
+process.env.API_RATE_LIMIT = "12";
+delete process.env.DEMO;
+
+type Db = Awaited<ReturnType<typeof import("@/db").getDb>>;
+type Schema = typeof import("@/db/schema");
+type Tokens = typeof import("@/lib/api/tokens");
+let db: Db;
+let S: Schema;
+let T: Tokens;
+let ws: number;
+let ownerId: number;
+let ip = 0;
+
+const BASE = "http://localhost:3000";
+/** Each request comes from its own address, so the per-address limit only bites where a test wants it to. */
+function req(url: string, init: { token?: string | null; method?: string; body?: unknown; headers?: Record<string, string>; from?: string } = {}) {
+  const headers: Record<string, string> = { "x-forwarded-for": init.from ?? `10.0.${Math.floor(++ip / 250)}.${ip % 250}`, ...init.headers };
+  if (init.token) headers.authorization = `Bearer ${init.token}`;
+  if (init.body !== undefined) headers["content-type"] = "application/json";
+  return new NextRequest(`${BASE}${url}`, { method: init.method ?? "GET", headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+}
+
+async function makeToken(workspaceId: number, createdBy: number | null, name = "test") {
+  const t = T.generateApiToken();
+  const [row] = await db.insert(S.apiTokens).values({ workspaceId, name, tokenHash: t.hash, prefix: t.prefix, createdBy }).returning({ id: S.apiTokens.id });
+  return { token: t.token, id: row!.id };
+}
+
+async function makeUser(email: string, workspaceId: number, role: "owner" | "admin" | "viewer", opts: { weeklyDigest?: boolean; alertEmails?: boolean } = {}) {
+  const [u] = await db.insert(S.users).values({ email, name: email.split("@")[0]!, passwordHash: "x" }).returning({ id: S.users.id });
+  await db.insert(S.memberships).values({ userId: u!.id, workspaceId, role, ...opts });
+  return u!.id;
+}
+
+const fakeMailer = () => {
+  const sent: { to: string; subject: string; text: string }[] = [];
+  return { sent, mailer: { send: async (m: { to: string; subject: string; text: string }) => void sent.push(m) } };
+};
+
+let token: string;
+
+beforeAll(async () => {
+  const { getDb } = await import("@/db");
+  db = await getDb();
+  S = await import("@/db/schema");
+  T = await import("@/lib/api/tokens");
+  const [first] = await db.select({ id: S.workspaces.id }).from(S.workspaces).orderBy(S.workspaces.id).limit(1);
+  ws = first!.id;
+  ownerId = await makeUser("owner@example.com", ws, "owner");
+  token = (await makeToken(ws, ownerId, "Claude")).token;
+}, 120_000);
+
+// A fresh token per test keeps each test under the per-token limit (API_RATE_LIMIT).
+beforeEach(async () => {
+  if (ownerId) token = (await makeToken(ws, ownerId)).token;
+});
+
+describe("API tokens", () => {
+  it("are stored as a SHA-256 hash with a short prefix", async () => {
+    const t = await makeToken(ws, ownerId, "Hashed");
+    const [row] = await db.select().from(S.apiTokens).where((await import("drizzle-orm")).eq(S.apiTokens.id, t.id));
+    expect(row!.tokenHash).toBe(T.hashApiToken(t.token));
+    expect(row!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(t.token.startsWith(row!.prefix)).toBe(true);
+    expect(row!.prefix.length).toBeLessThan(12);
+  });
+
+  it("401 without, with a malformed or with an unknown token, and JSON every time", async () => {
+    const { GET } = await import("@/app/api/v1/metrics/route");
+    for (const t of [null, "nope", `or_${"a".repeat(43)}`]) {
+      const res = await GET(req("/api/v1/metrics", { token: t }));
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(typeof (await res.json()).error).toBe("string");
+    }
+  });
+
+  it("work, record the last use, and stop working once revoked", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const { eq } = await import("drizzle-orm");
+    const t = await makeToken(ws, ownerId, "Revoke me");
+    const ok = await GET(req("/api/v1/workspace", { token: t.token }));
+    expect(ok.status).toBe(200);
+    const [used] = await db.select().from(S.apiTokens).where(eq(S.apiTokens.id, t.id));
+    expect(used!.lastUsedAt).toBeInstanceOf(Date);
+    await db.update(S.apiTokens).set({ revokedAt: new Date() }).where(eq(S.apiTokens.id, t.id));
+    expect((await GET(req("/api/v1/workspace", { token: t.token }))).status).toBe(401);
+  });
+
+  it("stop working when their creator is made a viewer or leaves", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const { and, eq } = await import("drizzle-orm");
+    const admin = await makeUser("admin@example.com", ws, "admin");
+    const t = await makeToken(ws, admin);
+    expect((await GET(req("/api/v1/workspace", { token: t.token }))).status).toBe(200);
+    await db
+      .update(S.memberships)
+      .set({ role: "viewer" })
+      .where(and(eq(S.memberships.userId, admin), eq(S.memberships.workspaceId, ws)));
+    expect((await GET(req("/api/v1/workspace", { token: t.token }))).status).toBe(401);
+    await db.delete(S.memberships).where(eq(S.memberships.userId, admin));
+    expect((await GET(req("/api/v1/workspace", { token: t.token }))).status).toBe(401);
+  });
+
+  it("read only their own workspace", async () => {
+    const { GET } = await import("@/app/api/v1/customers/route");
+    const [other] = await db.insert(S.workspaces).values({ name: "Other Co" }).returning({ id: S.workspaces.id });
+    const otherOwner = await makeUser("other@example.com", other!.id, "owner");
+    const t = await makeToken(other!.id, otherOwner);
+    const res = await GET(req("/api/v1/customers", { token: t.token }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data).toEqual([]);
+    expect(body.pagination.total).toBe(0);
+  });
+
+  it("are rate limited per address (429 with Retry-After)", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const statuses: number[] = [];
+    for (let i = 0; i < 14; i++) statuses.push((await GET(req("/api/v1/workspace", { token, from: "192.0.2.77" }))).status);
+    expect(statuses.slice(0, 12).every((s) => s === 200)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
+    const res = await GET(req("/api/v1/workspace", { token, from: "192.0.2.77" }));
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+});
+
+describe("REST endpoints", () => {
+  it("workspace", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const body = await (await GET(req("/api/v1/workspace", { token }))).json();
+    expect(body).toMatchObject({ workspace: { id: ws }, apiVersion: "v1", readOnly: true });
+    expect(body.reportingCurrency).toMatch(/^[A-Z]{3}$/);
+  });
+
+  it("metrics, with the period before, and 400 on a bad range", async () => {
+    const { GET } = await import("@/app/api/v1/metrics/route");
+    const res = await GET(req("/api/v1/metrics?range=90", { token }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.range.days).toBe(90);
+    expect(body.current.saved).toBeGreaterThan(0);
+    expect(body.current.mrrKeptCents).toBeGreaterThan(0);
+    expect(body.previous).toHaveProperty("canceled");
+    expect(body.reasons.length).toBeGreaterThan(0);
+    for (const bad of ["range=5", "from=2026-13-01&to=2026-12-01", "from=2026-12-01"]) {
+      const r = await GET(req(`/api/v1/metrics?${bad}`, { token }));
+      expect(r.status, bad).toBe(400);
+      expect((await r.json()).error).toBeTruthy();
+    }
+  });
+
+  it("why", async () => {
+    const { GET } = await import("@/app/api/v1/why/route");
+    const body = await (await GET(req("/api/v1/why?range=30", { token }))).json();
+    expect(Array.isArray(body.drivers)).toBe(true);
+  });
+
+  it("customers, paginated and filtered, then one customer by id and by Stripe id", async () => {
+    const list = await import("@/app/api/v1/customers/route");
+    const one = await import("@/app/api/v1/customers/[id]/route");
+    const page = await (await list.GET(req("/api/v1/customers?limit=5&page=2", { token }))).json();
+    expect(page.data).toHaveLength(5);
+    expect(page.pagination).toMatchObject({ page: 2, limit: 5 });
+    expect(page.pagination.total).toBeGreaterThan(10);
+    const canceled = await (await list.GET(req("/api/v1/customers?status=canceled&limit=200", { token }))).json();
+    expect(canceled.data.every((c: { status: string }) => c.status === "canceled")).toBe(true);
+    expect((await list.GET(req("/api/v1/customers?limit=500", { token }))).status).toBe(400);
+    expect((await list.GET(req("/api/v1/customers?status=weird", { token }))).status).toBe(400);
+
+    const c = page.data[0];
+    const byId = await one.GET(req(`/api/v1/customers/${c.id}`, { token }), { params: Promise.resolve({ id: String(c.id) }) });
+    expect(byId.status).toBe(200);
+    const detail = await byId.json();
+    expect(detail.customer.stripeId).toBe(c.stripeId);
+    expect(detail).toHaveProperty("timeline");
+    const byStripe = await one.GET(req(`/api/v1/customers/${c.stripeId}`, { token }), { params: Promise.resolve({ id: c.stripeId }) });
+    expect((await byStripe.json()).customer.id).toBe(c.id);
+    const missing = await one.GET(req("/api/v1/customers/999999", { token }), { params: Promise.resolve({ id: "999999" }) });
+    expect(missing.status).toBe(404);
+  });
+
+  it("at-risk, cancel flows and failed payments", async () => {
+    const risk = await import("@/app/api/v1/at-risk/route");
+    const flows = await import("@/app/api/v1/cancel-flows/route");
+    const failed = await import("@/app/api/v1/failed-payments/route");
+    const r = await (await risk.GET(req("/api/v1/at-risk?limit=3", { token }))).json();
+    expect(r.data.length).toBeLessThanOrEqual(3);
+    expect(r.data[0].risk.score).toBeGreaterThan(0);
+    expect(r.summary.total).toBeGreaterThan(0);
+    const f = await (await flows.GET(req("/api/v1/cancel-flows?range=90&outcome=saved&limit=10", { token }))).json();
+    expect(f.data.length).toBeGreaterThan(0);
+    expect(f.data.every((s: { outcome: string }) => s.outcome === "saved")).toBe(true);
+    expect((await flows.GET(req("/api/v1/cancel-flows?outcome=maybe", { token }))).status).toBe(400);
+    const p = await (await failed.GET(req("/api/v1/failed-payments?status=recovered", { token }))).json();
+    expect(p.data.every((x: { status: string }) => x.status === "recovered")).toBe(true);
+  });
+
+  it("an unknown path is a JSON 404, not the app's HTML page", async () => {
+    const { GET } = await import("@/app/api/v1/[...rest]/route");
+    const res = await GET();
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toMatch(/endpoint/i);
+  });
+});
+
+describe("MCP endpoint", () => {
+  const rpc = (body: unknown, extra: { token?: string | null; headers?: Record<string, string> } = {}) =>
+    req("/api/mcp", { method: "POST", body, token: extra.token === undefined ? token : extra.token, headers: extra.headers });
+
+  it("initialize, tools/list and tools/call", async () => {
+    const { POST } = await import("@/app/api/mcp/route");
+    const init = await (await POST(rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }))).json();
+    expect(init.result.serverInfo.name).toBe("openretain");
+    expect(init.result.capabilities).toHaveProperty("tools");
+    const list = await (await POST(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }))).json();
+    expect(list.result.tools.map((t: { name: string }) => t.name)).toContain("get_metrics");
+    const call = await (await POST(rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_metrics", arguments: { range: 30 } } }))).json();
+    expect(call.result.isError).toBeFalsy();
+    expect(JSON.parse(call.result.content[0].text)).toHaveProperty("current");
+    const bad = await (await POST(rpc({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_metrics", arguments: { range: 5 } } }))).json();
+    expect(bad.result.isError).toBe(true);
+  });
+
+  it("202 for a notification, 401 without a token, 403 from another origin, 405 for GET", async () => {
+    const route = await import("@/app/api/mcp/route");
+    expect((await route.POST(rpc({ jsonrpc: "2.0", method: "notifications/initialized" }))).status).toBe(202);
+    expect((await route.POST(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { token: null }))).status).toBe(401);
+    expect((await route.POST(rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { headers: { origin: "https://evil.example" } }))).status).toBe(403);
+    expect((await route.GET()).status).toBe(405);
+  });
+});
+
+describe("weekly digest", () => {
+  it("goes to opted-in members once per week, inside the send window only", async () => {
+    const { runDigests } = await import("@/lib/notify/send");
+    const { and, eq } = await import("drizzle-orm");
+    await makeUser("digest@example.com", ws, "viewer", { weeklyDigest: true });
+    const { sent, mailer } = fakeMailer();
+    const monday = new Date("2026-12-07T08:00:00Z");
+    expect((await runDigests(new Date("2026-12-11T08:00:00Z"), { mailer })).skipped[0]).toMatch(/send window/);
+    const first = await runDigests(monday, { mailer, publicUrl: "https://retain.example.com" });
+    expect(first.sent).toBeGreaterThanOrEqual(1);
+    const mine = sent.filter((m) => m.to === "digest@example.com");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.subject).toMatch(/^OpenRetain: /);
+    expect(mine[0]!.text).toContain("https://retain.example.com");
+    await runDigests(new Date("2026-12-07T09:00:00Z"), { mailer });
+    expect(sent.filter((m) => m.to === "digest@example.com")).toHaveLength(1);
+    const [row] = await db
+      .select()
+      .from(S.notifications)
+      .where(and(eq(S.notifications.workspaceId, ws), eq(S.notifications.dedupKey, "digest:2026-W49")));
+    expect(row!.status).toBe("sent");
+  });
+
+  it("is tried again when every delivery failed, at most three times", async () => {
+    const { runDigests } = await import("@/lib/notify/send");
+    const { and, eq } = await import("drizzle-orm");
+    const failing = { send: async () => Promise.reject(new Error("mail provider down")) };
+    const monday = new Date("2026-12-14T08:00:00Z");
+    for (let i = 0; i < 5; i++) await runDigests(new Date(monday.getTime() + i * 3_600_000), { mailer: failing });
+    const [row] = await db
+      .select()
+      .from(S.notifications)
+      .where(and(eq(S.notifications.workspaceId, ws), eq(S.notifications.dedupKey, "digest:2026-W50")));
+    expect(row!.status).toBe("failed");
+    expect(row!.attempts).toBe(3);
+    expect(row!.deliveries[0]!.error).toMatch(/mail provider down/);
+  });
+});
+
+describe("alerts", () => {
+  it("send a high-MRR cancellation once, to members who turned alert emails on", async () => {
+    const { runAlerts } = await import("@/lib/notify/send");
+    const { eq } = await import("drizzle-orm");
+    const [w] = await db.insert(S.workspaces).values({ name: "Alert Co" }).returning({ id: S.workspaces.id });
+    await makeUser("alerts@example.com", w!.id, "owner", { alertEmails: true });
+    await makeUser("quiet@example.com", w!.id, "admin");
+    const now = new Date();
+    await db.insert(S.customers).values([
+      { workspaceId: w!.id, stripeId: "cus_bigspender", name: "Big Spender GmbH", mrrCents: 90_000, currency: "USD", status: "canceled", canceledAt: new Date(now.getTime() - 3_600_000) },
+      { workspaceId: w!.id, stripeId: "cus_small", name: "Small Shop", mrrCents: 2_000, currency: "USD", status: "canceled", canceledAt: new Date(now.getTime() - 3_600_000) },
+    ]);
+    const slackCalls: string[] = [];
+    const deps = { ...fakeMailer(), slack: async (_u: string, t: string) => void slackCalls.push(t) };
+    const first = await runAlerts(now, { mailer: deps.mailer, slack: deps.slack });
+    const mine = deps.sent.filter((m) => m.to.endsWith("@example.com") && m.subject.includes("Big Spender"));
+    expect(mine.map((m) => m.to)).toEqual(["alerts@example.com"]);
+    expect(mine[0]!.text).toContain("$900");
+    expect(deps.sent.some((m) => m.subject.includes("Small Shop"))).toBe(false);
+    expect(first.fired).toBeGreaterThanOrEqual(1);
+    await runAlerts(new Date(now.getTime() + 3_600_000), { mailer: deps.mailer, slack: deps.slack });
+    expect(deps.sent.filter((m) => m.subject.includes("Big Spender"))).toHaveLength(1);
+    const log = await db.select().from(S.notifications).where(eq(S.notifications.workspaceId, w!.id));
+    expect(log.filter((n) => n.alertKind === "high_mrr_cancel")).toHaveLength(1);
+    expect(slackCalls).toEqual([]); // no Slack connected for this workspace
+  });
+
+  it("respect a rule that is off and a higher threshold", async () => {
+    const { runAlerts } = await import("@/lib/notify/send");
+    const [w] = await db.insert(S.workspaces).values({ name: "Rules Co" }).returning({ id: S.workspaces.id });
+    await makeUser("rules@example.com", w!.id, "owner", { alertEmails: true });
+    await db.insert(S.alertRules).values({ workspaceId: w!.id, kind: "high_mrr_cancel", enabled: true, threshold: 1000, slack: true, email: true });
+    await db.insert(S.customers).values({ workspaceId: w!.id, stripeId: "cus_mid", name: "Mid Size", mrrCents: 90_000, currency: "USD", status: "canceled", canceledAt: new Date(Date.now() - 3_600_000) });
+    const { sent, mailer } = fakeMailer();
+    await runAlerts(new Date(), { mailer });
+    expect(sent.filter((m) => m.to === "rules@example.com")).toEqual([]);
+  });
+
+  it("never send in the demo unless a sender is injected", async () => {
+    const { env } = await import("@/lib/env");
+    const { runAlerts, runDigests } = await import("@/lib/notify/send");
+    const was = env.demo;
+    (env as { demo: boolean }).demo = true;
+    try {
+      expect((await runAlerts()).skipped).toEqual(["demo mode"]);
+      expect((await runDigests()).skipped).toEqual(["demo mode"]);
+    } finally {
+      (env as { demo: boolean }).demo = was;
+    }
+  });
+});
+
+describe("Stripe webhook log", () => {
+  it("logs processed and ignored events without their payload", async () => {
+    const { processStripeEvent } = await import("@/lib/retention/webhook-log");
+    const { and, eq } = await import("drizzle-orm");
+    await processStripeEvent(ws, { id: "evt_ignored_1", type: "charge.refunded", data: { object: {} } });
+    await processStripeEvent(ws, { id: "evt_paid_1", type: "invoice.payment_failed", data: { object: { id: "in_t1", customer: "cus_wp3_new", subscription: "sub_1", amount_due: 4900, currency: "usd" } } });
+    const rows = await db
+      .select()
+      .from(S.stripeEvents)
+      .where(and(eq(S.stripeEvents.workspaceId, ws)));
+    const byId = new Map(rows.map((r) => [r.eventId, r]));
+    expect(byId.get("evt_ignored_1")).toMatchObject({ status: "ignored", payload: null });
+    expect(byId.get("evt_paid_1")).toMatchObject({ status: "processed", result: "failed payment recorded", payload: null });
+  });
+
+  it("keeps a failed event's payload, counts Stripe's retries, and replays it once fixed", async () => {
+    const { processStripeEvent, replayStripeEvent, ReplayError } = await import("@/lib/retention/webhook-log");
+    const { and, eq } = await import("drizzle-orm");
+    const broken = { id: "evt_broken_1", type: "invoice.payment_failed", data: {} } as unknown as Parameters<typeof processStripeEvent>[1];
+    await expect(processStripeEvent(ws, broken)).rejects.toThrow();
+    await expect(processStripeEvent(ws, broken)).rejects.toThrow();
+    const find = async () =>
+      (
+        await db
+          .select()
+          .from(S.stripeEvents)
+          .where(and(eq(S.stripeEvents.workspaceId, ws), eq(S.stripeEvents.eventId, "evt_broken_1")))
+      )[0]!;
+    const failed = await find();
+    expect(failed).toMatchObject({ status: "failed", attempts: 2 });
+    expect(failed.error).toBeTruthy();
+    expect(failed.payload).toMatchObject({ id: "evt_broken_1" });
+
+    const again = await replayStripeEvent(ws, failed.id);
+    expect(again.ok).toBe(false);
+    expect(await find()).toMatchObject({ status: "failed", replayStatus: "failed", attempts: 3 });
+
+    // The cause is fixed (here: the stored payload), the replay goes through and the payload is dropped.
+    await db
+      .update(S.stripeEvents)
+      .set({ payload: { id: "evt_broken_1", type: "invoice.payment_failed", data: { object: { id: "in_t2", customer: "cus_wp3_new", subscription: "sub_1", amount_due: 4900, currency: "usd" } } } })
+      .where(eq(S.stripeEvents.id, failed.id));
+    const ok = await replayStripeEvent(ws, failed.id);
+    expect(ok).toMatchObject({ ok: true });
+    expect(await find()).toMatchObject({ status: "processed", replayStatus: "ok", payload: null, error: null });
+
+    await expect(replayStripeEvent(ws, failed.id)).rejects.toBeInstanceOf(ReplayError);
+    const [other] = await db.insert(S.workspaces).values({ name: "Not yours" }).returning({ id: S.workspaces.id });
+    await expect(replayStripeEvent(other!.id, failed.id)).rejects.toThrow(/not in this workspace/);
+  });
+
+  it("the last webhook time counts the log", async () => {
+    const { lastWebhookAt } = await import("@/lib/notify/send");
+    const at = await lastWebhookAt(ws);
+    expect(Date.now() - at!.getTime()).toBeLessThan(60_000);
+  });
+});
