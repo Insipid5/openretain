@@ -1,31 +1,6 @@
 {
   "rows": [
     [
-      "lint",
-      "PASS",
-      "10s"
-    ],
-    [
-      "typecheck",
-      "PASS",
-      "3s"
-    ],
-    [
-      "test",
-      "PASS",
-      "17s Tests  235 passed | 1 skipped (236)"
-    ],
-    [
-      "build",
-      "PASS",
-      "6s"
-    ],
-    [
-      "e2e",
-      "PASS",
-      "150s 118 passed (2.5m)"
-    ],
-    [
       "npm-audit",
       "PASS",
       "critical=0 high=0 moderate=0"
@@ -48,12 +23,12 @@
     [
       "auth-guard",
       "PASS",
-      "18 files call requireViewer\\("
+      "19 files call requireViewer\\("
     ],
     [
       "images",
       "PASS",
-      "39 files in budget"
+      "38 files in budget"
     ],
     [
       "overflow app",
@@ -78,7 +53,7 @@
     [
       "compare",
       "PASS",
-      "13 rows, incumbent wins 3 (limit 3)"
+      "15 rows, incumbent wins 3 (limit 3)"
     ],
     [
       "personal-info",
@@ -97,8 +72,8 @@
     ],
     [
       "images-current",
-      "FAIL",
-      "UI changed 05 Dec 02:50, oldest shot 05 Dec 02:15: run visuals.py"
+      "PASS",
+      "README images are newer than the last UI change"
     ],
     [
       "pr-rule",
@@ -106,68 +81,43 @@
       "deploy rule documented (branch + PR during owner form steps)"
     ],
     [
+      "design",
+      "FAIL",
+      "design check: FAIL  2/4"
+    ],
+    [
       "links",
       "PASS",
-      "links: 4 files, 99 links (15 external, not fetched), 0 fail, 0 warn"
+      "links: 4 files, 131 links (22 external, not fetched), 0 fail, 0 warn"
     ],
     [
       "claims",
       "PASS",
-      "claims: 33 in ledger, 0 fail, 1 warn, 2 doc files scanned"
+      "claims: 47 in ledger, 0 fail, 0 warn, 2 doc files scanned"
     ],
     [
       "voice",
       "skip",
       "no promo/posts yet: run promote.py (phase 10)"
-    ],
-    [
-      "fresh",
-      "PASS",
-      "clone+install+demo ready in 23s"
     ]
   ],
   "details": {
-    "lint": {
-      "cmd": "npm run lint",
-      "code": 0,
-      "tail": "> openretain@0.2.0 lint\n> eslint ."
-    },
-    "typecheck": {
-      "cmd": "npm run typecheck",
-      "code": 0,
-      "tail": "> openretain@0.2.0 typecheck\n> tsc --noEmit"
-    },
-    "test": {
-      "cmd": "npm test",
-      "code": 0,
-      "tail": "> openretain@0.2.0 test\n> vitest run\n\n\n RUN  v5.1.2 /home/user/forge/openretain\n\n\n Test Files  23 passed (23)\n      Tests  235 passed | 1 skipped (236)\n   Start at  03:04:40\n   Duration  16.26s (tests 95%, import 3%, environment 1%)\n\n    Isolate  23 workers spawned \u00b7 ~131ms startup each (spawn + environment, per file)\n             at least ~874ms faster with isolate: false \u2014 reuses workers across files instead of one per file"
-    },
-    "build": {
-      "cmd": "npm run build",
-      "code": 0,
-      "tail": "\u251c \u0192 /developers\n\u251c \u0192 /emails\n\u251c \u0192 /embed.js\n\u251c \u0192 /feedback\n\u251c \u0192 /flow/[id]\n\u251c \u0192 /flow/start\n\u251c \u0192 /flows\n\u251c \u0192 /flows/[id]\n\u251c \u25cb /icon.svg\n\u251c \u0192 /install\n\u251c \u0192 /invite/[token]\n\u251c \u0192 /login\n\u251c \u0192 /login/verify\n\u251c \u0192 /recovery\n\u251c \u0192 /settings\n\u251c \u0192 /team\n\u251c \u0192 /u/[token]\n\u251c \u0192 /u/back/[token]\n\u251c \u0192 /u/done\n\u251c \u0192 /u/unsubscribe/[token]\n\u2514 \u0192 /why\n\n\n\u25cb  (Static)   prerendered as static content\n\u0192  (Dynamic)  server-rendered on demand"
-    },
-    "e2e": {
-      "cmd": "npm run test:e2e",
-      "code": 0,
-      "tail": "  \u2713  111 [chromium] \u203a e2e/platform.spec.ts:89:3 \u203a password install \u203a an owner creates a token, uses it for the API and MCP, and revokes it (2.2s)\n  \u2713  112 [chromium] \u203a e2e/platform.spec.ts:116:3 \u203a password install \u203a an owner saves alert rules and their own digest opt-in (4.7s)\n  \u2713  113 [chromium] \u203a e2e/platform.spec.ts:129:3 \u203a password install \u203a the Emails page says which lifecycle emails are on and whom each would email; the win-back needs a postal address (4.9s)\n  \u2713  114 [chromium] \u203a e2e/platform.spec.ts:154:3 \u203a password install \u203a an owner replays a failed Stripe event (1.8s)\n  \u2713  115 [chromium] \u203a e2e/team.spec.ts:11:1 \u203a owner invites a viewer; the viewer joins, can see but not change, and turns on 2FA (5.9s)\n  \u2713  116 [chromium] \u203a e2e/team.spec.ts:55:1 \u203a WORKSPACES=multi: the owner adds a workspace and switches to it; data stays per workspace (2.2s)\n  \u2713  117 [chromium] \u203a e2e/theme.spec.ts:4:1 \u203a picking a theme and a colour mode applies at once and persists (934ms)\n  \u2713  118 [chromium] \u203a e2e/version-skew.spec.ts:24:1 \u203a a form sent from an old tab reloads once, fills the values back in and asks to paste the secret again (4.0s)\n  -  119 [chromium] \u203a e2e/version-skew.spec.ts:47:1 \u203a the build carries a deployment id when one is set (assets are tagged, old tabs hard-reload)\n\n  1 skipped\n  118 passed (2.5m)\n[WebServer] [env] APP_SECRET is not set; generated one at /tmp/claude-0/-home-user/2fbfe0a8-8581-54b3-b37c-b74a174a9902/scratchpad/r3/e2e-fc-1796439867/e2e-demo/.app-secret for development.\n[WebServer] Error: Failed to find Server Action \"000000000000000000000000000000000000000000\". This request might be from an older or newer deployment.\n[WebServer] Read more: https://nextjs.org/docs/messages/failed-to-find-server-action\n[WebServer]     at by (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:1:50168)\n[WebServer]     at Object.get (/home/user/forge/openretain/.next/server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js:3:267)\n[WebServer]     at t2 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:3916)\n[WebServer]     at /home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:18:184\n[WebServer]     at AsyncLocalStorage.run (node:internal/async_local_storage/async_hooks:91:14)\n[WebServer]     at t0 (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:17:12303)\n[WebServer]     at sy (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:2237)\n[WebServer]     at sv (/home/user/forge/openretain/node_modules/next/dist/compiled/next-server/app-page-turbo.runtime.prod.js:282:3819)\n[WebServer]     at async l (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:1:11402)\n[WebServer]     at async n (/home/user/forge/openretain/.next/server/chunks/ssr/node_modules_next_dist_1tvl46c87-b1a._.js:2:4913)"
-    },
     "hygiene": [],
     "auth_guard": {
-      "files": 18,
+      "files": 19,
       "missing": []
     },
     "images": [
       [
         "adaptive-dark.png",
         "2880x1800",
-        145,
+        166,
         "ok"
       ],
       [
         "adaptive-light.png",
         "2880x1800",
-        145,
+        165,
         "ok"
       ],
       [
@@ -179,19 +129,19 @@
       [
         "api-light.png",
         "2880x1800",
-        190,
+        189,
         "ok"
       ],
       [
         "at-risk-dark.png",
         "2880x1800",
-        161,
+        163,
         "ok"
       ],
       [
         "at-risk-light.png",
         "2880x1800",
-        160,
+        163,
         "ok"
       ],
       [
@@ -207,12 +157,6 @@
         "ok"
       ],
       [
-        "cancel-flow-dark.png",
-        "1680x1050",
-        44,
-        "ok"
-      ],
-      [
         "cancel-flow-light.png",
         "1680x1050",
         44,
@@ -221,43 +165,43 @@
       [
         "customer-dark.png",
         "2880x1800",
-        124,
+        129,
         "ok"
       ],
       [
         "customer-light.png",
         "2880x1800",
-        124,
+        129,
         "ok"
       ],
       [
         "data-health-dark.png",
         "2880x1800",
-        177,
+        187,
         "ok"
       ],
       [
         "data-health-light.png",
         "2880x1800",
-        178,
+        188,
         "ok"
       ],
       [
         "demo.gif",
         "960x600",
-        2926,
+        2433,
         "ok"
       ],
       [
         "demo.mp4",
         "-",
-        546,
+        494,
         "ok"
       ],
       [
         "digest-dark.png",
         "2880x1800",
-        385,
+        388,
         "ok"
       ],
       [
@@ -275,7 +219,7 @@
       [
         "emails-light.png",
         "2880x1800",
-        194,
+        195,
         "ok"
       ],
       [
@@ -293,103 +237,103 @@
       [
         "flows-dark.png",
         "2880x1800",
-        127,
+        126,
         "ok"
       ],
       [
         "flows-light.png",
         "2880x1800",
-        126,
+        125,
         "ok"
       ],
       [
         "install-dark.png",
         "2880x1800",
-        204,
+        213,
         "ok"
       ],
       [
         "install-light.png",
         "2880x1800",
-        202,
+        210,
         "ok"
       ],
       [
         "mobile-dark.png",
         "780x2400",
-        285,
+        289,
         "ok"
       ],
       [
         "mobile-light.png",
         "780x2400",
-        288,
+        292,
         "ok"
       ],
       [
         "overview-dark.png",
         "2880x1860",
-        399,
+        407,
         "ok"
       ],
       [
         "overview-light.png",
         "2880x1860",
-        408,
+        417,
         "ok"
       ],
       [
         "recovery-dark.png",
         "2880x1800",
-        158,
+        162,
         "ok"
       ],
       [
         "recovery-light.png",
         "2880x1800",
-        156,
+        159,
         "ok"
       ],
       [
         "social-preview.png",
         "1280x640",
-        66,
+        67,
         "ok"
       ],
       [
         "theme-harbor-dark.png",
         "2880x1860",
-        180,
+        186,
         "ok"
       ],
       [
         "theme-harbor-light.png",
         "2880x1860",
-        182,
+        187,
         "ok"
       ],
       [
         "theme-pulse-dark.png",
         "2880x1860",
-        204,
+        205,
         "ok"
       ],
       [
         "theme-pulse-light.png",
         "2880x1860",
-        194,
+        193,
         "ok"
       ],
       [
         "why-dark.png",
         "2880x1800",
-        440,
+        439,
         "ok"
       ],
       [
         "why-light.png",
         "2880x1800",
-        448,
+        449,
         "ok"
       ]
     ],
@@ -398,13 +342,14 @@
       "no_but_built": [],
       "incumbent_wins": [
         "Bill rises with your churn volume",
-        "Test mode with Stripe test keys",
+        "API",
         "Paddle, Chargebee or Braintree billing"
       ]
     },
     "personal-info": [],
-    "links": "links: 4 files, 99 links (15 external, not fetched), 0 fail, 0 warn",
-    "claims": "at-risk            shipped  5/5       3      ok\ndunning            shipped  2/2       1      ok\nupdate-card        shipped  2/2       1      ok\nlifecycle-emails   shipped  3/3       4      ok\nmetrics            shipped  1/1       1      ok\nfeedback-themes    shipped  2/2       1      ok\ntimelines          shipped  1/1       1      ok\nab-tests           shipped  2/2       2      ok\nsegments           shipped  1/1       1      ok\ntranslations       shipped  1/1       2      ok\none-click-cancel   shipped  2/2       1      ok\npreview            shipped  1/1       1      ok\nembed-sdk          shipped  2/2       1      ok\nreact-component    shipped  4/4       2      ok\nsigned-customers   shipped  1/1       2      ok\nread-api           shipped  5/5       4      ok\nmcp-server         shipped  3/3       2      ok\nweekly-digest      shipped  4/4       2      ok\nalerts             shipped  3/3       3      ok\nnotifications      shipped  2/2       1      ok\nwebhooks           shipped  2/2       2      ok\ndata-health        shipped  3/3       2      ok\ndemo               shipped  2/2       1      ok\nself-host          shipped  2/2       0      ok, untested\nteam               shipped  2/2       1      ok\ntwo-factor         shipped  1/1       1      ok\nencrypted-tokens   shipped  2/2       1      ok\nmulti-currency     shipped  1/1       1      ok\nthemes             shipped  3/3       1      ok\nclaims: 33 in ledger, 0 fail, 1 warn, 2 doc files scanned"
+    "design": "check                    result  detail\n-----------------------  ------  -----------------------------------------------------------------------------------------------------------------------------------------------------------\nproduct signature slots  PASS    5 beyond Mark/KpiGrid/WelcomeHero/LoginFrame (OverviewHero, WhyReceipt, DigestSlip, FlowAccent, KeptMark); need >= 2: the product's own hero and key object\nown theme                FAIL    themes: ; a product never ships only the house themes\nno palette classes       PASS    components use tokens (bg-surface, text-fg, text-loss...)\nno hex in components     FAIL    src/components/flow-editor.tsx: #fff; src/components/shell/sidebar.tsx: #5fe0a0\ndesign check: FAIL  2/4",
+    "links": "links: 4 files, 131 links (22 external, not fetched), 0 fail, 0 warn",
+    "claims": "branding                shipped  2/2       1      ok\npreview                 shipped  1/1       1      ok\nembed-sdk               shipped  2/2       1      ok\nreact-component         shipped  4/4       2      ok\nsigned-customers        shipped  3/3       4      ok\ncancel-fallback         shipped  2/2       2      ok\nshadow-mode             shipped  2/2       1      ok\nrealized-revenue        shipped  3/3       2      ok\nholdouts                shipped  4/4       3      ok\noffer-guardrails        shipped  2/2       2      ok\nread-api                shipped  5/5       4      ok\nmcp-server              shipped  3/3       2      ok\nweekly-digest           shipped  4/4       2      ok\nalerts                  shipped  3/3       3      ok\nnotifications           shipped  4/4       3      ok\nsmtp                    shipped  3/3       2      ok\nb2b                     shipped  3/3       2      ok\nwebhooks                shipped  2/2       2      ok\ndata-health             shipped  5/5       3      ok\ndemo                    shipped  2/2       1      ok\nself-host               shipped  2/2       3      ok\nteam                    shipped  2/2       1      ok\ntwo-factor              shipped  1/1       1      ok\nencrypted-tokens        shipped  2/2       1      ok\nmulti-currency          shipped  1/1       1      ok\nthemes                  shipped  3/3       2      ok\nemail-suppression       shipped  2/2       2      ok\nbilling-reconciliation  shipped  2/2       2      ok\nworkspace-export        shipped  3/3       2      ok\nclaims: 47 in ledger, 0 fail, 0 warn, 2 doc files scanned"
   },
-  "at": "2026-12-05T03:07:57"
+  "at": "2026-12-05T20:17:49"
 }

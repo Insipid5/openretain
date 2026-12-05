@@ -15,7 +15,7 @@ test.describe("demo", () => {
     await expect(page.getByRole("heading", { level: 1, name: "API & MCP" })).toBeVisible();
     await expect(page.getByTestId("demo-token")).toContainText(DEMO_TOKEN);
     await expect(page.getByTestId("token-table").getByRole("row")).not.toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Create read-only token" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Create token" })).toHaveCount(0);
     await expect(page.getByTestId("curl-example")).toContainText(`${baseURL}/api/v1/metrics?range=30`);
     await expect(page.getByText("GET /api/v1/at-risk", { exact: true })).toBeVisible();
     // The example works as printed.
@@ -90,7 +90,9 @@ test.describe("password install", () => {
     await signInToOverview(page);
     await page.goto("/developers");
     await page.getByLabel("Token name").fill("e2e script");
-    await page.getByRole("button", { name: "Create read-only token" }).click();
+    // Customer-level reads, so MCP lists every read tool (a metrics-only token sees three).
+    await page.getByLabel(/Customer-level data/).check();
+    await page.getByRole("button", { name: "Create token" }).click();
     await expect(page.getByText("Copy the token now")).toBeVisible();
     const token = ((await page.getByTestId("new-token-value").textContent()) ?? "").trim();
     expect(token).toMatch(/^or_[A-Za-z0-9_-]{43}$/);

@@ -138,11 +138,11 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
             testId="jobs-table"
             empty={{ title: "No job yet", children: "Schedule POST /api/cron every hour.", icon: <Inbox /> }}
             columns={[
-              { key: "job", label: "Job", width: "28%" },
+              { key: "job", label: "Job" },
               { key: "state", label: "Status", width: "120px" },
               { key: "last", label: "Last run", hideOnMobile: true, wrap: true },
               { key: "duration", label: "Took", numeric: true, width: "88px", hideOnMobile: true },
-              { key: "day", label: "Last 24 h", numeric: true, width: "120px" },
+              { key: "day", label: "Last 24 h", numeric: true, width: "120px", hideOnMobile: true },
             ]}
             rows={jobs.jobs.map((j) => ({
               id: j.job,
@@ -151,6 +151,10 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                   <span className="grid justify-items-start">
                     <span className="text-fg">{j.label}</span>
                     <code className="text-[11.5px] text-muted">{j.job}</code>
+                    {/* Below 640px the run columns are hidden: their gist goes under the name. */}
+                    <span className="text-[11.5px] text-muted sm:hidden">
+                      {j.lastStartedAt ? fmtDateTime(j.lastStartedAt, now) : "Never"} · {j.runs24h} in 24 h{j.failures24h ? `, ${j.failures24h} failed` : ""}
+                    </span>
                   </span>
                 ),
                 state: {
