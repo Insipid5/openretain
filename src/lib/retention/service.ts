@@ -555,12 +555,21 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       const customerId = (await customerIdByStripe(workspaceId, customerStripe)) ?? (await upsertCustomer(workspaceId, { id: customerStripe, email: str(o.customer_email), name: str(o.customer_name), createdAt: new Date() }, null, "past_due"));
       const amount = num(o.amount_due);
       const currency = (str(o.currency) ?? "usd").toUpperCase();
-      const charge = o.last_finalization_error as { message?: string } | undefined;
+      // Why it failed: the payment intent's last_payment_error ("Your card was declined."). A payload with the payment
+      // intent expanded has it; otherwise Stripe is asked (best effort), and last_finalization_error is the fallback.
+      const pi = o.payment_intent as { last_payment_error?: { message?: string } | null } | string | null | undefined;
+      const fromPayload = (pi && typeof pi === "object" ? pi.last_payment_error?.message : null) ?? null;
+      const finalization = (o.last_finalization_error as { message?: string } | null | undefined)?.message ?? null;
       const inserted = await db
         .insert(failedPayments)
-        .values({ workspaceId, customerId, invoiceId: str(o.id)!, amountCents: amount, currency, failureReason: charge?.message ?? null })
+        .values({ workspaceId, customerId, invoiceId: str(o.id)!, amountCents: amount, currency, failureReason: fromPayload ?? finalization })
         .onConflictDoNothing()
         .returning({ id: failedPayments.id });
+      if (inserted.length && !fromPayload) {
+        const stripe = await stripeFor(workspaceId).catch(() => null);
+        const reason = stripe ? await stripe.paymentFailureReason(str(o.id)!).catch(() => null) : null;
+        if (reason) await db.update(failedPayments).set({ failureReason: reason.slice(0, 500) }).where(eq(failedPayments.id, inserted[0]!.id));
+      }
       if (inserted.length) await addEvent(workspaceId, customerId, "payment_failed", `Invoice ${str(o.id)}`, amount, currency);
       return inserted.length ? "failed payment recorded" : "already recorded";
     }

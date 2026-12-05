@@ -15,7 +15,7 @@ const clip = (s: string) => (s.length > ERROR_MAX ? `${s.slice(0, ERROR_MAX - 1)
 const statusOf = (result: string): WebhookStatus => (/^(ignored|duplicate)\b/.test(result) || result === "unknown customer" ? "ignored" : "processed");
 
 /** Only the fields the handlers read: a failed event's stored payload keeps no more customer data than it needs. */
-const KEEP = ["id", "object", "customer", "subscription", "parent", "amount_due", "currency", "customer_email", "customer_name", "status", "ended_at", "pause_collection", "end", "payment_intent", "payments"];
+const KEEP = ["id", "object", "customer", "subscription", "parent", "amount_due", "currency", "customer_email", "customer_name", "status", "ended_at", "pause_collection", "end", "payments"];
 export function minimalEvent(event: StripeEvent): Record<string, unknown> {
   const raw = event.data?.object;
   // A malformed event stays malformed (a replay fails the same way until the cause is fixed).
@@ -23,6 +23,12 @@ export function minimalEvent(event: StripeEvent): Record<string, unknown> {
   const o = raw as Record<string, unknown>;
   const object: Record<string, unknown> = {};
   for (const k of KEEP) if (o[k] !== undefined) object[k] = o[k];
+  // Only the failure messages of an invoice: the payment intent or error object can carry the card holder's details.
+  const pi = o.payment_intent as { last_payment_error?: { message?: unknown } | null } | string | null | undefined;
+  if (typeof pi === "string") object.payment_intent = pi;
+  else if (pi && typeof pi === "object") object.payment_intent = { last_payment_error: { message: pi.last_payment_error?.message } };
+  const fin = o.last_finalization_error as { message?: unknown } | null | undefined;
+  if (fin && typeof fin === "object") object.last_finalization_error = { message: fin.message };
   const card = o.card as { exp_month?: unknown; exp_year?: unknown } | undefined;
   if (card && typeof card === "object") object.card = { exp_month: card.exp_month, exp_year: card.exp_year };
   const items = (o.items as { data?: { id?: unknown; quantity?: unknown; price?: { id?: unknown; unit_amount?: unknown; currency?: unknown; recurring?: unknown } }[] } | undefined)?.data;

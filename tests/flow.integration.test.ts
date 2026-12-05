@@ -163,6 +163,29 @@ describe("Stripe webhooks", () => {
     expect(await svc.handleStripeEvent(1, ev("invoice.paid", { id: "in_it_1", customer: "cus_demo1001" }))).toBe("paid invoice (not a tracked failure)");
   });
 
+  it("records why a payment failed from the payment intent, not the finalization error (v2 review P2 21)", async () => {
+    const { getDb } = await import("@/db");
+    const { failedPayments } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const reason = async (id: string) => (await (await getDb()).select().from(failedPayments).where(eq(failedPayments.invoiceId, id)))[0]!.failureReason;
+    const fake = new FakeStripe();
+    fake.reasons.set("in_why_2", "Your card has insufficient funds.");
+    svc.setStripeForTests(() => fake);
+    try {
+      // Expanded in the payload: no Stripe call needed.
+      await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_why_1", customer: "cus_demo1004", amount_due: 2900, currency: "usd", subscription: "sub_w1", payment_intent: { id: "pi_1", last_payment_error: { message: "Your card was declined." } } }));
+      expect(await reason("in_why_1")).toBe("Your card was declined.");
+      // Not in the payload (API basil): asked from Stripe.
+      await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_why_2", customer: "cus_demo1004", amount_due: 2900, currency: "usd", subscription: "sub_w1", last_finalization_error: { message: "finalization" } }));
+      expect(await reason("in_why_2")).toBe("Your card has insufficient funds.");
+      // Stripe does not know: the finalization error stays.
+      await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_why_3", customer: "cus_demo1004", amount_due: 2900, currency: "usd", subscription: "sub_w1", last_finalization_error: { message: "finalization" } }));
+      expect(await reason("in_why_3")).toBe("finalization");
+    } finally {
+      svc.setStripeForTests(null);
+    }
+  });
+
   it("ignores one-off invoices and unknown events", async () => {
     expect(await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_2", customer: "cus_demo1001", amount_due: 500, currency: "usd" }))).toMatch(/not a subscription/);
     expect(await svc.handleStripeEvent(1, ev("charge.refunded", {}))).toBe("ignored");

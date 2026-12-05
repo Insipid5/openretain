@@ -34,6 +34,16 @@ describe("RestStripe", () => {
     for (const m of decodeURIComponent(list.url).matchAll(/expand\[\d*\]=([^&]+)/g)) expect(m[1]!.split(".").filter((p) => p !== "data").length).toBeLessThanOrEqual(4);
   });
 
+  it("reads why a payment failed from the invoice's payment intent (v2 review P2 21)", async () => {
+    const { calls, stripe } = fake({
+      "/invoices/in_1": { id: "in_1", last_finalization_error: null, payments: { data: [{ payment: { type: "payment_intent", payment_intent: { id: "pi_1", last_payment_error: { message: "Your card was declined." } } } }] } },
+      "/invoices/in_2": { id: "in_2", payments: { data: [] }, last_finalization_error: { message: "No payment method." } },
+    });
+    expect(await stripe.paymentFailureReason("in_1")).toBe("Your card was declined.");
+    expect(decodeURIComponent(calls[0]!.url)).toContain("expand[0]=payments.data.payment.payment_intent");
+    expect(await stripe.paymentFailureReason("in_2")).toBe("No payment method.");
+  });
+
   it("adds the offer coupon next to the discounts the subscription already has", async () => {
     const { calls, stripe } = fake({ "/coupons": { id: "co_new" }, "/subscriptions/sub_1": { ...sub, discounts: ["di_old"] } });
     await stripe.applyDiscount("sub_1", 30, 3);

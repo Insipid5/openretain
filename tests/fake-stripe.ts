@@ -7,6 +7,11 @@ export class FakeStripe extends DemoStripe {
   asked: string[] = [];
   /** invoice id -> status; "throw" makes Stripe fail for it. Unknown invoices are open. */
   invoices = new Map<string, string>();
+  /** invoice id -> why its payment failed. */
+  reasons = new Map<string, string>();
+  async paymentFailureReason(invoiceId: string): Promise<string | null> {
+    return this.reasons.get(invoiceId) ?? null;
+  }
   async invoiceStatus(id: string) {
     const st = this.invoices.get(id) ?? "open";
     if (st === "throw") throw new Error("Stripe is down");

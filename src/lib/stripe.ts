@@ -125,6 +125,8 @@ export interface StripeApi {
   payInvoice(invoiceId: string): Promise<boolean>;
   /** The invoice's status now: draft, open, paid, uncollectible or void. */
   invoiceStatus(invoiceId: string): Promise<string>;
+  /** Why the invoice's last payment failed ("Your card was declined."), from its payment intent; null when unknown. */
+  paymentFailureReason(invoiceId: string): Promise<string | null>;
   /**
    * Win-back: a Stripe Checkout page that restarts the old price and quantity, with a one-customer coupon when
    * percentOff > 0. `couponId` reuses the coupon made for an earlier open of the same link; the one used is returned.
@@ -345,6 +347,22 @@ export class RestStripe implements StripeApi {
     return (await this.call<{ status: string }>("GET", `/invoices/${encodeURIComponent(invoiceId)}`)).status;
   }
 
+  async paymentFailureReason(invoiceId: string) {
+    // API 2025-03-31.basil: the payment intent sits under invoice.payments (InvoicePayment.payment.payment_intent).
+    type Pi = { last_payment_error?: { message?: string } | null } | string | null | undefined;
+    const inv = await this.call<{ payments?: { data?: { payment?: { payment_intent?: Pi } }[] }; payment_intent?: Pi; last_finalization_error?: { message?: string } | null }>(
+      "GET",
+      `/invoices/${encodeURIComponent(invoiceId)}`,
+      { expand: ["payments.data.payment.payment_intent"] },
+    );
+    const msg = (pi: Pi) => (pi && typeof pi === "object" ? (pi.last_payment_error?.message ?? null) : null);
+    for (const p of inv.payments?.data ?? []) {
+      const m = msg(p.payment?.payment_intent);
+      if (m) return m;
+    }
+    return msg(inv.payment_intent) ?? inv.last_finalization_error?.message ?? null;
+  }
+
   async comebackCheckout(o: ComebackInput) {
     let couponId: string | null = null;
     if (o.percentOff > 0) {
@@ -462,6 +480,10 @@ export class DemoStripe implements StripeApi {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async invoiceStatus(_invoiceId: string) {
     return "open";
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async paymentFailureReason(_invoiceId: string): Promise<string | null> {
+    return null;
   }
   async comebackCheckout(o: ComebackInput) {
     this.calls.push(`comeback ${o.customerId} ${o.priceId} x${o.quantity} ${o.percentOff}% ${o.months}mo`);
