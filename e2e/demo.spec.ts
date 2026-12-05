@@ -16,6 +16,9 @@ const PAGES = [
   { path: "/connections", heading: "Connections" },
   { path: "/settings", heading: "Settings" },
   { path: "/team", heading: "Team" },
+  { path: "/alerts", heading: "Digest & alerts" },
+  { path: "/data-health", heading: "Data health" },
+  { path: "/developers", heading: "API & MCP" },
 ];
 
 for (const p of PAGES) {
@@ -87,7 +90,7 @@ test("report pages carry no read-only banner; every settings page carries exactl
     await page.goto(path);
     await expect(page.getByTestId("read-only-banner")).toHaveCount(0);
   }
-  for (const path of ["/recovery", "/emails", "/flows/1", "/install", "/connections", "/settings", "/team"]) {
+  for (const path of ["/recovery", "/emails", "/flows/1", "/install", "/connections", "/settings", "/team", "/alerts", "/data-health", "/developers"]) {
     await page.goto(path);
     await expect(page.getByTestId("read-only-banner"), path).toHaveCount(1);
   }

@@ -24,6 +24,9 @@ const PAGES = [
   { path: "/install", segments: ["install"] },
   { path: "/team", segments: ["team"] },
   { path: "/account", segments: ["account"] },
+  { path: "/developers", segments: ["developers"] },
+  { path: "/alerts", segments: ["alerts"] },
+  { path: "/data-health", segments: ["data-health"] },
 ];
 const SECRETS = ["Default flow", "Discount first", "maya@northwind", "Too expensive for a team our size", "owner@e2e.test"];
 
@@ -65,6 +68,21 @@ test("API routes need a session or the cron secret", async ({ request }) => {
   expect((await request.post("/api/cron", { headers: { authorization: "Bearer wrong" } })).status()).toBe(401);
   expect((await request.post("/api/cron", { headers: { authorization: `Bearer ${CRON_SECRET}` } })).status()).toBe(200);
   expect(await (await request.get("/api/health")).json()).toEqual({ ok: true });
+});
+
+test("the read API and MCP need a token: a session cookie is not enough, and nothing leaks", async ({ page }) => {
+  for (const path of ["/api/v1/workspace", "/api/v1/customers", "/api/v1/cancel-flows?range=365", "/api/v1/customers/1"]) {
+    const res = await page.request.get(path);
+    expect(res.status(), path).toBe(401);
+    const body = await res.text();
+    for (const s of SECRETS) expect(body, `${path} leaked "${s}"`).not.toContain(s);
+  }
+  const mcp = await page.request.post("/api/mcp", { data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_customers", arguments: {} } } });
+  expect(mcp.status()).toBe(401);
+  expect(await mcp.text()).not.toContain("maya@northwind");
+  // Signed in, the browser still gets 401 from the API: tokens only.
+  await signInToOverview(page);
+  expect((await page.request.get("/api/v1/workspace")).status()).toBe(401);
 });
 
 test("first sign-in creates the owner; a wrong password is refused; the RSC control returns data", async ({ page }) => {
