@@ -394,3 +394,77 @@ describe("Stripe webhook log", () => {
     expect(Date.now() - at!.getTime()).toBeLessThan(60_000);
   });
 });
+
+describe("cancel-session ids never leave the server (v2 review P0)", () => {
+  /** Every string in a JSON value. */
+  const strings = (v: unknown, out: string[] = []): string[] => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) for (const x of v) strings(x, out);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) strings(x, out);
+    return out;
+  };
+  /** Strings anywhere in the value that drive the public flow page (answer, accept, cancel). */
+  async function credentials(v: unknown): Promise<string[]> {
+    const { loadSession } = await import("@/lib/retention/service");
+    const found: string[] = [];
+    for (const s of new Set(strings(v))) if (/^(pv_)?[A-Za-z0-9_-]{32}$/.test(s) && (await loadSession(s))) found.push(s);
+    return found;
+  }
+
+  let sessionId: string;
+  let customerId: number;
+  let stripeId: string;
+  beforeAll(async () => {
+    const { newToken } = await import("@/lib/retention/signing");
+    const [c] = await db.select().from(S.customers).where((await import("drizzle-orm")).eq(S.customers.workspaceId, ws)).limit(1);
+    customerId = c!.id;
+    stripeId = c!.stripeId;
+    sessionId = newToken();
+    // An open session (started now, no decision), with feedback, as a customer leaves it while choosing.
+    await db.insert(S.cancelSessions).values({ id: sessionId, workspaceId: ws, customerId, subscriptionId: "sub_p0test", mrrCents: 4900, currency: "USD", reasonId: "price", feedback: "too pricey", offerId: "discount", offerKind: "discount", offerShown: true });
+  });
+
+  it("the read API and MCP show a public ref, never an id that works on the flow page", async () => {
+    const flows = await import("@/app/api/v1/cancel-flows/route");
+    const one = await import("@/app/api/v1/customers/[id]/route");
+    const open = await (await flows.GET(req("/api/v1/cancel-flows?outcome=open&range=7", { token }))).json();
+    expect(open.data.length).toBeGreaterThan(0);
+    expect(open.data[0].ref).toMatch(/^[0-9a-f]{16}$/);
+    expect(open.data[0]).not.toHaveProperty("id");
+    const all = await (await flows.GET(req("/api/v1/cancel-flows?range=365&limit=200", { token }))).json();
+    const cust = await (await one.GET(req(`/api/v1/customers/${stripeId}`, { token }), { params: Promise.resolve({ id: stripeId }) })).json();
+    expect(cust.cancelAttempts.length).toBeGreaterThan(0);
+    const { POST } = await import("@/app/api/mcp/route");
+    const call = async (name: string, args: Record<string, unknown>) =>
+      (await (await POST(req("/api/mcp", { method: "POST", token, body: { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } } }))).json()).result.content[0].text;
+    const mcp = [await call("list_cancel_attempts", { outcome: "open", range: 7 }), await call("get_customer", { id: stripeId })];
+    const text = JSON.stringify([open, all, cust, mcp]);
+    expect(text).not.toContain(sessionId);
+    expect(await credentials([open, all, cust, mcp.map((t) => JSON.parse(t))])).toEqual([]);
+  });
+
+  it("a viewer's pages get no session id either (Overview, Feedback, customer, cancel flows)", async () => {
+    const { runAsViewer } = await import("@/lib/auth");
+    const data = await import("@/lib/data");
+    const { presetRange } = await import("@/lib/range");
+    const viewer = { kind: "user" as const, user: { id: ownerId, email: "v@example.com", name: "V", totpEnabled: false }, role: "viewer" as const, workspaceId: ws, workspaceName: "W", workspaces: [{ id: ws, name: "W", role: "viewer" as const }], canEdit: false, isOwner: false, sessionId: null };
+    const loaded = await runAsViewer(viewer, async () => {
+      const range = presetRange(7);
+      return [await data.retentionOverview(range), await data.feedbackData(presetRange(365), "", ""), await data.getCustomer(customerId), await data.listCancelSessions(range, "open", 1, 200), await data.whyData(range)];
+    });
+    expect(JSON.stringify(loaded)).not.toContain(sessionId);
+    expect(await credentials(JSON.parse(JSON.stringify(loaded)))).toEqual([]);
+  });
+
+  it("the public ref does not drive the flow", async () => {
+    const { loadSession } = await import("@/lib/retention/service");
+    const { sessionRef } = await import("@/lib/retention/facts");
+    const ref = sessionRef(sessionId);
+    expect(await loadSession(ref)).toBeNull();
+    const { cancelAction, acceptAction } = await import("@/app/flow/actions");
+    await expect(cancelAction(ref)).resolves.toMatchObject({ error: expect.any(String) });
+    await expect(acceptAction(ref)).resolves.toMatchObject({ error: expect.any(String) });
+    const [row] = await db.select().from(S.cancelSessions).where((await import("drizzle-orm")).eq(S.cancelSessions.id, sessionId));
+    expect(row!.outcome).toBeNull();
+  });
+});

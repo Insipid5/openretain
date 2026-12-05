@@ -37,7 +37,7 @@ In **Connections › Webhook**, set an `https://` endpoint and a signing secret 
   "created": "2026-12-04T10:15:00.000Z",
   "data": {
     "text": "Saved a customer ($49.00/mo): 30% off for 3 months",
-    "session": "5f0c...",
+    "session": "4be0c1f9d2a87e36",
     "offer": "discount",
     "mrr_cents": 4900,
     "currency": "usd"
@@ -50,6 +50,8 @@ In **Connections › Webhook**, set an `https://` endpoint and a signing secret 
 | `customer.saved` | `session`, `offer`, `mrr_cents`, `currency` |
 | `customer.canceled` | `session`, `reason`, `mrr_cents`, `currency` |
 | `payment.recovered` | `invoice`, `amount_cents`, `currency` |
+
+`session` is the public reference of the cancel-flow visit (the same `ref` the API shows), never the visit's own id.
 
 Fields may be added later; ignore the ones you don't know.
 

@@ -144,7 +144,7 @@ export async function customerReport(ref: string) {
   return {
     customer: customerJson(c.customer),
     risk: risk ? { score: risk.score, level: risk.level, reasons: risk.reasons.map((r) => ({ key: r.key, label: r.label, points: r.points })) } : null,
-    cancelAttempts: c.sessions.map((s) => ({ id: s.id, startedAt: iso(s.startedAt), completedAt: iso(s.completedAt), outcome: s.outcome, reasonId: s.reasonId, feedback: s.feedback, offerId: s.offerId, offerKind: s.offerKind, mrrCents: s.mrrCents, keptMrrCents: s.keptMrrCents, currency: s.currency })),
+    cancelAttempts: c.sessions.map((s) => ({ ref: s.ref, startedAt: iso(s.startedAt), completedAt: iso(s.completedAt), outcome: s.outcome, reasonId: s.reasonId, feedback: s.feedback, offerId: s.offerId, offerKind: s.offerKind, mrrCents: s.mrrCents, keptMrrCents: s.keptMrrCents, currency: s.currency })),
     failedPayments: c.payments.map((p) => ({ invoiceId: p.invoiceId, status: p.status, amountCents: p.amountCents, currency: p.currency, failureReason: p.failureReason, emailsSent: p.emailsSent, failedAt: iso(p.failedAt), resolvedAt: iso(p.resolvedAt) })),
     timeline: c.timeline.slice(0, 100).map((e) => ({ type: e.type, detail: e.detail, amountCents: e.amountCents, currency: e.currency, at: iso(e.at) })),
   };
@@ -175,7 +175,7 @@ export async function cancelSessionsReport(args: Args) {
   return {
     range: rangeJson(range),
     data: r.rows.map((s) => ({
-      id: s.id,
+      ref: s.ref,
       startedAt: iso(s.startedAt),
       completedAt: iso(s.completedAt),
       outcome: s.outcome,

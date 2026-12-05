@@ -128,7 +128,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams: Pro
         {answers.length ? (
           <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             {answers.map((a) => (
-              <figure key={a.id} className="panel flex min-w-0 flex-col px-5 pt-4 pb-4">
+              <figure key={a.ref} className="panel flex min-w-0 flex-col px-5 pt-4 pb-4">
                 <Quote className="size-5 text-muted opacity-70" aria-hidden />
                 <blockquote className="mt-2 mb-3 text-[15px] leading-relaxed text-fg">{a.feedback}</blockquote>
                 <figcaption className="mt-auto grid gap-2 border-t border-border pt-3 text-[12.5px] text-muted">

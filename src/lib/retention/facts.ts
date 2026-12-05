@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, gte, lt, ne, notLike, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { cancelSessions, customers, events, failedPayments, instance } from "@/db/schema";
@@ -22,13 +23,30 @@ export async function fxTable(): Promise<Fx> {
   return { reporting, table: { base: row?.fxBase ?? reporting, rates: row?.fxRates ?? {} } };
 }
 
+/**
+ * The public reference of a cancel session: the first 16 hex characters of a SHA-256 of its id. The id itself is the
+ * only credential of the customer's flow page (answer, accept, cancel), so it never leaves the server: pages, the API,
+ * MCP and outgoing webhooks show this reference instead. It cannot be turned back into the id.
+ */
+export function sessionRef(id: string): string {
+  return createHash("sha256").update(`cancel-session:${id}`).digest("hex").slice(0, 16);
+}
+
+/** A session row without its id (the flow credential), with its public reference. */
+export function publicSession<T extends { id: string }>(row: T): Omit<T, "id"> & { ref: string } {
+  const { id, ...rest } = row;
+  return { ...rest, ref: sessionRef(id) };
+}
+
+/** Cancel sessions of a range, newest first, WITHOUT their ids (see sessionRef). */
 export async function sessionRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {
   const db = await getDb();
-  return db
+  const rows = await db
     .select()
     .from(cancelSessions)
     .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, from), lt(cancelSessions.startedAt, to), notLike(cancelSessions.id, "pv_%")))
     .orderBy(desc(cancelSessions.startedAt));
+  return rows.map(publicSession);
 }
 
 export async function paymentRows(workspaceId: number, from: Date, to: Date = FAR_FUTURE) {

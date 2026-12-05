@@ -219,7 +219,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           { key: "mrr", label: "MRR", numeric: true },
         ]}
         rows={recent.map((s) => ({
-          id: s.id,
+          id: s.ref,
           cells: {
             customer: {
               node: s.customerId ? (

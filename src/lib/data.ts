@@ -8,7 +8,7 @@ import { brand } from "@/config/brand";
 import { relativeTime } from "@/lib/format";
 import { rulesWithDefaults } from "@/lib/notify/alerts";
 import { presetRange, type Range } from "@/lib/range";
-import { paymentRows, riskInputs, sessionRows } from "@/lib/retention/facts";
+import { paymentRows, publicSession, riskInputs, sessionRows } from "@/lib/retention/facts";
 import { PROVIDERS } from "@/config/providers";
 import { connectionView, type ConnectionView } from "@/lib/connections";
 import { convert, missingRates, type FxTable } from "@/lib/fx";
@@ -284,7 +284,7 @@ export const whyData = cache(async (rangeArg: RangeArg) => {
   ]);
   const reasonLabels = new Map(flowList.flatMap((f) => f.reasons.map((r) => [r.id, r.label] as const)));
   const offerLabels = new Map<string, string>(flowList.flatMap((f) => f.offers.map((o) => [`${f.id}:${o.id}`, `“${o.title}” in ${f.name}`] as const)));
-  const toWhy = (rows: typeof cur) => rows.map((r) => ({ ...r.s, plan: r.plan, interval: r.interval }));
+  const toWhy = (rows: typeof cur) => rows.map((r) => ({ ...publicSession(r.s), plan: r.plan, interval: r.interval }));
   const result = explainChange(
     { sessions: toWhy(cur), payments: pays.map((p) => p.fp) },
     { sessions: toWhy(prev), payments: prevPays.map((p) => p.fp) },
@@ -410,7 +410,12 @@ export const getCustomer = cache(async (id: number) => {
   if (!c) return null;
   const [timeline, sessions, payments] = await Promise.all([
     db.select().from(events).where(and(eq(events.customerId, id), eq(events.workspaceId, v.workspaceId))).orderBy(desc(events.at)).limit(200),
-    db.select().from(cancelSessions).where(and(eq(cancelSessions.customerId, id), eq(cancelSessions.workspaceId, v.workspaceId))).orderBy(desc(cancelSessions.startedAt)),
+    db
+      .select()
+      .from(cancelSessions)
+      .where(and(eq(cancelSessions.customerId, id), eq(cancelSessions.workspaceId, v.workspaceId), notLike(cancelSessions.id, "pv_%")))
+      .orderBy(desc(cancelSessions.startedAt))
+      .then((rows) => rows.map(publicSession)),
     db.select().from(failedPayments).where(and(eq(failedPayments.customerId, id), eq(failedPayments.workspaceId, v.workspaceId))).orderBy(desc(failedPayments.failedAt)),
   ]);
   return { customer: c, timeline, sessions, payments };
@@ -520,7 +525,9 @@ export const listCancelSessions = cache(async (rangeArg: RangeArg, outcome: stri
     total,
     page: at,
     pageSize,
-    rows: rows.map(({ s, name, email, stripeId }) => {
+    rows: rows.map(({ s: raw, name, email, stripeId }) => {
+      // Never the id: it is the credential of the customer's flow page (see sessionRef).
+      const s = publicSession(raw);
       const f = s.flowId ? byId.get(s.flowId) : undefined;
       return {
         ...s,

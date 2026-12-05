@@ -139,7 +139,7 @@ cancel attempt, failed payments and the newest 100 timeline events. Unknown: `40
 {
   "customer": { "id": 4837, "stripeId": "cus_demo5836", "…": "…" },
   "risk": { "score": 60, "level": "high", "reasons": [{ "key": "discount", "label": "Kept by a discount that ends Dec 20", "points": 25 }, "…"] },
-  "cancelAttempts": [{ "id": "…", "startedAt": "…", "completedAt": "…", "outcome": "saved", "reasonId": "price", "feedback": null, "offerId": "discount25", "offerKind": "discount", "mrrCents": 29900, "keptMrrCents": 22425, "currency": "USD" }],
+  "cancelAttempts": [{ "ref": "9f2c41d07a3b5e18", "startedAt": "…", "completedAt": "…", "outcome": "saved", "reasonId": "price", "feedback": null, "offerId": "discount25", "offerKind": "discount", "mrrCents": 29900, "keptMrrCents": 22425, "currency": "USD" }],
   "failedPayments": [{ "invoiceId": "in_…", "status": "recovered", "amountCents": 29900, "currency": "USD", "failureReason": "Your card was declined.", "emailsSent": 2, "failedAt": "…", "resolvedAt": "…" }],
   "timeline": [{ "type": "payment_recovered", "detail": "Invoice in_…", "amountCents": 29900, "currency": "USD", "at": "…" }]
 }
@@ -166,11 +166,14 @@ medium, `level=high`, `level=medium` or `level=watch` one level. Each row is a c
 
 Every visit to a cancel flow in the range, newest first. `?outcome=saved`, `canceled`, `abandoned` or `open`.
 
+`ref` is a public reference of the visit (16 hex characters, stable). The visit's own id is the credential of the
+customer's cancel page, so neither the API, MCP, the app's pages nor outgoing webhooks ever show it.
+
 ```json
 {
   "range": { "…": "…" },
   "data": [{
-    "id": "demo_000000000000000000000003305", "startedAt": "2026-12-04T21:43:00.000Z", "completedAt": "2026-12-04T21:44:30.000Z",
+    "ref": "4be0c1f9d2a87e36", "startedAt": "2026-12-04T21:43:00.000Z", "completedAt": "2026-12-04T21:44:30.000Z",
     "outcome": "canceled", "customer": { "id": 1324, "name": "Noah Patel", "email": "noah.patel1323@sundial.com", "stripeId": "cus_demo2323" },
     "flow": { "id": 3, "name": "Annual plans" }, "reason": { "id": "not-using", "label": "I am not using it enough" },
     "feedback": null, "themes": [], "offer": { "id": "pause3", "kind": "pause", "title": "Pause for 3 months", "shown": true },

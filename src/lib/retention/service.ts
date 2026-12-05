@@ -15,6 +15,7 @@ import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from ".
 import { cardEmailDue, cardExpiresAt, longDate, pauseEmailDue, winbackDue } from "./lifecycle";
 import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale } from "./texts";
 import { tagFeedback } from "./themes";
+import { sessionRef } from "./facts";
 
 export class FlowError extends Error {
   constructor(
@@ -322,7 +323,7 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
     await addEvent(session.workspaceId, session.customerId, "saved", `Accepted: ${offerSummary(offer)}`, kept, session.currency);
     void notify(session.workspaceId, "customer.saved", {
       text: `Saved a customer (${formatMoney(session.mrrCents, session.currency)}/mo): ${offerSummary(offer)}`,
-      session: sessionId,
+      session: sessionRef(sessionId),
       offer: offer.kind,
       mrr_cents: session.mrrCents,
       currency: session.currency,
@@ -355,7 +356,7 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
     await addEvent(session.workspaceId, session.customerId, "canceled", "Cancelled at period end", session.mrrCents, session.currency);
     void notify(session.workspaceId, "customer.canceled", {
       text: `A customer cancelled (${formatMoney(session.mrrCents, session.currency)}/mo)${session.feedback ? `: "${session.feedback.slice(0, 200)}"` : ""}`,
-      session: sessionId,
+      session: sessionRef(sessionId),
       reason: session.reasonId,
       mrr_cents: session.mrrCents,
       currency: session.currency,
