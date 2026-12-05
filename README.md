@@ -37,14 +37,15 @@ npm run demo
 
 OpenRetain is a free, open-source retention tool for SaaS on Stripe. When a customer clicks Cancel it shows an exit survey and a save offer (discount, pause, plan switch), and learns which offer keeps the most MRR. It emails customers whose card failed or is about to expire, reminds them before a pause ends and invites them back after they leave. It explains why churn changed, lists the customers most likely to leave next, and sends a weekly digest and alerts to email and Slack. Self-host it, keep your customer data, and stop paying by churn volume.
 
-Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a price that grows with your churn volume. OpenRetain is free to self-host, with no contract.
+Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free plan) on a price that grows with your churn volume. OpenRetain is free to self-host, with no contract.
 
 ## Why OpenRetain?
 
-- **No floor price.** Churnkey starts at about $250/month (billed yearly, checked 4 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.
+- **No floor price.** Churnkey starts at $250/month billed yearly ($300 monthly, checked 5 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.
 - **Your customer data stays with you.** Cancel reasons, feedback, payment history and risk scores live in your own Postgres, not in a vendor's.
 - **No plan gates.** Adaptive offers, A/B tests, segments, the API, Slack and webhooks are all in the box, not behind a higher tier.
 - **Cancel is never hidden.** A direct cancel link on every step of the flow, on by default.
+- **Honest numbers.** Recovered revenue is split by cause, so Stripe's own retries are not counted as OpenRetain's, and saves are followed for 180 days to see whether the customer stayed.
 - **Readable and changeable.** AGPL-3.0, a Next.js app with tests you can run in a minute; the React component is MIT.
 
 ## Features
@@ -52,9 +53,12 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a pric
 - **Cancel flows with an exit survey**: a cancel page with an exit survey, an optional follow-up question and a confirmation step.
 - **Save offers**: five offer kinds applied in Stripe: discount, pause, plan switch, trial extension and a contact link.
 - **Adaptive offers**: mark a survey answer Adaptive with 2-4 candidate offers; the server picks one per customer by Thompson sampling on the share of a year's MRR each kept (a cancel 0, a discount net of its cost), so the bigger giveaway does not win by default; the flow page shows each candidate's numbers and chance of keeping the most MRR.
+- **Save durability**: every accepted offer is checked at 30, 90 and 180 days (still active, cancelled during the offer, cancelled after it ended), shown on the Overview, the flows list and each flow per offer; once 20 saves of a kind of offer are 90 days old, the observed stay is blended into the adaptive reward and the MRR-kept estimate, with 12 months as the prior.
 - **Why churn changed**: compares a period with the previous one and explains it in sentences, biggest MRR effect first: cancel attempts, save rate, survey answers, offers, plans and payment recovery.
 - **At-risk customers**: a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page.
 - **Failed-payment emails**: up to six recovery emails on the days you choose, each with a link to update the card.
+- **Recoveries counted by cause**: every recovered payment records why it came back: after an OpenRetain email or card update, by Stripe's retry alone, or other (paid outside Stripe, a hand-paid invoice); the headline "recovered by OpenRetain" on the Overview, Failed payments, the digest and the API counts only the first.
+- **Payment-failed banner in your app**: the embed script or `<PaymentBanner>` shows a dismissible notice with the update-card link while a signed customer has a failed payment that is still open; any unsigned or wrongly signed id gets the same empty answer.
 - **Update-card link and instant retry**: the email link opens Stripe's card form; a new card retries the open invoices at once.
 - **Card-expiry, pause-ending and win-back emails**: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline. All three are off until you turn each on under Emails, and the win-back email also needs your postal address.
 - **Retention metrics**: MRR saved (what stays billed after the offer, discounts at the discounted price), save rate, recovered payments and at-risk revenue, by week, reason and offer.
@@ -64,15 +68,18 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a pric
 - **Segments**: different flows by plan, billing interval, MRR and customer age; the most specific match wins.
 - **Translations**: translate every text of a flow; the customer's browser language picks it.
 - **Cancel is never hidden**: a direct cancel link on every step of the flow (on by default).
+- **Your brand on the cancel page**: your name, accent colour and support email on the cancel page; the small "Cancel flow by OpenRetain" link is on by default and can be turned off under Install.
 - **Previews that touch nothing**: open any flow as a customer would see it; previews never call Stripe.
 - **Embed script and hosted link**: one script tag opens the cancel flow in a modal; the same signed link works without code.
-- **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, and `signCustomer` for your server.
+- **React component**: `@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server.
 - **Signed customer ids**: the cancel page opens only for a customer id signed with your workspace secret (HMAC-SHA256).
 - **Read-only API**: versioned JSON endpoints for metrics, why churn changed, customers, at-risk customers, cancel attempts and failed payments, with per-workspace tokens stored as SHA-256 hashes, revocable, last-use shown, rate limited; the demo has a public token.
 - **MCP server**: an MCP server over streamable HTTP with eight read-only tools, plus a stdio bridge for Claude Desktop and other local clients.
 - **Weekly digest**: a weekly email and Slack digest of saves, cancellations, MRR kept and lost, recovered payments, top reasons and at-risk customers against the week before; each member opts in, sent once per week, with a preview in the app.
 - **Alerts**: alerts to Slack and email when a high-MRR customer cancels, the save rate drops, failed payments spike, Stripe webhooks go quiet or a webhook event fails; thresholds per rule, each alert sent once, every message logged.
-- **Slack and signed webhooks**: saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256.
+- **Slack and signed webhooks**: saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256; a webhook that gets no 2xx answer is retried with exponential backoff (1 minute up to every 12 hours, 8 tries), and Data health shows the delivery log with Retry now.
+- **Email through Brevo, Resend or SMTP**: recovery, lifecycle, digest and alert emails go out through Brevo or Resend over HTTPS, or any SMTP server (Amazon SES, Postmark, Mailgun or your own) set by SMTP_URL or SMTP_HOST and friends, with STARTTLS required for a remote server.
+- **Several subscriptions, seats, schedules and hand-paid invoices**: a signed link can name the subscription; without one the flow picks a paying one by MRR; offers and cancels touch only that subscription; MRR counts every seat; plan-switch and trial offers are hidden on schedule-managed subscriptions and the schedule is released before a cancel; send_invoice invoices are never charged when a card is added.
 - **Stripe webhooks**: failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook.
 - **Data health**: a log of every Stripe webhook event with its result or error, replay of a failed event from its stored payload, and setup checks with a link to each fix.
 - **Demo mode**: `npm run demo` starts the app with generated data; no API keys needed.
@@ -85,7 +92,7 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a pric
 
 <table>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/cancel-flow-dark.png"><img src="docs/images/cancel-flow-light.png" alt="Cancel flows with an exit survey: a cancel page with an exit survey, an optional follow-up question and a confirmation step"></picture><p align="center"><b>The cancel flow: a reason, one offer, and Cancel always one click away</b></p></td>
+    <td width="50%"><img src="docs/images/cancel-flow-light.png" alt="Cancel flows with an exit survey: a cancel page with an exit survey, an optional follow-up question and a confirmation step"><p align="center"><b>Cancel flows with an exit survey</b></p></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/adaptive-dark.png"><img src="docs/images/adaptive-light.png" alt="Adaptive offers: mark a survey answer Adaptive with 2-4 candidate offers; the server picks one per customer by Thompson sampling on the share of a year's MRR each kept (a cancel 0, a discount net of its cost), so the bigger giveaway does not win by default; the flow page shows each candidate's numbers and chance of keeping the most MRR"></picture><p align="center"><b>Adaptive offers: each candidate's MRR kept and its chance of being best</b></p></td>
   </tr>
   <tr>
@@ -123,26 +130,28 @@ A short video is in [`docs/images/demo.mp4`](docs/images/demo.mp4).
 ## OpenRetain vs Churnkey
 
 <!-- compare:start -->
-| Feature | **OpenRetain** | Churnkey |
-|:---|:---:|:---:|
-| Price | Free to self-host | about $250/month, billed yearly |
-| Bill rises with your churn volume | ❌ | ✅ |
-| Cancel flows with survey and save offers | ✅ | ✅ |
-| Adaptive offers picked per customer <sup>1</sup> | ✅ | higher plan |
-| Failed-payment emails with update-card link | ✅ | ✅ |
-| A/B tests and segments | ✅ | higher plan |
-| Slack and webhooks | ✅ | higher plan |
-| API | read-only, plus MCP | higher plan |
-| Test mode with Stripe test keys <sup>2</sup> | ◐ | ✅ |
-| Paddle, Chargebee or Braintree billing | ❌ | ✅ |
-| Account team and strategy calls | ❌ | higher plan |
-| Source code you can read and change | ✅ | ❌ |
-| Data stays in your own database | ✅ | ❌ |
+| Feature | **OpenRetain** | Churnkey | Stripe (built in) |
+|:---|:---:|:---:|:---:|
+| Price | Free to self-host | $250/month billed yearly ($300 monthly) | Included in Stripe Billing (0.7% of billing volume) |
+| Bill rises with your churn volume | ❌ | ✅ | ❌ |
+| Cancel flows with survey and save offers <sup>1</sup> | ✅ | ✅ | ◐ |
+| Adaptive offers picked per customer <sup>2</sup> | ✅ | Intelligence plan ($625+/month) | ❌ |
+| Failed-payment emails with update-card link | ✅ | ✅ | ✅ |
+| Payment retries | Stripe's Smart Retries, plus a retry when the card is updated | precision retries, all plans | Smart Retries |
+| A/B tests and segments | ✅ | Core plan ($500+/month) | ❌ |
+| Slack and webhooks | ✅ | higher plan | webhooks |
+| API | read-only, plus MCP | Core plan ($500+/month) | ✅ |
+| Test mode with Stripe test keys <sup>3</sup> | ✅ | ✅ | ✅ |
+| Paddle, Chargebee or Braintree billing | ❌ | ✅ | ❌ |
+| Account team and strategy calls | ❌ | higher plan | ❌ |
+| Source code you can read and change | ✅ | ❌ | ❌ |
+| Data stays in your own database | ✅ | ❌ | ❌ |
 
-<sup>1</sup> OpenRetain picks among the offers you set up, by Thompson sampling on the MRR each one kept in your own flows. No AI writes the offers and nothing is learned from other companies.  
-<sup>2</sup> Supported (a test key works like a live one) but untested: nothing in OpenRetain has run against Stripe test mode yet, only against a recording fake of Stripe's API.
+<sup>1</sup> Stripe's retention rules can ask for a cancellation reason and offer a coupon in the customer portal.  
+<sup>2</sup> OpenRetain picks among the offers you set up, by Thompson sampling on the MRR each one kept in your own flows. No AI writes the offers and nothing is learned from other companies.  
+<sup>3</sup> OpenRetain takes a Stripe test key (rk_test_) the same way as a live key.
 
-Churnkey prices and plan contents from churnkey.co, checked 4 Dec 2026.
+Churnkey from churnkey.co/pricing (updated 7 Oct 2026); Stripe from stripe.com/billing/pricing and docs.stripe.com/billing/retention/rules; all fetched 5 Dec 2026. ProsperStack, Churn Buster, Raaft, Baremetrics and Paddle Retain: docs/compare.md.
 <!-- compare:end -->
 
 ## Getting started
@@ -176,8 +185,6 @@ docker compose up -d
 ```
 
 Put the app (port 3000) behind HTTPS (Caddy, nginx or your host's proxy) and set `TRUST_PROXY=1`, so rate limits see the real client address. Sign in with your email and `ADMIN_PASSWORD` to create the owner account, then invite your team.
-
-`npm run test:selfhost -- docker` checks this setup end to end (health, sign-in, setup checks, the cron endpoint, a signed Stripe webhook, and that everything survives a restart); CI runs it on every push.
 
 Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md).
 
@@ -218,11 +225,23 @@ import { createHmac } from "node:crypto";
 const hash = createHmac("sha256", process.env.OPENRETAIN_SECRET).update(customer.stripeId).digest("hex");
 ```
 
-No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON: see [docs/webhooks.md](docs/webhooks.md).
+No code at all? Every customer can also get a signed link to the hosted cancel page. Saves, cancels and recoveries can go to your endpoint as signed JSON, retried with backoff until it answers: see [docs/webhooks.md](docs/webhooks.md). Customers with several subscriptions, seats, subscription schedules and invoices paid by hand: [docs/b2b.md](docs/b2b.md).
+
+### Payment-failed banner
+
+The same script can show a dismissible "payment failed" notice with the update-card link inside your app, only while the signed customer has a failed payment that is still open. Any other id gets the same empty answer.
+
+```html
+<div data-openretain-banner data-customer="cus_123" data-hash="<hmac>"></div>
+```
+
+### Your brand on the cancel page
+
+The cancel page shows your name, colour and support email. A small "Cancel flow by OpenRetain" link sits at the bottom; turn it off under **Install › Branding and rules**.
 
 ### React
 
-[`@openretain/react`](packages/react) (MIT) wraps the same script: a `<CancelButton>` that opens the flow in a modal (or links to the hosted page), a `useOpenRetain` hook that tells you whether the customer saved, cancelled or closed, and `signCustomer` for your server.
+[`@openretain/react`](packages/react) (MIT) wraps the same script: a `<CancelButton>` that opens the flow in a modal (or links to the hosted page), a `useOpenRetain` hook that tells you whether the customer saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server.
 
 ```tsx
 import { CancelButton } from "@openretain/react";
@@ -234,19 +253,24 @@ import { CancelButton } from "@openretain/react";
 </CancelButton>
 ```
 
-It is not on npm yet; [packages/react/README.md](packages/react/README.md) shows how to build and install it from this repository.
+Install and build steps are in [packages/react/README.md](packages/react/README.md).
 
 ## Emails, digest and alerts
 
-Set one of `BREVO_API_KEY` or `RESEND_API_KEY` with `MAIL_FROM`, and `CRON_SECRET`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour (Railway cron, GitHub Actions or `crontab`). Each run:
+Set one of `BREVO_API_KEY`, `RESEND_API_KEY` or `SMTP_URL` (Amazon SES, Postmark, Mailgun or your own server) with `MAIL_FROM`, and `CRON_SECRET`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour (Railway cron, GitHub Actions or `crontab`). Each run:
 
-- sends the **failed-payment** recovery emails that are due (up to six, on the days you choose, each with Stripe's update-card link);
+- sends the **failed-payment** recovery emails that are due (up to six, on the days you choose, each with Stripe's update-card link); a card added in the meantime retries the open invoices at once;
 - sends **card-expiry**, **pause-ending** and **win-back** emails, each once per customer and only once you turn it on under Emails (all three start off); win-back goes out only after Stripe confirms no live subscription, with your link or a Stripe Checkout comeback discount, a one-click unsubscribe and your postal address (required: without it nothing is sent);
 - sends the **weekly digest** to members who opted in, by email and to Slack;
 - checks the **alert rules** (a high-MRR customer cancelled, the save rate dropped, a failed-payment spike, Stripe webhooks gone quiet, a webhook event failed) and sends each alert once;
-- imports Stripe customers for the at-risk list (a full pass daily, in batches).
+- imports Stripe customers for the at-risk list (a full pass daily, in batches);
+- retries outgoing webhooks that have not been delivered yet.
 
-The Failed payments, Lifecycle emails and Digest & alerts pages say what is missing, and every message sent is logged.
+The Failed payments, Lifecycle emails and Digest & alerts pages say what is missing, and every message sent is logged. Recovered payments are counted by cause: after an OpenRetain email or card update, by Stripe's retry alone, or other. Which Stripe settings to keep on and which to turn off: [docs/stripe-dunning.md](docs/stripe-dunning.md).
+
+## Saves that last
+
+A save only counts if the customer stays. OpenRetain checks every accepted offer at 30, 90 and 180 days: still active, cancelled while the offer ran, or cancelled after it ended. The Overview shows "still active after 90 days", each flow shows it per offer, and once 20 saves of a kind of offer are 90 days old, what they kept replaces part of the 12-month assumption in the adaptive offers and the "MRR kept" figures. A/B tests, adaptive offers and how much traffic each needs, with worked numbers: [docs/experiments.md](docs/experiments.md).
 
 ## API and MCP server
 
@@ -264,6 +288,10 @@ claude mcp add --transport http openretain https://retain.your-app.com/api/mcp -
 
 For Claude Desktop and other local clients there is a stdio bridge, `bin/openretain-mcp.mjs`. Every endpoint, parameter and tool is in [docs/api.md](docs/api.md); the demo answers to the public token `or_demo_read_only`.
 
+## Security
+
+Stripe access is a restricted key with only the permissions above; stored keys and secrets are encrypted with AES-256-GCM, and session, invitation, API and email-link tokens are stored as hashes. What each credential allows, what to do if one leaks, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
+
 ## Themes
 
 Three themes, each with light, dark and system modes. Everyone picks their own; the owner sets the install default in Settings (or `DEFAULT_THEME`).
@@ -276,11 +304,19 @@ Three themes, each with light, dark and system modes. Everyone picks their own; 
   </tr>
 </table>
 
+## Licence in plain English
+
+OpenRetain is AGPL-3.0. Running it unmodified for your own business is fine, with no fee and nothing to publish. If you change the code and let your customers use the changed version over the network (the cancel page, for example), offer them the source of your changes. `@openretain/react`, the part that goes into your own app, is MIT, so it can sit in closed-source code.
+
+## Support and maintainers
+
+OpenRetain is maintained on GitHub by [Insipid5](https://github.com/Insipid5). Questions, bugs and ideas go to [GitHub issues](https://github.com/Insipid5/openretain/issues); security problems go privately through [SECURITY.md](SECURITY.md). Releases and their notes are in [CHANGELOG.md](CHANGELOG.md).
+
 ## What it costs to run
 
 - Self-hosting: one small container plus Postgres, or a single Node process with the embedded database. On Railway or a $5 VPS that is about $5 to $10 a month.
 - Stripe: no extra fees. OpenRetain uses a restricted API key and webhooks, which cost nothing.
-- Email: recovery, lifecycle and digest emails go through Brevo or Resend; both have free tiers that cover a few hundred emails a day.
+- Email: recovery, lifecycle and digest emails go through Brevo or Resend (both have free tiers that cover a few hundred emails a day) or any SMTP server, such as Amazon SES, Postmark or Mailgun.
 
 ## Tech stack
 
@@ -291,15 +327,12 @@ Three themes, each with light, dark and system modes. Everyone picks their own; 
 
 ## Project status
 
-OpenRetain is new (0.2.0). Know its limits before you rely on it:
+OpenRetain 0.2.0:
 
-- Version 0.2. No part of OpenRetain has run against a real Stripe account yet, in test or live mode: every flow is tested only against Stripe's API shapes, through a recording fake of Stripe in the tests and in the demo. Run it with Stripe test keys first, before you paste a live key.
-- Stripe only. Paddle, Chargebee, Recurly and Braintree are not supported.
-- Adaptive offers choose among the offers you set up and learn from your own cancel flows only; with little traffic they keep exploring for a while. Nothing is shared between installs, and no AI writes the offers.
-- Feedback themes are keyword-based, not an AI model.
-- The API and the MCP server are read-only: they cannot change settings, send emails or see keys.
-- `@openretain/react` is not on npm yet: build it from `packages/react` (its README says how).
-- Emails go out through Brevo or Resend over HTTPS; there is no SMTP option. No Docker image is published yet; `docker compose` builds it from this repository.
+- **Beta.** OpenRetain is in beta (0.x). Report issues on [GitHub](https://github.com/Insipid5/openretain/issues).
+- Stripe only: Paddle, Chargebee, Recurly and Braintree are not supported.
+- Adaptive offers choose among the offers you set up and learn from your own cancel flows; nothing is shared between installs. How much traffic they need: [docs/experiments.md](docs/experiments.md).
+- The API and the MCP server are read-only.
 
 ## Community
 

@@ -128,3 +128,28 @@ test("the at-risk view is paged too", async ({ page }) => {
   await expect(page).toHaveURL(/view=at-risk&page=2/);
   await expect(page.getByTestId("pager")).toContainText(/51 to/);
 });
+
+test("recoveries are split by cause, saves are followed for 180 days, and outgoing webhooks are logged", async ({ page }) => {
+  await page.goto("/recovery");
+  const causes = page.getByTestId("recovered-by-cause");
+  await expect(causes).toBeVisible();
+  for (const c of ["openretain", "stripe_retry", "other"]) await expect(causes.getByTestId(`cause-${c}`)).toBeVisible();
+  await expect(page.getByTestId("recovered-by").first()).toBeVisible();
+
+  await page.goto("/");
+  await expect(page.getByTestId("still-active-90")).toHaveText(/\d|–|—/);
+
+  await page.goto("/flows/1");
+  const durability = page.getByTestId("save-durability");
+  await expect(durability).toBeVisible();
+  for (const h of [30, 90, 180]) await expect(durability.getByTestId(`durability-${h}`)).toBeVisible();
+
+  await page.goto("/data-health");
+  const outgoing = page.getByTestId("outgoing-webhooks");
+  await expect(outgoing).toBeVisible();
+  await expect(outgoing.getByTestId("delivery-log")).toBeVisible();
+
+  await page.goto("/install");
+  await expect(page.getByTestId("dunning-settings")).toContainText("Smart Retries");
+  await expect(page.getByText("data-openretain-banner").first()).toBeVisible();
+});

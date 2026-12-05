@@ -38,6 +38,19 @@ features:
       - {path: tests/bandit.test.ts, pattern: "respects the once-a-year rule"}
       - {path: tests/flow.integration.test.ts, pattern: "an adaptive answer shows one of its candidates"}
       - {path: e2e/demo.spec.ts, pattern: "an adaptive answer shows its candidates"}
+  - id: save-durability
+    title: Save durability
+    claim: "every accepted offer is checked at 30, 90 and 180 days (still active, cancelled during the offer, cancelled after it ended), shown on the Overview, the flows list and each flow per offer; once 20 saves of a kind of offer are 90 days old, the observed stay is blended into the adaptive reward and the MRR-kept estimate, with 12 months as the prior"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/durability.ts, pattern: "export function stayFactor"}
+      - {path: src/lib/retention/facts.ts, pattern: "export async function stayFactors"}
+      - {path: src/components/durability.tsx, pattern: "export function DurabilityPanel"}
+      - {path: docs/experiments.md, pattern: "How much traffic they need"}
+    tests:
+      - {path: tests/durability.test.ts, pattern: "keeps the 12-month assumption until enough saves are 90 days old"}
+      - {path: tests/flow.integration.test.ts, pattern: "weighs each save by the stay factor of its kind of offer"}
+      - {path: e2e/demo.spec.ts, pattern: "saves are followed for 180 days"}
   - id: why-churn-changed
     title: Why churn changed
     shot: why
@@ -74,6 +87,32 @@ features:
       - {path: src/app/retention-actions.ts, pattern: "max\\(6\\)"}
     tests:
       - {path: tests/retention.test.ts, pattern: "sends each dunning step once"}
+  - id: recovery-attribution
+    title: Recoveries counted by cause
+    claim: "every recovered payment records why it came back: after an OpenRetain email or card update, by Stripe's retry alone, or other (paid outside Stripe, a hand-paid invoice); the headline \"recovered by OpenRetain\" on the Overview, Failed payments, the digest and the API counts only the first"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/recovery.ts, pattern: "export function attributeRecovery"}
+      - {path: src/lib/retention/metrics.ts, pattern: "byCause"}
+      - {path: "src/app/(app)/recovery/page.tsx", pattern: "recovered-by-cause"}
+      - {path: docs/stripe-dunning.md, pattern: "How recoveries are counted"}
+    tests:
+      - {path: tests/recovery.test.ts, pattern: "credits OpenRetain only when the customer opened the link or added a card before the payment"}
+      - {path: tests/recovery.test.ts, pattern: "counts a paid retry with no click and no new card as Stripe's"}
+      - {path: e2e/demo.spec.ts, pattern: "recoveries are split by cause"}
+  - id: payment-banner
+    title: Payment-failed banner in your app
+    claim: "the embed script or `<PaymentBanner>` shows a dismissible notice with the update-card link while a signed customer has a failed payment that is still open; any unsigned or wrongly signed id gets the same empty answer"
+    status: shipped
+    evidence:
+      - {path: src/app/api/banner/route.ts, pattern: "paymentStatus"}
+      - {path: src/lib/retention/service.ts, pattern: "export async function paymentStatus"}
+      - {path: src/app/embed.js/route.ts, pattern: "data-openretain-banner"}
+      - {path: packages/react/src/payment-banner.tsx, pattern: "export function PaymentBanner"}
+    tests:
+      - {path: tests/banner.integration.test.ts, pattern: "answers an unsigned, wrongly signed, other-workspace or malformed id exactly like a customer without a problem"}
+      - {path: packages/react/test/react.test.tsx, pattern: "shows the amount and the update-card link, and stays dismissed for the session"}
+      - {path: e2e/banner.spec.ts, pattern: "a signed customer with a failing payment sees the banner in their app"}
   - id: update-card
     title: Update-card link and instant retry
     claim: the email link opens Stripe's card form; a new card retries the open invoices at once
@@ -161,6 +200,15 @@ features:
       - {path: src/db/schema.ts, pattern: "oneClickCancel"}
     tests:
       - {path: e2e/flow.spec.ts, pattern: "cancel is one click away"}
+  - id: branding
+    title: Your brand on the cancel page
+    claim: "your name, accent colour and support email on the cancel page; the small \"Cancel flow by OpenRetain\" link is on by default and can be turned off under Install"
+    status: shipped
+    evidence:
+      - {path: src/components/cancel-flow.tsx, pattern: "p.poweredBy"}
+      - {path: src/components/settings-forms.tsx, pattern: "name=\"poweredBy\""}
+    tests:
+      - {path: e2e/branding.spec.ts, pattern: "the OpenRetain footer on the cancel page can be turned off"}
   - id: preview
     title: Previews that touch nothing
     claim: open any flow as a customer would see it; previews never call Stripe
@@ -180,7 +228,7 @@ features:
       - {path: e2e/flow.spec.ts, pattern: "embed.js is served as JavaScript"}
   - id: react-component
     title: React component
-    claim: "`@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, and `signCustomer` for your server"
+    claim: "`@openretain/react` (MIT): a `<CancelButton>` that opens the cancel flow in a modal or links to the hosted page, a `useOpenRetain` hook that reports saved, cancelled or closed, a `<PaymentBanner>`, and `signCustomer` for your server"
     status: shipped
     evidence:
       - {path: packages/react/src/cancel-button.tsx, pattern: "export const CancelButton"}
@@ -253,13 +301,40 @@ features:
       - {path: e2e/platform.spec.ts, pattern: "an owner saves alert rules"}
   - id: notifications
     title: Slack and signed webhooks
-    claim: saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256
+    claim: "saves, cancels and recoveries go to Slack or to your endpoint as JSON signed with HMAC-SHA256; a webhook that gets no 2xx answer is retried with exponential backoff (1 minute up to every 12 hours, 8 tries), and Data health shows the delivery log with Retry now"
     status: shipped
     evidence:
-      - {path: src/lib/retention/service.ts, pattern: "x-openretain-signature"}
+      - {path: src/lib/notify/webhooks.ts, pattern: "x-openretain-signature"}
+      - {path: src/lib/notify/webhooks.ts, pattern: "export async function runWebhookRetries"}
       - {path: src/lib/retention/service.ts, pattern: "hooks.slack.com"}
+      - {path: "src/app/(app)/data-health/page.tsx", pattern: "delivery-log"}
     tests:
       - {path: tests/flow.integration.test.ts, pattern: "signs webhook bodies"}
+      - {path: tests/webhooks.integration.test.ts, pattern: "retries a failed message on schedule with the same body until it is delivered"}
+      - {path: e2e/demo.spec.ts, pattern: "outgoing webhooks are logged"}
+  - id: smtp
+    title: Email through Brevo, Resend or SMTP
+    claim: "recovery, lifecycle, digest and alert emails go out through Brevo or Resend over HTTPS, or any SMTP server (Amazon SES, Postmark, Mailgun or your own) set by SMTP_URL or SMTP_HOST and friends, with STARTTLS required for a remote server"
+    status: shipped
+    evidence:
+      - {path: src/lib/mail.ts, pattern: "export function smtpConfig"}
+      - {path: src/lib/mail.ts, pattern: "createTransport"}
+      - {path: docs/environment.md, pattern: "SMTP_URL"}
+    tests:
+      - {path: tests/smtp.test.ts, pattern: "sends the email with its headers, authenticated"}
+      - {path: tests/smtp.test.ts, pattern: "reads SMTP_URL, with implicit TLS on smtps and STARTTLS required for a remote server"}
+  - id: b2b
+    title: Several subscriptions, seats, schedules and hand-paid invoices
+    claim: "a signed link can name the subscription; without one the flow picks a paying one by MRR; offers and cancels touch only that subscription; MRR counts every seat; plan-switch and trial offers are hidden on schedule-managed subscriptions and the schedule is released before a cancel; send_invoice invoices are never charged when a card is added"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/service.ts, pattern: "export function cancelTarget"}
+      - {path: src/lib/stripe.ts, pattern: "releaseSchedule"}
+      - {path: docs/b2b.md, pattern: "Seat-based quantities"}
+    tests:
+      - {path: tests/b2b.integration.test.ts, pattern: "cancels only that subscription; the customer stays active on the other"}
+      - {path: tests/b2b.integration.test.ts, pattern: "does not offer a plan switch or a longer trial, and releases the schedule before cancelling"}
+      - {path: tests/b2b.integration.test.ts, pattern: "never charges a hand-paid invoice when a card is added"}
   - id: webhooks
     title: Stripe webhooks
     claim: failed, paid and recovered invoices and ended subscriptions arrive by a signed Stripe webhook

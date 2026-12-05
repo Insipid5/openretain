@@ -6,7 +6,7 @@
       "ok": true,
       "evidence": [
         "src/components/cancel-flow.tsx:174",
-        "src/lib/retention/service.ts:279"
+        "src/lib/retention/service.ts:301"
       ],
       "missing": [],
       "tests": [
@@ -20,10 +20,10 @@
       "ok": true,
       "evidence": [
         "src/db/schema.ts:140",
-        "src/lib/stripe.ts:323",
-        "src/lib/stripe.ts:337",
-        "src/lib/stripe.ts:342",
-        "src/lib/stripe.ts:349"
+        "src/lib/stripe.ts:334",
+        "src/lib/stripe.ts:348",
+        "src/lib/stripe.ts:353",
+        "src/lib/stripe.ts:360"
       ],
       "missing": [],
       "tests": [
@@ -36,8 +36,8 @@
       "ok": true,
       "evidence": [
         "src/lib/retention/bandit.ts:112",
-        "src/lib/retention/service.ts:353",
-        "src/lib/data.ts:255"
+        "src/lib/retention/service.ts:378",
+        "src/lib/data.ts:260"
       ],
       "missing": [],
       "tests": [
@@ -45,6 +45,23 @@
         "tests/bandit.test.ts:56",
         "tests/flow.integration.test.ts:99",
         "e2e/demo.spec.ts:74"
+      ]
+    },
+    {
+      "id": "save-durability",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/durability.ts:116",
+        "src/lib/retention/facts.ts:166",
+        "src/components/durability.tsx:16",
+        "docs/experiments.md:41"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/durability.test.ts:38",
+        "tests/flow.integration.test.ts:167",
+        "e2e/demo.spec.ts:132"
       ]
     },
     {
@@ -68,9 +85,9 @@
       "evidence": [
         "src/lib/retention/risk.ts:53",
         "src/app/(app)/customers/page.tsx:187",
-        "src/lib/stripe.ts:81",
+        "src/lib/stripe.ts:85",
         "src/lib/retention/sync.ts:108",
-        "src/app/api/cron/route.ts:6"
+        "src/app/api/cron/route.ts:7"
       ],
       "missing": [],
       "tests": [
@@ -84,7 +101,7 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:875",
+        "src/lib/retention/service.ts:937",
         "src/app/retention-actions.ts:204"
       ],
       "missing": [],
@@ -93,16 +110,50 @@
       ]
     },
     {
+      "id": "recovery-attribution",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/recovery.ts:41",
+        "src/lib/retention/metrics.ts:74",
+        "src/app/(app)/recovery/page.tsx:70",
+        "docs/stripe-dunning.md:50"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/recovery.test.ts:10",
+        "tests/recovery.test.ts:15",
+        "e2e/demo.spec.ts:132"
+      ]
+    },
+    {
+      "id": "payment-banner",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/app/api/banner/route.ts:5",
+        "src/lib/retention/service.ts:1047",
+        "src/app/embed.js/route.ts:8",
+        "packages/react/src/payment-banner.tsx:53"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/banner.integration.test.ts:66",
+        "packages/react/test/react.test.tsx:186",
+        "e2e/banner.spec.ts:19"
+      ]
+    },
+    {
       "id": "update-card",
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/stripe.ts:370",
-        "src/lib/retention/service.ts:676"
+        "src/lib/stripe.ts:385",
+        "src/lib/retention/service.ts:703"
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:213"
+        "tests/flow.integration.test.ts:276"
       ]
     },
     {
@@ -110,8 +161,8 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:1095",
-        "src/lib/stripe.ts:395",
+        "src/lib/retention/service.ts:1194",
+        "src/lib/stripe.ts:410",
         "src/app/api/cron/route.ts:5"
       ],
       "missing": [],
@@ -127,7 +178,7 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/metrics.ts:71"
+        "src/lib/retention/metrics.ts:80"
       ],
       "missing": [],
       "tests": [
@@ -152,7 +203,7 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/data.ts:452"
+        "src/lib/data.ts:488"
       ],
       "missing": [],
       "tests": [
@@ -164,7 +215,7 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/metrics.ts:275",
+        "src/lib/retention/metrics.ts:288",
         "src/app/retention-actions.ts:136"
       ],
       "missing": [],
@@ -204,7 +255,7 @@
       "ok": true,
       "evidence": [
         "src/components/cancel-flow.tsx:174",
-        "src/db/schema.ts:391"
+        "src/db/schema.ts:403"
       ],
       "missing": [],
       "tests": [
@@ -212,11 +263,24 @@
       ]
     },
     {
+      "id": "branding",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/components/cancel-flow.tsx:339",
+        "src/components/settings-forms.tsx:108"
+      ],
+      "missing": [],
+      "tests": [
+        "e2e/branding.spec.ts:24"
+      ]
+    },
+    {
       "id": "preview",
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:241"
+        "src/lib/retention/service.ts:263"
       ],
       "missing": [],
       "tests": [
@@ -273,7 +337,7 @@
         "src/lib/api/route.ts:110",
         "src/lib/api/tokens.ts:22",
         "src/app/api/v1/metrics/route.ts:2",
-        "src/app/platform-actions.ts:51",
+        "src/app/platform-actions.ts:52",
         "docs/api.md:28"
       ],
       "missing": [],
@@ -322,7 +386,7 @@
       "evidence": [
         "src/lib/notify/alerts.ts:147",
         "src/lib/notify/send.ts:396",
-        "src/app/platform-actions.ts:73"
+        "src/app/platform-actions.ts:74"
       ],
       "missing": [],
       "tests": [
@@ -336,12 +400,47 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/retention/service.ts:532",
-        "src/lib/retention/service.ts:511"
+        "src/lib/notify/webhooks.ts:72",
+        "src/lib/notify/webhooks.ts:107",
+        "src/lib/retention/service.ts:542",
+        "src/app/(app)/data-health/page.tsx:276"
       ],
       "missing": [],
       "tests": [
-        "tests/flow.integration.test.ts:153"
+        "tests/flow.integration.test.ts:153",
+        "tests/webhooks.integration.test.ts:70",
+        "e2e/demo.spec.ts:132"
+      ]
+    },
+    {
+      "id": "smtp",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/mail.ts:75",
+        "src/lib/mail.ts:2",
+        "docs/environment.md:13"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/smtp.test.ts:132",
+        "tests/smtp.test.ts:94"
+      ]
+    },
+    {
+      "id": "b2b",
+      "status": "shipped",
+      "ok": true,
+      "evidence": [
+        "src/lib/retention/service.ts:249",
+        "src/lib/stripe.ts:138",
+        "docs/b2b.md:34"
+      ],
+      "missing": [],
+      "tests": [
+        "tests/b2b.integration.test.ts:59",
+        "tests/b2b.integration.test.ts:91",
+        "tests/b2b.integration.test.ts:109"
       ]
     },
     {
@@ -349,13 +448,13 @@
       "status": "shipped",
       "ok": true,
       "evidence": [
-        "src/lib/stripe.ts:530",
-        "src/lib/retention/service.ts:601"
+        "src/lib/stripe.ts:548",
+        "src/lib/retention/service.ts:625"
       ],
       "missing": [],
       "tests": [
         "tests/retention.test.ts:103",
-        "tests/flow.integration.test.ts:176"
+        "tests/flow.integration.test.ts:200"
       ]
     },
     {
@@ -364,8 +463,8 @@
       "ok": true,
       "evidence": [
         "src/lib/retention/webhook-log.ts:85",
-        "src/lib/data.ts:701",
-        "src/app/(app)/data-health/page.tsx:55"
+        "src/lib/data.ts:760",
+        "src/app/(app)/data-health/page.tsx:68"
       ],
       "missing": [],
       "tests": [
@@ -379,7 +478,7 @@
       "ok": true,
       "evidence": [
         "package.json:16",
-        "src/lib/demo/seed.ts:638"
+        "src/lib/demo/seed.ts:661"
       ],
       "missing": [],
       "tests": [
