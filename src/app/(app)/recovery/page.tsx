@@ -12,6 +12,11 @@ import { fmtDay, integer, kpiMoney } from "@/lib/format";
 import { MoneyCell } from "@/components/ui/money";
 import { resolveRange } from "@/lib/range";
 import { pct } from "@/lib/retention/metrics";
+import { formatMoney } from "@/lib/retention/mrr";
+import { causeOf, RECOVERY_CAUSE_LABELS, RECOVERY_CAUSES, type RecoveryCause } from "@/lib/retention/recovery";
+import { brand } from "@/config/brand";
+
+const CAUSE_SHORT: Record<RecoveryCause, string> = { openretain: "by OpenRetain", stripe_retry: "by Stripe retry", other: "other / manual" };
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Failed payments" };
@@ -33,7 +38,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader editable
         title="Failed payments"
-        description="Card payments that failed, and how many came back after Stripe's retries and the recovery emails."
+        description="Card payments that failed, how many came back, and what brought them back: Stripe's retries, or the customer acting on an OpenRetain email."
         range={range}
         exportHref={`/api/export?kind=payments&${range.query}`}
       />
@@ -46,13 +51,48 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
       <KpiGrid
         className="mb-5"
         items={[
-          { label: "Recovered", ...kpiMoney(t.recoveredCents, cur), delta: rel(t.recoveredCents, p?.recoveredCents), vs, sub: `${integer(t.recovered)} payments`, hint: "Every failed invoice from this period that was paid later, by any means." },
+          {
+            label: "Recovered by OpenRetain",
+            short: "By OpenRetain",
+            ...kpiMoney(t.byCause.openretain.cents, cur),
+            delta: rel(t.byCause.openretain.cents, p?.byCause.openretain.cents),
+            vs,
+            sub: `${integer(t.byCause.openretain.count)} of ${integer(t.recovered)} recovered`,
+            testId: "recovered-openretain",
+            hint: "Paid after the customer opened an OpenRetain update-card link or added a new card (retried at once). Payments Stripe's retries brought back alone are not counted here.",
+          },
           { label: "Recovery rate", value: pct(t.recoveryRate), delta: ptsChange(t.recoveryRate, p?.recoveryRate ?? null), deltaKind: "pts", vs, sub: `of ${integer(t.recovered + t.lost)} closed`, hint: "Recovered ÷ (recovered + lost). Open payments are left out until they settle." },
           { label: "Still open", ...kpiMoney(t.atRiskCents, cur), delta: rel(t.atRiskCents, p?.atRiskCents), goodWhen: "down", vs, sub: `${integer(t.open)} payments`, hint: "Stripe is still retrying these, and recovery emails are going out." },
           { label: "Lost", value: integer(t.lost), delta: rel(t.lost, p?.lost), goodWhen: "down", vs, sub: "ended unpaid", hint: "The subscription ended after its last retry without a payment." },
         ]}
       />
       <div className="grid gap-5 xl:gap-6">
+        <Panel className="min-w-0" data-testid="recovered-by-cause">
+          <PanelHeader
+            title="Recovered by cause"
+            description={
+              <>
+                Stripe retries every failed card on its own (Smart Retries). OpenRetain counts a recovery as its own only when the customer opened the update-card link or added a new card before
+                the invoice was paid. <a href={`${brand.repo}/blob/main/docs/stripe-dunning.md`} className="underline decoration-border-strong underline-offset-[3px]">Running alongside Stripe&apos;s dunning settings</a>
+              </>
+            }
+          />
+          <PanelBody>
+            <dl className="grid gap-3 sm:grid-cols-3">
+              {RECOVERY_CAUSES.map((c) => (
+                <div key={c} className="rounded-[10px] border border-border px-4 py-3" data-testid={`cause-${c}`}>
+                  <dt className="text-[12.5px] text-muted">{RECOVERY_CAUSE_LABELS[c]}</dt>
+                  <dd className="mt-1 flex items-baseline justify-between gap-3">
+                    <span className="text-[18px] font-semibold text-fg num">{formatMoney(t.byCause[c].cents, cur, { compact: true })}</span>
+                    <span className="text-[12.5px] text-muted num">
+                      {integer(t.byCause[c].count)} {t.byCause[c].count === 1 ? "payment" : "payments"}
+                    </span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </PanelBody>
+        </Panel>
         <Panel className="min-w-0">
           <PanelHeader title="Payments" description={`Failed in the ${range.label}, newest first. Click a column to sort.`} />
           <DataTable
@@ -102,6 +142,11 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
                     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <StatusBadge status={fp.status} />
                       {fp.resolvedAt && fp.status === "recovered" ? <span className="text-[12px] whitespace-nowrap text-muted">{afterDays(fp.failedAt, fp.resolvedAt)}</span> : null}
+                      {fp.status === "recovered" ? (
+                        <span className="w-full text-[12px] text-muted" title={fp.recoveryEvidence ?? undefined} data-testid="recovered-by">
+                          {CAUSE_SHORT[causeOf(fp.recoveredBy)]}
+                        </span>
+                      ) : null}
                     </span>
                   ),
                   sort: fp.status,

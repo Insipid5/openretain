@@ -88,7 +88,9 @@ period before, with the survey answers and how each offer kind did.
     "cancelAttempts": 79, "saved": 23, "canceled": 52, "abandoned": 4, "saveRate": 0.3067,
     "mrrKeptCents": 159507, "mrrLostCents": 661644,
     "failedPayments": 25, "recoveredPayments": 2, "lostPayments": 0, "openPayments": 23, "recoveryRate": 1,
-    "recoveredCents": 308700, "atRiskCents": 2311980, "offersAccepted": 23
+    "recoveredCents": 308700, "recoveredByOpenRetainCents": 108800,
+    "recoveredByCause": { "openretain": { "count": 1, "cents": 108800 }, "stripeRetry": { "count": 1, "cents": 199900 }, "other": { "count": 0, "cents": 0 } },
+    "atRiskCents": 2311980, "offersAccepted": 23
   },
   "previous": { "…": "same fields" },
   "change": { "saved": 0.0455, "canceled": -0.037, "saveRatePts": 0.0172, "mrrKeptCents": -0.1603, "recoveredCents": -0.7346 },
@@ -97,6 +99,13 @@ period before, with the survey answers and how each offer kind did.
   "unconvertedCurrencies": []
 }
 ```
+
+`recoveredCents` is every failed payment that was paid later. `recoveredByOpenRetainCents` is the part OpenRetain can
+claim: the customer opened the update-card link from a recovery email, or added a new card (which OpenRetain retries at
+once), before the invoice was paid. `recoveredByCause` splits all recoveries into `openretain`, `stripeRetry` (paid on
+one of Stripe's own retries with no click and no new card) and `other` (marked paid outside Stripe, a `send_invoice`
+invoice paid by hand, or a recovery recorded before 0.3.0 without evidence). See
+[stripe-dunning.md](stripe-dunning.md).
 
 `change` holds relative changes (`-0.16` = −16 %), except `saveRatePts`, the change of the save rate in points
 (`0.017` = +1.7 points). A change from zero is `null`. `saveRate` is saves out of decisions (saved + cancelled);
@@ -195,15 +204,19 @@ customer's cancel page, so neither the API, MCP, the app's pages nor outgoing we
 
 ### `GET /api/v1/failed-payments`
 
-Failed payments that failed in the range and what happened to them. `?status=open`, `recovered` or `lost`.
+Failed payments that failed in the range and what happened to them. `?status=open`, `recovered` or `lost`. A
+recovered payment has `recoveredBy` (`openretain`, `stripeRetry` or `other`) and `recoveryEvidence`, one line on what
+happened before it was paid ("2 emails sent, update-card link opened, then paid").
 
 ```json
 {
   "range": { "…": "…" }, "currency": "USD",
-  "totals": { "failed": 84, "recovered": 37, "lost": 21, "open": 26, "recoveryRate": 0.638, "recoveredCents": 3248836, "atRiskCents": 2466580 },
+  "totals": { "failed": 84, "recovered": 37, "lost": 21, "open": 26, "recoveryRate": 0.638, "recoveredCents": 3248836,
+    "recoveredByOpenRetainCents": 1412050, "recoveredByCause": { "openretain": { "count": 16, "cents": 1412050 }, "stripeRetry": { "count": 18, "cents": 1580786 }, "other": { "count": 3, "cents": 256000 } },
+    "atRiskCents": 2466580 },
   "data": [{ "invoiceId": "in_demo5785", "customer": { "id": 3906, "name": "Tom Kowalski", "email": "tom.kowalski3905@lumen.com" },
     "status": "open", "amountCents": 94800, "currency": "USD", "failureReason": "Your card has expired.", "emailsSent": 1,
-    "failedAt": "2026-12-04T19:00:00.000Z", "resolvedAt": null }],
+    "failedAt": "2026-12-04T19:00:00.000Z", "resolvedAt": null, "recoveredBy": null, "recoveryEvidence": null }],
   "pagination": { "…": "…" }
 }
 ```

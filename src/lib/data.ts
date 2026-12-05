@@ -697,12 +697,35 @@ function importCheck(demo: boolean, keySaved: boolean, row: Awaited<ReturnType<t
   return { ...base, status: late ? "warn" : "ok", detail: `Last full pass ${relativeTime(row.lastFullAt)}.${late ? " Check that the scheduled job runs." : " Runs again daily."}` };
 }
 
+/**
+ * Stripe's own dunning settings cannot be read with a restricted key, but their effect shows in the webhook log: every
+ * retry that fails sends invoice.payment_failed again for the same invoice. Failed payments older than a week with no
+ * repeat at all mean Stripe is not retrying (Smart Retries off, or a retry schedule of zero).
+ */
+function retriesCheck(demo: boolean, olderFailures: number, retries: number): SetupCheck {
+  const base = { id: "stripe-retries", label: "Stripe retries and emails", fix: { href: DOCS("stripe-dunning.md"), label: "Running alongside Stripe's dunning" } };
+  if (demo) return { ...base, status: "ok", detail: "Stripe retries failed invoices (Smart Retries on). Keep Stripe's own failed-payment emails off, so customers get one set of emails." };
+  if (olderFailures >= 3 && retries === 0)
+    return {
+      ...base,
+      status: "warn",
+      detail: `${olderFailures} failed payments in the last 90 days and no retry from Stripe for any of them. Turn on Smart Retries (Billing › Revenue recovery › Retries): OpenRetain's emails bring customers to update their card, Stripe's retries charge it.`,
+    };
+  return {
+    ...base,
+    status: "ok",
+    detail: retries
+      ? `Stripe retried failed invoices ${retries} times in the last 90 days. Keep Stripe's own failed-payment emails off, so customers get one set of emails.`
+      : "No failed payment to judge yet. Keep Smart Retries on and Stripe's own failed-payment emails off, so customers get one set of emails.",
+  };
+}
+
 /** Setup checks for Data health: what is missing for emails, webhooks and the cancel flow to work, each with where to fix it. */
 export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
   const v = await requireViewer();
   const db = await getDb();
   const demo = v.kind === "demo";
-  const [stripe, last, [embed], [failed], seenTypes, sync] = await Promise.all([
+  const [stripe, last, [embed], [failed], seenTypes, sync, [olderFailures], [retried]] = await Promise.all([
     connectionView(v.workspaceId, "stripe"),
     lastWebhookAt(v.workspaceId),
     db
@@ -718,6 +741,15 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
       .from(stripeEvents)
       .where(and(eq(stripeEvents.workspaceId, v.workspaceId), gte(stripeEvents.receivedAt, since(90)))),
     stripeSyncState(v.workspaceId),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(failedPayments)
+      .where(and(eq(failedPayments.workspaceId, v.workspaceId), gte(failedPayments.failedAt, since(90)), lte(failedPayments.failedAt, since(7)))),
+    // Each of Stripe's retries that fails sends invoice.payment_failed again for the same invoice ("already recorded").
+    db
+      .select({ n: sql<number>`count(distinct ${stripeEvents.eventId})::int` })
+      .from(stripeEvents)
+      .where(and(eq(stripeEvents.workspaceId, v.workspaceId), eq(stripeEvents.type, "invoice.payment_failed"), eq(stripeEvents.result, "already recorded"), gte(stripeEvents.receivedAt, since(90)))),
   ]);
   const env_ = (ok: boolean) => (demo ? true : ok);
   let mail: { status: CheckStatus; detail: string };
@@ -785,6 +817,7 @@ export const setupChecks = cache(async (): Promise<SetupCheck[]> => {
     },
     eventTypesCheck(demo ? [...WEBHOOK_EVENT_TYPES] : seenTypes.map((r) => r.type), last !== null),
     importCheck(demo, stripeKey, sync),
+    retriesCheck(demo, olderFailures?.n ?? 0, retried?.n ?? 0),
     {
       id: "failed-events",
       label: "Failed events",

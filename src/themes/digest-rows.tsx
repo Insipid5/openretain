@@ -32,6 +32,14 @@ export function digestSlipProps(d: DigestInput, subject: string): DigestSlipProp
       { key: "kept", label: "MRR kept", value: money(c.savedMrrCents), change: relative(c.savedMrrCents, p.savedMrrCents), tone: tone(c.savedMrrCents - p.savedMrrCents, "up") },
       { key: "lost", label: "MRR lost", value: money(c.lostMrrCents), change: relative(c.lostMrrCents, p.lostMrrCents), tone: tone(c.lostMrrCents - p.lostMrrCents, "down") },
       { key: "recovered", label: "Recovered", value: money(c.recoveredCents), sub: `${c.recovered} payment${c.recovered === 1 ? "" : "s"}`, change: relative(c.recoveredCents, p.recoveredCents), tone: tone(c.recoveredCents - p.recoveredCents, "up") },
+      {
+        key: "recovered-ours",
+        label: "by OpenRetain",
+        value: money(c.byCause.openretain.cents),
+        sub: `${c.byCause.openretain.count} after an email or card update · ${c.byCause.stripe_retry.count} by Stripe retry${c.byCause.other.count ? ` · ${c.byCause.other.count} other` : ""}`,
+        change: relative(c.byCause.openretain.cents, p.byCause.openretain.cents),
+        tone: tone(c.byCause.openretain.cents - p.byCause.openretain.cents, "up"),
+      },
       { key: "failed", label: "Failed payments", value: String(c.failed), change: signed(c.failed - p.failed), tone: tone(c.failed - p.failed, "down") },
       {
         key: "risk",

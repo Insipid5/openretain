@@ -38,7 +38,16 @@ export function StampOverviewHero(p: OverviewHeroProps) {
           total
         />
         <Line label="MRR lost" value={p.lostMrr} />
-        <Line label="Payments recovered" sub={<span className="uppercase">&nbsp;&nbsp;{integer(p.recovered)} invoices</span>} value={p.recoveredAmount} />
+        <Line
+          label={
+            <>
+              Recovered by OpenRetain
+              <Info className="ml-1">Failed payments paid after the customer opened an OpenRetain update-card link or added a new card. Payments Stripe&apos;s retries brought back alone are on Failed payments, not here.</Info>
+            </>
+          }
+          sub={<span className="uppercase">&nbsp;&nbsp;{integer(p.recovered)} of {integer(p.recoveredAll)} recovered invoices</span>}
+          value={p.recoveredAmount}
+        />
         <Line
           label={
             <>

@@ -53,8 +53,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       abandoned={t.abandoned}
       savedMrr={money(t.savedMrrCents, cur)}
       lostMrr={t.lostMrrCents ? `−${money(t.lostMrrCents, cur)}` : money(0, cur)}
-      recovered={t.recovered}
-      recoveredAmount={money(t.recoveredCents, cur)}
+      recovered={t.byCause.openretain.count}
+      recoveredAmount={money(t.byCause.openretain.cents, cur)}
+      recoveredAll={t.recovered}
       atRisk={money(t.atRiskCents, cur)}
       openPayments={t.open}
       saveRate={t.saveRate}
@@ -68,7 +69,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <Panel>
       <PanelHeader
         title={chartWeekly(daily, range.days > 120).weekly ? "Week by week" : "Day by day"}
-        description={`${integer(t.saved)} customers kept and ${integer(t.canceled)} cancelled; ${integer(t.recovered)} failed payments recovered.`}
+        description={`${integer(t.saved)} customers kept and ${integer(t.canceled)} cancelled; ${integer(t.recovered)} failed payments recovered, ${integer(t.byCause.openretain.count)} of them after an OpenRetain email or card update.`}
       />
       <div className="pb-4">
         <DailyChart data={daily} style={CHART_STYLE[theme]} weekly={range.days > 120} />

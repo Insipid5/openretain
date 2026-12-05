@@ -38,8 +38,11 @@ export interface OverviewHeroProps {
   abandoned: number;
   savedMrr: string;
   lostMrr: string;
+  /** Payments recovered after an OpenRetain email or card update (the attributable part, see recovery.ts). */
   recovered: number;
   recoveredAmount: string;
+  /** Every recovered payment, including the ones Stripe's retries brought back alone. */
+  recoveredAll: number;
   atRisk: string;
   openPayments: number;
   saveRate: number | null;

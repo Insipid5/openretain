@@ -152,6 +152,7 @@ describe("weekly digest", () => {
       open: 0,
       recoveryRate: null,
       recoveredCents: 0,
+      byCause: { openretain: { count: 0, cents: 0 }, stripe_retry: { count: 0, cents: 0 }, other: { count: 0, cents: 0 } },
       atRiskCents: 0,
       unconverted: [],
       ...x,
@@ -161,7 +162,7 @@ describe("weekly digest", () => {
       workspace: "Acme",
       currency: "USD",
       week: lastWeek(now),
-      current: o({ saved: 12, canceled: 18, saveRate: 0.4, savedMrrCents: 312_000, lostMrrCents: 200_000, recovered: 4, recoveredCents: 39_600, failed: 9 }),
+      current: o({ saved: 12, canceled: 18, saveRate: 0.4, savedMrrCents: 312_000, lostMrrCents: 200_000, recovered: 4, recoveredCents: 39_600, failed: 9, byCause: { openretain: { count: 1, cents: 9_900 }, stripe_retry: { count: 3, cents: 29_700 }, other: { count: 0, cents: 0 } } }),
       previous: o({ saved: 10, canceled: 20, saveRate: 1 / 3, savedMrrCents: 260_000, lostMrrCents: 220_000, recovered: 2, recoveredCents: 19_800, failed: 7 }),
       topReasons: [{ label: "It is too expensive", count: 12, saved: 5, share: 0.4 }],
       atRisk: { total: 37, high: 6, highMrrCents: 120_000 },
@@ -173,6 +174,10 @@ describe("weekly digest", () => {
     expect(text).toMatch(/^Save rate\s+40%\s+\+6\.7 pts$/m);
     expect(text).toMatch(/^MRR kept\s+\$3,120\s+\+20%$/m);
     expect(text).toMatch(/^Recovered\s+\$396 \(4\)\s+\+100%$/m);
+    // Only the recoveries that followed an OpenRetain email or card update count as OpenRetain's (gap B).
+    expect(text).toMatch(/^ {2}by OpenRetain\s+\$99\.00 \(1\)\s+new$/m);
+    expect(text).toMatch(/^ {2}Stripe retry\s+\$297 \(3\)$/m);
+    expect(text).not.toMatch(/^ {2}other/m);
     expect(text).toMatch(/^At risk now\s+37 customers\s+6 high/m);
     expect(text).toContain("1. It is too expensive");
     expect(text).toContain("https://retain.example.com");

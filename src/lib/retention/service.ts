@@ -17,6 +17,7 @@ import { cardExpiresAt, lifecycleDue, longDate } from "./lifecycle";
 import { DEFAULT_DUNNING, dueStep, fillTemplate, lifecycleOf, localize, offerSummary, pickLocale, winbackBody } from "./texts";
 import { tagFeedback } from "./themes";
 import { sessionRef } from "./facts";
+import { attributeRecovery, causeOf, RECOVERY_CAUSE_LABELS } from "./recovery";
 
 export class FlowError extends Error {
   constructor(
@@ -639,14 +640,17 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
     case "invoice.paid": {
       const invoiceId = str(o.id);
       if (!invoiceId) return "ignored";
-      const [fp] = await db
-        .update(failedPayments)
-        .set({ status: "recovered", resolvedAt: new Date() })
-        .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.invoiceId, invoiceId), eq(failedPayments.status, "open")))
-        .returning();
+      const transitions = o.status_transitions as { paid_at?: number | null } | null | undefined;
+      const paidAt = typeof transitions?.paid_at === "number" ? new Date(transitions.paid_at * 1000) : (eventTime(ev) ?? new Date());
+      const fp = await settleFailedPayment(workspaceId, invoiceId, "recovered", paidAt, { paidOutOfBand: o.paid_out_of_band === true, collectionMethod: str(o.collection_method) });
       if (!fp) return "paid invoice (not a tracked failure)";
-      await addEvent(workspaceId, fp.customerId, "payment_recovered", `Invoice ${invoiceId}`, fp.amountCents, fp.currency);
-      await notify(workspaceId, "payment.recovered", { text: `Recovered a failed payment of ${formatMoney(fp.amountCents, fp.currency)}`, invoice: invoiceId, amount_cents: fp.amountCents, currency: fp.currency });
+      await notify(workspaceId, "payment.recovered", {
+        text: `Recovered a failed payment of ${formatMoney(fp.amountCents, fp.currency)} (${RECOVERY_CAUSE_LABELS[causeOf(fp.recoveredBy)].toLowerCase()})`,
+        invoice: invoiceId,
+        amount_cents: fp.amountCents,
+        currency: fp.currency,
+        recovered_by: fp.recoveredBy,
+      });
       return "recovered";
     }
     case "customer.subscription.created":
@@ -682,6 +686,11 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       if (card) await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cid));
       const open = await db.select().from(failedPayments).where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open")));
       if (!open.length) return "no open invoices";
+      // Evidence for the recovery's cause: a new card while the invoice was open, retried by OpenRetain right away.
+      await db
+        .update(failedPayments)
+        .set({ cardUpdatedAt: eventTime(ev) ?? new Date() })
+        .where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open"), isNull(failedPayments.cardUpdatedAt)));
       const stripe = await stripeFor(workspaceId);
       if (!stripe) return "stripe not connected";
       await addEvent(workspaceId, cid, "card_updated", "New payment method; retrying open invoices");
@@ -860,15 +869,33 @@ function cardToken(failedPaymentId: number): string {
   return createHmac("sha256", appSecret()).update(`card:${failedPaymentId}`).digest("base64url").slice(0, 32);
 }
 
-async function settleFailedPayment(workspaceId: number, invoiceId: string, status: "recovered" | "lost", at = new Date()) {
+/**
+ * Closes an open failed payment. A recovery records its cause (src/lib/retention/recovery.ts) from the evidence on the
+ * row: emails sent, the update-card link opened, a new card added, and what the paid invoice says about itself.
+ */
+async function settleFailedPayment(
+  workspaceId: number,
+  invoiceId: string,
+  status: "recovered" | "lost",
+  at = new Date(),
+  invoice: { paidOutOfBand?: boolean; collectionMethod?: string | null } = {},
+) {
   const db = await getDb();
+  const [open] = await db
+    .select()
+    .from(failedPayments)
+    .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.invoiceId, invoiceId), eq(failedPayments.status, "open")));
+  if (!open) return null;
+  const why = status === "recovered" ? attributeRecovery({ emailsSent: open.emailsSent, linkOpenedAt: open.linkOpenedAt, cardUpdatedAt: open.cardUpdatedAt, paidAt: at, ...invoice }) : null;
   const [fp] = await db
     .update(failedPayments)
-    .set({ status, resolvedAt: at })
-    .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.invoiceId, invoiceId), eq(failedPayments.status, "open")))
+    .set({ status, resolvedAt: at, recoveredBy: why?.cause ?? null, recoveryEvidence: why?.evidence ?? null })
+    .where(and(eq(failedPayments.id, open.id), eq(failedPayments.status, "open")))
     .returning();
-  if (fp) await addEvent(workspaceId, fp.customerId, status === "recovered" ? "payment_recovered" : "payment_lost", `Invoice ${invoiceId}`, fp.amountCents, fp.currency);
-  return fp ?? null;
+  if (!fp) return null;
+  const detail = why ? `Invoice ${invoiceId}: ${RECOVERY_CAUSE_LABELS[why.cause].toLowerCase()} (${why.evidence})` : `Invoice ${invoiceId}`;
+  await addEvent(workspaceId, fp.customerId, status === "recovered" ? "payment_recovered" : "payment_lost", detail, fp.amountCents, fp.currency);
+  return fp;
 }
 
 /** Sends the dunning emails that are due. Called by /api/cron (hourly is plenty). */
@@ -956,6 +983,11 @@ export async function updateCardUrl(token: string, returnUrl: string): Promise<s
     const stripe = await stripeFor(c.workspaceId);
     if (!stripe) throw new FlowError("Payments are not connected.", 503);
     await addEvent(c.workspaceId, c.id, "update_card_opened", "Opened the update-card link");
+    // A card-expiry or pause link opened while a payment is failing counts as evidence for that payment's recovery too.
+    await db
+      .update(failedPayments)
+      .set({ linkOpenedAt: new Date() })
+      .where(and(eq(failedPayments.customerId, c.id), eq(failedPayments.status, "open"), isNull(failedPayments.linkOpenedAt)));
     return stripe.updateCardUrl(c.stripeId, await withBrand(returnUrl, c.workspaceId));
   }
   if (row.fp.status !== "open") throw new FlowError("This payment is already settled. Thank you!", 410);
@@ -963,6 +995,7 @@ export async function updateCardUrl(token: string, returnUrl: string): Promise<s
   const stripe = await stripeFor(row.fp.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
   await addEvent(row.fp.workspaceId, row.fp.customerId, "update_card_opened", "Opened the update-card link");
+  await db.update(failedPayments).set({ linkOpenedAt: new Date() }).where(and(eq(failedPayments.id, row.fp.id), isNull(failedPayments.linkOpenedAt)));
   return stripe.updateCardUrl(row.stripeId, await withBrand(returnUrl, row.fp.workspaceId));
 }
 

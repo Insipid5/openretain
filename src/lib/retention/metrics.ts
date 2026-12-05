@@ -1,4 +1,5 @@
 import { convert, type FxTable } from "@/lib/fx";
+import { causeOf, type RecoveryCause } from "./recovery";
 
 /*
  * Retention metrics from raw rows. Pure, so every number on the Overview is unit-tested.
@@ -29,7 +30,12 @@ export interface PaymentRow {
   emailsSent: number;
   /** Billing interval of the customer's plan ("month", "year"): Why churn changed turns invoices into MRR with it. */
   interval?: string | null;
+  /** Why a recovered payment came back (recovery.ts); null for rows from before it was recorded (counted as "other"). */
+  recoveredBy?: string | null;
 }
+
+export type CauseSplit = Record<RecoveryCause, { count: number; cents: number }>;
+const emptySplit = (): CauseSplit => ({ openretain: { count: 0, cents: 0 }, stripe_retry: { count: 0, cents: 0 }, other: { count: 0, cents: 0 } });
 
 export interface Fx {
   reporting: string;
@@ -63,7 +69,10 @@ export interface Overview {
   lost: number;
   open: number;
   recoveryRate: number | null;
+  /** Every recovered payment, whatever brought it back. */
   recoveredCents: number;
+  /** Recovered payments split by cause: OpenRetain's share is `byCause.openretain`, the headline "recovered by OpenRetain". */
+  byCause: CauseSplit;
   atRiskCents: number;
   unconverted: string[];
 }
@@ -83,6 +92,7 @@ export function overview(sessions: SessionRow[], payments: PaymentRow[], fx: Fx,
     open: 0,
     recoveryRate: null,
     recoveredCents: 0,
+    byCause: emptySplit(),
     atRiskCents: 0,
     unconverted: [],
   };
@@ -99,12 +109,15 @@ export function overview(sessions: SessionRow[], payments: PaymentRow[], fx: Fx,
   }
   for (const p of payments) {
     o[p.status === "open" ? "open" : p.status]++;
+    const cause = p.status === "recovered" ? o.byCause[causeOf(p.recoveredBy)] : null;
+    if (cause) cause.count++;
     const m = money(p.amountCents, p.currency, fx);
     if (m === null) {
       miss.add(p.currency);
       continue;
     }
     if (p.status === "recovered") o.recoveredCents += m;
+    if (cause) cause.cents += m;
     if (p.status === "open") o.atRiskCents += m;
   }
   const decided = o.saved + o.canceled;

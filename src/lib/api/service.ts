@@ -1,4 +1,5 @@
 import "server-only";
+import { causeOf, type RecoveryCause } from "@/lib/retention/recovery";
 import { atRiskCustomers, customerIdFor, customerRisk, getCustomer, getInstance, listCancelSessions, listCustomers, recoveryData, relChange, retentionOverview, SESSION_OUTCOMES, whyData } from "@/lib/data";
 import { requireViewer } from "@/lib/auth";
 import { PRESETS, resolveRange, type Range } from "@/lib/range";
@@ -68,7 +69,21 @@ function overviewJson(o: Overview) {
     openPayments: o.open,
     recoveryRate: o.recoveryRate,
     recoveredCents: o.recoveredCents,
+    /** The attributable part: paid after an OpenRetain email link or a card update (see docs/stripe-dunning.md). */
+    recoveredByOpenRetainCents: o.byCause.openretain.cents,
+    recoveredByCause: causeJson(o),
     atRiskCents: o.atRiskCents,
+  };
+}
+
+/** Recovered payments by cause: openretain (after an OpenRetain email or card update), stripeRetry (Stripe's retry alone), other (manual). */
+const API_CAUSE: Record<RecoveryCause, string> = { openretain: "openretain", stripe_retry: "stripeRetry", other: "other" };
+
+function causeJson(o: Overview) {
+  return {
+    openretain: { count: o.byCause.openretain.count, cents: o.byCause.openretain.cents },
+    stripeRetry: { count: o.byCause.stripe_retry.count, cents: o.byCause.stripe_retry.cents },
+    other: { count: o.byCause.other.count, cents: o.byCause.other.cents },
   };
 }
 
@@ -207,7 +222,7 @@ export async function failedPaymentsReport(args: Args) {
   return {
     range: rangeJson(range),
     currency: r.fx.reporting,
-    totals: { failed: r.totals.failed, recovered: r.totals.recovered, lost: r.totals.lost, open: r.totals.open, recoveryRate: r.totals.recoveryRate, recoveredCents: r.totals.recoveredCents, atRiskCents: r.totals.atRiskCents },
+    totals: { failed: r.totals.failed, recovered: r.totals.recovered, lost: r.totals.lost, open: r.totals.open, recoveryRate: r.totals.recoveryRate, recoveredCents: r.totals.recoveredCents, recoveredByOpenRetainCents: r.totals.byCause.openretain.cents, recoveredByCause: causeJson(r.totals), atRiskCents: r.totals.atRiskCents },
     data: rows.slice((at - 1) * limit, at * limit).map(({ fp, name, email }) => ({
       invoiceId: fp.invoiceId,
       customer: fp.customerId ? { id: fp.customerId, name, email } : null,
@@ -218,6 +233,8 @@ export async function failedPaymentsReport(args: Args) {
       emailsSent: fp.emailsSent,
       failedAt: iso(fp.failedAt),
       resolvedAt: iso(fp.resolvedAt),
+      recoveredBy: fp.status === "recovered" ? API_CAUSE[causeOf(fp.recoveredBy)] : null,
+      recoveryEvidence: fp.recoveryEvidence,
     })),
     pagination: pagination(at, limit, rows.length),
   };

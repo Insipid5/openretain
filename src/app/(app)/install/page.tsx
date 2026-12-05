@@ -1,6 +1,7 @@
 import { CircleCheck, CircleDashed } from "lucide-react";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { brand } from "@/config/brand";
 import { PageHeader } from "@/components/shell/page-header";
 import { BrandingForm, RotateKeys } from "@/components/settings-forms";
 import { CodeBox } from "@/components/ui/code-box";
@@ -82,6 +83,13 @@ window.addEventListener("openretain", (e) => {
                       ))}
                     </p>
                     <CodeBox code={`${base}/api/stripe/webhook/${ws}`} label="Stripe webhook endpoint" lang="Webhook endpoint" testId="webhook-url" />
+                    <p className="text-[13.5px] text-fg-2" data-testid="dunning-settings">
+                      In Stripe&apos;s revenue recovery settings, keep Smart Retries on and turn off Stripe&apos;s own emails for failed card payments, so customers get one set of
+                      emails.{" "}
+                      <a href={`${brand.repo}/blob/main/docs/stripe-dunning.md`} target="_blank" rel="noreferrer" className="font-medium text-fg underline decoration-border-strong underline-offset-[3px] hover:decoration-current">
+                        Running alongside Stripe&apos;s dunning settings ↗
+                      </a>
+                    </p>
                   </>
                 ),
               },

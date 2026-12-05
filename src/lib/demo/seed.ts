@@ -5,6 +5,7 @@ import { chooseAdaptive, keptShare, seeded } from "@/lib/retention/bandit";
 import { cardExpiresAt, cardKey, lifecycleDue, longDate, winbackDue, type LifecycleCustomer } from "@/lib/retention/lifecycle";
 import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
+import { attributeRecovery, RECOVERY_CAUSE_LABELS, type RecoveryCause } from "@/lib/retention/recovery";
 import { seedPlatform } from "./platform-seed";
 
 /**
@@ -23,9 +24,14 @@ export const DEMO_PUBLIC_ID = "ws_demo_acme";
  * The version of what this file seeds. A demo database seeded with another version (or by a release before this
  * existed) is wiped and seeded again on the next start, settings included. Change it whenever the demo data changes.
  */
-export const DEMO_SEED_VERSION = "0.2.0-4";
+export const DEMO_SEED_VERSION = "0.3.0-1";
 
 /** mulberry32: small, fast and without the serial correlation of a plain LCG (which skewed the A/B and bandit numbers). */
+/** The recorded cause of a demo recovery: "other" ones are marked paid outside Stripe. */
+function demoAttribution(pm: DemoPayment) {
+  return attributeRecovery({ emailsSent: pm.emailsSent, linkOpenedAt: pm.linkOpenedAt, cardUpdatedAt: pm.cardUpdatedAt, paidAt: pm.resolvedAt!, paidOutOfBand: pm.recoveredBy === "other" });
+}
+
 function prng(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -260,6 +266,10 @@ export interface DemoPayment {
   emailsSent: number;
   resolvedAt: Date | null;
   reason: string;
+  /** Recovered ones: what brought them back (recovery.ts), and the evidence behind it. */
+  recoveredBy?: RecoveryCause | null;
+  linkOpenedAt?: Date | null;
+  cardUpdatedAt?: Date | null;
 }
 
 /** All demo rows, computed in memory (pure and deterministic for a given day). */
@@ -419,6 +429,19 @@ export function demoData(today: Date) {
   const alive = (person: number, at: Date) => !canceledAt.has(person) || at <= canceledAt.get(person)!;
   const finalSessions = sessions.filter((s) => s.startedAt <= today && alive(s.person, s.startedAt));
   const finalPayments = kept.filter((p) => p.failedAt <= today && alive(p.person, p.failedAt));
+  // Why each recovery happened. A separate generator, so the rest of the demo stays as it was: about half after the
+  // customer opened the update-card link (some also added a card), most of the rest on a Stripe retry alone.
+  const causeRnd = prng(515);
+  for (const p of finalPayments) {
+    if (p.status !== "recovered" || !p.resolvedAt) continue;
+    const roll = causeRnd();
+    const firstEmail = new Date(p.failedAt.getTime() + 3600_000 + 2 * 3600_000);
+    if (roll < 0.47 && p.emailsSent > 0 && p.resolvedAt.getTime() - firstEmail.getTime() > 3600_000) {
+      p.linkOpenedAt = new Date(Math.min(p.resolvedAt.getTime() - 40 * 60_000, firstEmail.getTime() + Math.floor(causeRnd() * 20) * 3600_000));
+      if (causeRnd() < 0.6) p.cardUpdatedAt = new Date(p.linkOpenedAt.getTime() + 4 * 60_000);
+      p.recoveredBy = "openretain";
+    } else p.recoveredBy = roll < 0.93 ? "stripe_retry" : "other";
+  }
 
   // Where each customer stands today: cancelled, failing, paused, on a discount, on a cheaper plan.
   for (const s of finalSessions) {
@@ -704,7 +727,12 @@ export async function ensureDemoData(db: Db, today = new Date()) {
     const amount = p.interval === "year" ? p.mrrCents * 12 : p.mrrCents;
     evs.push({ person: pm.person, type: "payment_failed", detail: `Invoice in_demo${5000 + i}: ${pm.reason}`, amountCents: amount, currency: p.currency, at: pm.failedAt });
     for (let e = 0; e < pm.emailsSent; e++) evs.push({ person: pm.person, type: "dunning_email", detail: `Email ${e + 1}: ${brand(DEFAULT_DUNNING[e]!.subject)}`, at: new Date(pm.failedAt.getTime() + DEFAULT_DUNNING[e]!.day * DAY + 3600_000) });
-    if (pm.status === "recovered") evs.push({ person: pm.person, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
+    if (pm.linkOpenedAt) evs.push({ person: pm.person, type: "update_card_opened", detail: "Opened the update-card link", at: pm.linkOpenedAt });
+    if (pm.cardUpdatedAt) evs.push({ person: pm.person, type: "card_updated", detail: "New payment method; retrying open invoices", at: pm.cardUpdatedAt });
+    if (pm.status === "recovered") {
+      const why = demoAttribution(pm);
+      evs.push({ person: pm.person, type: "payment_recovered", detail: `Invoice in_demo${5000 + i}: ${RECOVERY_CAUSE_LABELS[why.cause].toLowerCase()} (${why.evidence})`, amountCents: amount, currency: p.currency, at: pm.resolvedAt! });
+    }
     if (pm.status === "lost") evs.push({ person: pm.person, type: "subscription_ended", detail: "Ended after failed payments", at: pm.resolvedAt! });
   });
   const past = evs.filter((e) => e.at && e.at <= today);
@@ -779,6 +807,9 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       lastEmailAt: new Date(pm.failedAt.getTime() + DEFAULT_DUNNING[Math.max(0, pm.emailsSent - 1)]!.day * DAY + 3600_000),
       failedAt: pm.failedAt,
       resolvedAt: pm.resolvedAt,
+      linkOpenedAt: pm.linkOpenedAt ?? null,
+      cardUpdatedAt: pm.cardUpdatedAt ?? null,
+      ...(pm.status === "recovered" ? { recoveredBy: demoAttribution(pm).cause, recoveryEvidence: demoAttribution(pm).evidence } : {}),
     };
   });
   await insertAll(payRows, 800, (chunk) => db.insert(failedPayments).values(chunk));

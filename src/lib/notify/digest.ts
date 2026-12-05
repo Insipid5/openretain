@@ -77,6 +77,9 @@ export function buildDigest(d: DigestInput): { subject: string; text: string } {
     row("MRR kept", money(c.savedMrrCents), relative(c.savedMrrCents, p.savedMrrCents)),
     row("MRR lost", money(c.lostMrrCents), relative(c.lostMrrCents, p.lostMrrCents)),
     row("Recovered", `${money(c.recoveredCents)} (${c.recovered})`, relative(c.recoveredCents, p.recoveredCents)),
+    row("  by OpenRetain", `${money(c.byCause.openretain.cents)} (${c.byCause.openretain.count})`, relative(c.byCause.openretain.cents, p.byCause.openretain.cents)),
+    row("  Stripe retry", `${money(c.byCause.stripe_retry.cents)} (${c.byCause.stripe_retry.count})`, ""),
+    ...(c.byCause.other.count ? [row("  other", `${money(c.byCause.other.cents)} (${c.byCause.other.count})`, "")] : []),
     row("Failed payments", String(c.failed), signed(c.failed - p.failed)),
     row("At risk now", `${d.atRisk.total.toLocaleString("en-US")} customers`, d.atRisk.high ? `${d.atRisk.high} high (${money(d.atRisk.highMrrCents)} MRR)` : ""),
   ];

@@ -332,6 +332,14 @@ export const failedPayments = pgTable(
     linkHash: text("link_hash"),
     failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** First open of the update-card link while this invoice was open. */
+    linkOpenedAt: timestamp("link_opened_at", { withTimezone: true }),
+    /** A new card was added while this invoice was open (OpenRetain retried it then). */
+    cardUpdatedAt: timestamp("card_updated_at", { withTimezone: true }),
+    /** Why it was recovered (src/lib/retention/recovery.ts): openretain, stripe_retry or other. Null while open or lost. */
+    recoveredBy: text("recovered_by"),
+    /** What happened before the payment, in one line ("2 emails sent, update-card link opened, then paid"). */
+    recoveryEvidence: text("recovery_evidence"),
   },
   (t) => [uniqueIndex("failed_payments_ws_invoice_idx").on(t.workspaceId, t.invoiceId), index("failed_payments_status_idx").on(t.status)],
 );
@@ -533,3 +541,33 @@ export const stripeSync = pgTable("stripe_sync", {
   /** Pages without the card expansions (the slowest part), after a timeout at the smallest page size. */
   lean: boolean("lean").notNull().default(false),
 });
+
+export const WEBHOOK_DELIVERY_STATUSES = ["pending", "delivered", "failed"] as const;
+
+/**
+ * Outgoing webhooks (Connections › Webhook): one row per message. The first try is made at once; a failed try (no
+ * answer, or not 2xx) is retried by /api/cron with exponential backoff (src/lib/notify/webhooks.ts) until it is
+ * delivered or the tries run out. Data health lists the log. The body is kept so a retry sends the same message.
+ */
+export const webhookDeliveries = pgTable(
+  "webhook_deliveries",
+  {
+    id: serial("id").primaryKey(),
+    workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    /** customer.saved, customer.canceled, payment.recovered, test. */
+    type: text("type").notNull(),
+    /** The JSON body as first sent (a retry re-signs it with the current secret). */
+    body: text("body").notNull(),
+    status: text("status", { enum: WEBHOOK_DELIVERY_STATUSES }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    /** HTTP status of the last try (null: no answer). */
+    lastStatus: integer("last_status"),
+    lastError: text("last_error"),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    /** A run that is sending it right now (a lease: a crashed run frees it after a few minutes). */
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  },
+  (t) => [index("webhook_deliveries_ws_created_idx").on(t.workspaceId, t.createdAt), index("webhook_deliveries_due_idx").on(t.status, t.nextAttemptAt)],
+);

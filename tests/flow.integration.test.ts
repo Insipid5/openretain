@@ -182,6 +182,45 @@ describe("Stripe webhooks", () => {
     expect(await svc.handleStripeEvent(1, ev("invoice.paid", { id: "in_it_1", customer: "cus_demo1001" }))).toBe("paid invoice (not a tracked failure)");
   });
 
+  it("records what brought a payment back: Stripe's retry alone, the update-card link, or outside Stripe (gap B)", async () => {
+    const { getDb } = await import("@/db");
+    const { failedPayments } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const row = async (id: string) => (await (await getDb()).select().from(failedPayments).where(eq(failedPayments.invoiceId, id)))[0]!;
+    await live("cus_demo1005", "cus_demo1006", "cus_demo1007");
+    const fail = (id: string, customer: string) => svc.handleStripeEvent(1, ev("invoice.payment_failed", { id, customer, amount_due: 4900, currency: "usd", subscription: `sub_${id}` }));
+    await fail("in_attr_retry", "cus_demo1005");
+    await fail("in_attr_link", "cus_demo1006");
+    await fail("in_attr_oob", "cus_demo1007");
+    // The customer opens the update-card link of a recovery email (its hash is on the row, as runDunning leaves it).
+    const { createHash } = await import("node:crypto");
+    const token = "T".repeat(32);
+    await (await getDb()).update(failedPayments).set({ linkHash: createHash("sha256").update(token).digest("hex"), emailsSent: 1, lastEmailAt: new Date() }).where(eq(failedPayments.invoiceId, "in_attr_link"));
+    await svc.updateCardUrl(token, "https://retain.example.com/u/done");
+    expect((await row("in_attr_link")).linkOpenedAt).toBeInstanceOf(Date);
+    const paid = (id: string, extra: Record<string, unknown> = {}) => svc.handleStripeEvent(1, { id: `evt_paid_${id}`, type: "invoice.paid", created: Math.floor(Date.now() / 1000) + 5, data: { object: { id, ...extra } } });
+    expect(await paid("in_attr_retry")).toBe("recovered");
+    expect(await paid("in_attr_link")).toBe("recovered");
+    expect(await paid("in_attr_oob", { paid_out_of_band: true })).toBe("recovered");
+    expect((await row("in_attr_retry")).recoveredBy).toBe("stripe_retry");
+    expect((await row("in_attr_link")).recoveredBy).toBe("openretain");
+    expect((await row("in_attr_link")).recoveryEvidence).toBe("1 email sent, update-card link opened, then paid");
+    expect((await row("in_attr_oob")).recoveredBy).toBe("other");
+  });
+
+  it("credits a recovery to OpenRetain when a new card was added and retried", async () => {
+    const { getDb } = await import("@/db");
+    const { failedPayments } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    await live("cus_demo1008");
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_attr_card", customer: "cus_demo1008", amount_due: 4900, currency: "usd", subscription: "sub_card" }));
+    await svc.handleStripeEvent(1, { id: "evt_pm_attr", type: "payment_method.attached", created: Math.floor(Date.now() / 1000) - 5, data: { object: { id: "pm_attr", customer: "cus_demo1008" } } });
+    await svc.handleStripeEvent(1, { id: "evt_paid_card", type: "invoice.paid", created: Math.floor(Date.now() / 1000), data: { object: { id: "in_attr_card" } } });
+    const [fp] = await (await getDb()).select().from(failedPayments).where(eq(failedPayments.invoiceId, "in_attr_card"));
+    expect(fp!.recoveredBy).toBe("openretain");
+    expect(fp!.recoveryEvidence).toMatch(/new card added and retried/);
+  });
+
   it("records why a payment failed from the payment intent, not the finalization error (v2 review P2 21)", async () => {
     const { getDb } = await import("@/db");
     const { failedPayments } = await import("@/db/schema");

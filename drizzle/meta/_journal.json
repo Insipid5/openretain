@@ -43,6 +43,13 @@
       "when": 1796441830813,
       "tag": "0005_demo_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796486094119,
+      "tag": "0006_recovery_attribution",
+      "breakpoints": true
     }
   ]
 }
