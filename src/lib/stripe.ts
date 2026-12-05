@@ -294,7 +294,7 @@ export class RestStripe implements StripeApi {
     const live = (c: { subscriptions?: { data?: RawSub[] } }) => (c.subscriptions?.data ?? []).filter((s) => LIVE.includes(s.status));
     const wanted = [...new Set(page.data.flatMap((c) => live(c).map((s) => s.items.data[0]?.price.product)).filter((p): p is string => typeof p === "string" && !products.has(p)))];
     for (let i = 0; i < wanted.length; i += 100) {
-      const list = await this.call<{ data: { id: string; name?: string }[] }>("GET", "/products", { ids: wanted.slice(i, i + 100), limit: 100 }).catch(() => ({ data: [] }));
+      const list = await this.call<{ data: { id: string; name?: string }[] }>("GET", "/products", { ids: wanted.slice(i, i + 100), limit: 100 }, undefined, opts.timeoutMs).catch(() => ({ data: [] }));
       for (const p of list.data) if (p.name) products.set(p.id, p.name);
     }
     const names = Object.fromEntries(products);

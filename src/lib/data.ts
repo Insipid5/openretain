@@ -810,7 +810,7 @@ export const stripeImportData = cache(async () => {
   const [[count], stripe] = await Promise.all([db.select({ n: sql<number>`count(*)::int` }).from(customers).where(eq(customers.workspaceId, v.workspaceId)), connectionView(v.workspaceId, "stripe")]);
   if (v.kind === "demo") {
     const at = new Date(Date.now() - 3 * 3_600_000);
-    return { connected: true, lastFullAt: at, lastRunAt: at, inProgress: false, synced: count?.n ?? 0, lastError: null as string | null, customers: count?.n ?? 0, canEdit: false };
+    return { connected: true, lastFullAt: at, lastRunAt: at, inProgress: false, lean: false, synced: count?.n ?? 0, lastError: null as string | null, customers: count?.n ?? 0, canEdit: false };
   }
   const row = await stripeSyncState(v.workspaceId);
   return {
@@ -818,6 +818,8 @@ export const stripeImportData = cache(async () => {
     lastFullAt: row?.lastFullAt ?? null,
     lastRunAt: row?.lastRunAt ?? null,
     inProgress: Boolean(row?.cursor),
+    /** Stripe was slow, so this pass reads pages without the card expansions: card expiry stays empty for new customers. */
+    lean: Boolean(row?.cursor && row?.lean),
     synced: row?.customersSynced ?? 0,
     lastError: row?.lastError ?? null,
     customers: count?.n ?? 0,

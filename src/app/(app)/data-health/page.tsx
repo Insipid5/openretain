@@ -98,7 +98,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
         <Panel id="import" className="scroll-mt-6" data-testid="stripe-import">
           <PanelHeader
             title="Stripe customer import"
-            description="Every Stripe customer with a live subscription, with plan, MRR, card expiry, pause and discount: the at-risk list and the lifecycle emails cover them all, not only customers seen in a cancel flow or a failed payment. A full pass runs daily from the scheduled job, 1,000 customers per run; webhooks keep it current in between."
+            description="Every Stripe customer with a live subscription, with plan, MRR, card expiry, pause and discount: the at-risk list and the lifecycle emails cover them all, not only customers seen in a cancel flow or a failed payment. A full pass runs daily from the scheduled job, about 20 seconds per run (up to about 1,000 customers); webhooks keep it current in between."
           />
           <div className="grid gap-3 px-5 pb-5 text-[13.5px] text-fg-2">
             <p data-testid="import-status">
@@ -110,6 +110,12 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                     ? `Last full pass ${relativeTime(imp.lastFullAt)}: ${integer(imp.synced)} customers with a subscription.`
                     : "Not imported yet."}{" "}
               {integer(imp.customers)} customers known in this workspace.
+              {imp.lean ? (
+                <span className="mt-1 block text-warn" data-testid="import-lean">
+                  Stripe is slow for this account, so this pass imports without card expiry: card-expiry emails and the expiring-card risk reason miss the
+                  customers it adds until the next full pass.
+                </span>
+              ) : null}
               {imp.lastError ? <span className="mt-1 block text-bad">Last run failed: {imp.lastError}</span> : null}
             </p>
             {imp.canEdit && imp.connected ? <StripeImportButtons /> : null}

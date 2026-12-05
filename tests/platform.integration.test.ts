@@ -894,6 +894,25 @@ describe("Stripe customer import under trouble (v2 review round 2, P1 2)", () =>
     expect((await sync.stripeSyncState(w))!).toMatchObject({ cursor: "cus_bud399" });
   });
 
+  it("the cron step skips a workspace with less than one page timeout of the shared budget left (round 3, P2 8)", async () => {
+    const w = await workspace("Late Co");
+    await db.insert(S.connections).values({ workspaceId: w, provider: "stripe", secretsEncrypted: null });
+    const r = await sync.runStripeSyncs(new Date(), sync.PAGE_TIMEOUT_MS - 1);
+    expect(r[w]).toMatchObject({ status: "partial", pages: 0 });
+    expect(Object.values(r).every((x) => x.pages === 0)).toBe(true);
+  });
+
+  it("while a pass runs without card expansions, the sync state says so (Data health shows it, round 3, P2 8)", async () => {
+    const w = await workspace("Lean Mid Co");
+    const api = new FakeStripeApi();
+    api.customers = make("leanmid", 30);
+    api.leanHelps = true;
+    const stripe = new RestStripe("rk_test_abcdefghijkl", api.fetch);
+    expect(await sync.syncStripeCustomers(w, { stripe, maxPages: 1, sleep: noSleep })).toMatchObject({ status: "partial" });
+    expect((await sync.stripeSyncState(w))!).toMatchObject({ lean: true });
+    expect((await sync.stripeSyncState(w))!.cursor).not.toBeNull();
+  });
+
   it("the first import never emails what was already due; customers who come due later are emailed (P1 3 baseline)", async () => {
     const w = await workspace("Baseline Co");
     const { and, eq } = await import("drizzle-orm");

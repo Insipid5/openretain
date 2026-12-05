@@ -229,7 +229,8 @@ export async function runStripeSyncs(now = new Date(), budgetMs = RUN_BUDGET_MS)
   const deadline = Date.now() + budgetMs;
   for (const { ws } of list) {
     const left = deadline - Date.now();
-    if (left <= 0) {
+    // Less than one page's timeout left: a first page could overrun the budget, so this workspace waits for the next run.
+    if (left < PAGE_TIMEOUT_MS) {
       out[ws] = { status: "partial", written: 0, pages: 0, message: "Out of time in this run; the next scheduled run continues." };
       continue;
     }
