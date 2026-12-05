@@ -458,6 +458,8 @@ export class DemoStripe implements StripeApi {
   async updateCardUrl(_c: string, returnUrl: string) {
     return returnUrl;
   }
+  // The parameter is kept so test fakes that extend DemoStripe can read the invoice id.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async invoiceStatus(_invoiceId: string) {
     return "open";
   }

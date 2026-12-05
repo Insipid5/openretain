@@ -1,7 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "@/db";
 import { ADAPTIVE, apiTokens, cancelSessions, customers, events, failedPayments, flows, instance, notifications, retentionSettings, stripeEvents, workspaces, type FlowTexts, type Offer, type Reason, type Segment } from "@/db/schema";
-import { chooseAdaptive, seeded } from "@/lib/retention/bandit";
+import { chooseAdaptive, keptShare, seeded } from "@/lib/retention/bandit";
 import { cardExpiresAt, cardKey, longDate } from "@/lib/retention/lifecycle";
 import { DEFAULT_DUNNING, DEFAULT_LIFECYCLE, DEFAULT_REASONS, DEFAULT_TEXTS } from "@/lib/retention/texts";
 import { tagFeedback } from "@/lib/retention/themes";
@@ -132,7 +132,8 @@ export function demoFlows(): DemoFlow[] {
       weight: 50,
       segment: {},
       texts: DEFAULT_TEXTS,
-      // "Too expensive" is adaptive: the server learns whether 30% for 3 months or 15% for 6 months keeps more customers.
+      // "Too expensive" is adaptive: the server learns whether 30% for 3 months or 15% for 6 months keeps more MRR
+      // (both cost 7.5% of a year's MRR when taken, so here the one taken more often wins).
       reasons: DEFAULT_REASONS.map((r) => (r.id === "price" ? { ...r, offerId: ADAPTIVE, candidates: ["discount", "d15"] } : { ...r, offerId: r.offerId === "contact" ? "call" : r.offerId })),
       offers: [
         { id: "discount", kind: "discount", title: "Stay for 30% off", body: "Keep every dashboard and report for 30% less for the next 3 months.", percentOff: 30, durationMonths: 3 },
@@ -304,7 +305,7 @@ export function demoData(today: Date) {
   const canceledAt = new Map<number, Date>();
   const tookKind = new Map<number, Set<string>>();
   // Accepts and declines per flow, answer and offer: what the adaptive sampler sees.
-  const arms = new Map<string, { accepted: number; declined: number }>();
+  const arms = new Map<string, { accepted: number; declined: number; value: number }>();
   const pickPerson = (at: Date): number | null => {
     for (let tries = 0; tries < 30; tries++) {
       const p = Math.floor(rnd() * people.length);
@@ -334,7 +335,7 @@ export function demoData(today: Date) {
       let offer: Offer | null;
       if (reason.offerId === ADAPTIVE) {
         const cands = (reason.candidates ?? []).map((id) => f.offers.find((o) => o.id === id)!).filter(Boolean);
-        const stats = new Map(cands.map((o) => [o.id, arms.get(`${flow}:${reasonId}:${o.id}`) ?? { accepted: 0, declined: 0 }]));
+        const stats = new Map(cands.map((o) => [o.id, arms.get(`${flow}:${reasonId}:${o.id}`) ?? { accepted: 0, declined: 0, value: 0 }]));
         const id = chooseAdaptive(cands, stats, blocked, banditRnd);
         offer = cands.find((o) => o.id === id) ?? null;
       } else {
@@ -348,7 +349,8 @@ export function demoData(today: Date) {
       const feedback = fbKey && (reason.followUp || rnd() < 0.3) && rnd() < 0.75 ? FEEDBACK[fbKey]![(fbTurn[fbKey] = (fbTurn[fbKey] ?? -1) + 1) % FEEDBACK[fbKey]!.length]! : null;
       if (offer && !abandon) {
         const key = `${flow}:${reasonId}:${offer.id}`;
-        const st = arms.get(key) ?? { accepted: 0, declined: 0 };
+        const st = arms.get(key) ?? { accepted: 0, declined: 0, value: 0 };
+        if (saved) st.value += keptShare(offer, p.mrrCents, keptAfter(offer, p.mrrCents));
         if (saved) st.accepted++;
         else st.declined++;
         arms.set(key, st);
@@ -632,6 +634,7 @@ export async function ensureDemoData(db: Db, today = new Date()) {
       locale: s.locale,
       mrrCents: p.mrrCents,
       keptMrrCents: s.outcome === "saved" ? keptAfter(offer, p.mrrCents) : null,
+      keptShare: s.outcome === "saved" ? keptShare(offer, p.mrrCents, keptAfter(offer, p.mrrCents)) : s.outcome === "canceled" ? 0 : null,
       currency: p.currency,
       reasonId: s.reasonId,
       feedback: s.feedback,

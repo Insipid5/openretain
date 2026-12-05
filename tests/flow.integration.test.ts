@@ -58,6 +58,8 @@ describe("cancel flow", () => {
     await svc.acceptOffer(first.session.id);
     const saved = (await svc.loadSession(first.session.id))!.session;
     expect(saved.keptMrrCents).toBeLessThan(saved.mrrCents);
+    // The adaptive sampler's reward (v2 review P1 10): either demo discount keeps 92.5% of a year's MRR.
+    expect(saved.keptShare).toBeCloseTo(0.925, 6);
     // v2 review P1 3 (test R3): the discount's end is known at once, not only after a customer.discount.* webhook.
     const { getDb } = await import("@/db");
     const { customers } = await import("@/db/schema");
@@ -86,8 +88,10 @@ describe("cancel flow", () => {
   it("an adaptive answer shows one of its candidates, chosen by the sampler from this flow's history", async () => {
     const { armStats } = await import("@/lib/retention/service");
     const stats = await armStats(1, "price");
-    // The demo history: the 30% discount is taken more often, so it has been shown more.
-    expect(stats.get("discount")!.accepted + stats.get("discount")!.declined).toBeGreaterThan(stats.get("d15")!.accepted + stats.get("d15")!.declined);
+    // The demo history: the 30% discount keeps more MRR per showing (both cost 7.5% of a year when taken, and it is taken more).
+    const perShowing = (id: string) => stats.get(id)!.value / (stats.get(id)!.accepted + stats.get(id)!.declined);
+    expect(perShowing("discount")).toBeGreaterThan(perShowing("d15"));
+    expect(stats.get("discount")!.value).toBeLessThan(stats.get("discount")!.accepted);
     const seen = new Set<string>();
     for (let i = 0; i < 6; i++) {
       const id = await start(`cus_adapt${1000 + i}`);

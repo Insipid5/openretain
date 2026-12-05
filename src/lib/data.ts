@@ -17,7 +17,7 @@ import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
 import { getSettings, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
-import { probabilityBest, seeded } from "@/lib/retention/bandit";
+import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
 import { riskScore, type Risk } from "@/lib/retention/risk";
 import { explainChange } from "@/lib/retention/why";
 import { lifecycleOf } from "@/lib/retention/texts";
@@ -244,7 +244,9 @@ export interface ArmView {
   accepted: number;
   declined: number;
   rate: number | null;
-  /** Probability that this offer has the highest acceptance rate, from the same Beta beliefs the sampler uses. */
+  /** Share of a year's MRR kept per showing (a cancel 0, 30% off for 3 months 0.925): what the sampler rewards. */
+  keptRate: number | null;
+  /** Probability that this offer keeps the most MRR per showing, from the same Beta beliefs the sampler uses. */
   pBest: number;
 }
 
@@ -256,21 +258,33 @@ export const adaptiveStats = cache(async (flowId: number) => {
   if (!flow) return [];
   const adaptive = flow.reasons.filter((r) => r.offerId === ADAPTIVE);
   if (!adaptive.length) return [];
+  // Grouped by what the reward depends on, so a big flow stays a few hundred rows.
   const rows = await db
-    .select({ reasonId: cancelSessions.reasonId, offerId: cancelSessions.offerId, outcome: cancelSessions.outcome, n: sql<number>`count(*)::int` })
+    .select({
+      reasonId: cancelSessions.reasonId,
+      offerId: cancelSessions.offerId,
+      outcome: cancelSessions.outcome,
+      keptShare: cancelSessions.keptShare,
+      mrrCents: cancelSessions.mrrCents,
+      keptMrrCents: cancelSessions.keptMrrCents,
+      n: sql<number>`count(*)::int`,
+    })
     .from(cancelSessions)
     .where(and(eq(cancelSessions.workspaceId, v.workspaceId), eq(cancelSessions.flowId, flowId), eq(cancelSessions.offerShown, true), notLike(cancelSessions.id, "pv_%")))
-    .groupBy(cancelSessions.reasonId, cancelSessions.offerId, cancelSessions.outcome);
+    .groupBy(cancelSessions.reasonId, cancelSessions.offerId, cancelSessions.outcome, cancelSessions.keptShare, cancelSessions.mrrCents, cancelSessions.keptMrrCents);
   return adaptive.map((r) => {
     const arms = (r.candidates ?? []).map((id) => {
+      const offer = flow.offers.find((o) => o.id === id);
       const mine = rows.filter((x) => x.reasonId === r.id && x.offerId === id);
       const count = (o: string | null) => mine.filter((x) => x.outcome === o).reduce((n, x) => n + x.n, 0);
       const accepted = count("saved");
       const declined = count("canceled");
-      return { offerId: id, label: flow.offers.find((o) => o.id === id)?.title ?? id, shown: mine.reduce((n, x) => n + x.n, 0), accepted, declined, rate: accepted + declined ? accepted / (accepted + declined) : null };
+      const value = mine.reduce((s, x) => s + x.n * sessionValue(x, offer), 0);
+      const decided = accepted + declined;
+      return { offerId: id, label: offer?.title ?? id, shown: mine.reduce((n, x) => n + x.n, 0), accepted, declined, value, rate: decided ? accepted / decided : null, keptRate: decided ? value / decided : null };
     });
-    const p = probabilityBest(arms.map((a) => ({ id: a.offerId, accepted: a.accepted, declined: a.declined })), seeded(flowId * 31 + r.id.length));
-    return { reasonId: r.id, label: r.label, arms: arms.map((a): ArmView => ({ ...a, pBest: p.get(a.offerId) ?? 0 })) };
+    const p = probabilityBest(arms.map((a) => ({ id: a.offerId, accepted: a.accepted, declined: a.declined, value: a.value })), seeded(flowId * 31 + r.id.length));
+    return { reasonId: r.id, label: r.label, arms: arms.map((a): ArmView => ({ offerId: a.offerId, label: a.label, shown: a.shown, accepted: a.accepted, declined: a.declined, rate: a.rate, keptRate: a.keptRate, pBest: p.get(a.offerId) ?? 0 })) };
   });
 });
 

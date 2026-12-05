@@ -207,7 +207,7 @@ features:
       - {path: e2e/theme.spec.ts, pattern: "persists"}
   - id: adaptive-offers
     title: Adaptive offers
-    claim: "mark a survey answer Adaptive with 2-4 candidate offers; the server picks one per customer by Thompson sampling on past accepts and declines, and the flow page shows each candidate's numbers and chance of being best"
+    claim: "mark a survey answer Adaptive with 2-4 candidate offers; the server picks one per customer by Thompson sampling on the share of a year's MRR each kept (a cancel 0, a discount net of its cost), so the bigger giveaway does not win by default; the flow page shows each candidate's numbers and chance of keeping the most MRR"
     status: shipped
     evidence:
       - {path: src/lib/retention/bandit.ts, pattern: "export function thompsonPick"}

@@ -158,7 +158,7 @@ export async function replayEventAction(_: ActionState, form: FormData): Promise
 /* ------------------------------------------------------------------------------------------------ Stripe import and key */
 
 /** Data health > Sync now: starts a new pass of the customer import and runs its first pages right away. Admins only. */
-export async function syncStripeNowAction(_: ActionState, _form: FormData): Promise<ActionState> {
+export async function syncStripeNowAction(): Promise<ActionState> {
   try {
     const v = await requireAdmin();
     await requestStripeSync(v.workspaceId);
@@ -173,7 +173,7 @@ export async function syncStripeNowAction(_: ActionState, _form: FormData): Prom
 }
 
 /** Data health > Check the key: one cheap read per permission the restricted key needs; names the missing ones. */
-export async function checkStripeKeyAction(_: ActionState, _form: FormData): Promise<ActionState> {
+export async function checkStripeKeyAction(): Promise<ActionState> {
   try {
     const v = await requireAdmin();
     const key = (await connectionSecrets(v.workspaceId, "stripe")).secretKey;

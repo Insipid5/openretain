@@ -69,8 +69,8 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
               </span>
             }
             description={
-              <span title="Thompson sampling: one Beta(1 + accepted, 1 + declined) draw per offer from this flow's past sessions; the highest draw is shown.">
-                For these answers each customer sees one of several offers. The offer that gets taken more is shown more; the others keep a small share so the numbers stay honest.
+              <span title="Thompson sampling: one Beta(1 + kept, 1 + shown − kept) draw per offer from this flow's past sessions, where kept is the share of a year's MRR each taken offer kept; the highest draw is shown.">
+                For these answers each customer sees one of several offers. Best means the most MRR kept over the next 12 months per showing, not the most taken: a cancel keeps 0, 30% off for 3 months keeps 92.5%, a 2-month pause 83%, a call 0. So a deeper discount is shown more only when it is taken enough more often to pay for itself; the others keep a small share so the numbers stay honest.
               </span>
             }
           />
@@ -120,7 +120,7 @@ function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
       <h3 className="text-[14px] font-semibold text-fg">“{label}”</h3>
       <p className="mt-0.5 text-[12.5px] text-muted">
         {total ? `${integer(total)} times shown. ` : "Not shown yet: every candidate starts even. "}
-        {lead && total ? `${lead.label} leads with a ${pct1(lead.pBest)} chance of being the best.` : null}
+        {lead && total ? `${lead.label} leads with a ${pct1(lead.pBest)} chance of keeping the most MRR.` : null}
       </p>
       <table className="mt-3 w-full table-fixed text-[13px]">
         <caption className="sr-only">Candidates for “{label}”</caption>
@@ -137,6 +137,11 @@ function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
             </th>
             <th scope="col" className="hidden py-1.5 pr-2 text-right font-normal sm:table-cell">
               Rate
+            </th>
+            <th scope="col" className="hidden py-1.5 pr-2 text-right font-normal sm:table-cell">
+              <abbr title="Share of a year's MRR kept per showing: what the sampler rewards" className="no-underline">
+                MRR kept
+              </abbr>
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
               <span className="max-sm:hidden">Chance it is best</span>
@@ -158,6 +163,7 @@ function AdaptiveReason({ label, arms }: { label: string; arms: ArmView[] }) {
               <td className="py-2 pr-2 text-right num">{integer(a.shown)}</td>
               <td className="py-2 pr-2 text-right num">{integer(a.accepted)}</td>
               <td className="hidden py-2 pr-2 text-right num sm:table-cell">{pct1(a.rate)}</td>
+              <td className="hidden py-2 pr-2 text-right num sm:table-cell">{pct1(a.keptRate)}</td>
               <td className="py-2 text-right font-semibold num">{pct1(a.pBest)}</td>
             </tr>
           ))}

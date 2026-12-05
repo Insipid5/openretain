@@ -9,7 +9,7 @@ import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
 import { cardOf, DemoStripe, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo } from "@/lib/stripe";
-import { chooseAdaptive } from "./bandit";
+import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
 import { embedSecret, newPublicId, newToken, STRIPE_ID, verifyCustomer } from "./signing";
@@ -304,19 +304,24 @@ async function tookOfferRecently(customerId: number | null, kind: string, except
   return Boolean(hit);
 }
 
-/** Accepts and declines per offer for one answer of one flow, from decided sessions (previews left out). */
-export async function armStats(flowId: number, reasonId: string): Promise<Map<string, { accepted: number; declined: number }>> {
+/**
+ * Per offer for one answer of one flow, from decided sessions (previews left out): accepts, declines and `value`,
+ * the share of a year's MRR the taken ones kept (the sampler's reward, see keptShare).
+ */
+export async function armStats(flowId: number, reasonId: string): Promise<Map<string, { accepted: number; declined: number; value: number }>> {
   const db = await getDb();
+  const [flow] = await db.select({ offers: flows.offers }).from(flows).where(eq(flows.id, flowId));
   const rows = await db
-    .select({ offerId: cancelSessions.offerId, outcome: cancelSessions.outcome })
+    .select({ offerId: cancelSessions.offerId, outcome: cancelSessions.outcome, keptShare: cancelSessions.keptShare, mrrCents: cancelSessions.mrrCents, keptMrrCents: cancelSessions.keptMrrCents })
     .from(cancelSessions)
     .where(and(eq(cancelSessions.flowId, flowId), eq(cancelSessions.reasonId, reasonId), eq(cancelSessions.offerShown, true), isNotNull(cancelSessions.offerId), notLike(cancelSessions.id, "pv_%")));
-  const m = new Map<string, { accepted: number; declined: number }>();
+  const m = new Map<string, { accepted: number; declined: number; value: number }>();
   for (const r of rows) {
     if (r.outcome !== "saved" && r.outcome !== "canceled") continue;
-    const st = m.get(r.offerId!) ?? { accepted: 0, declined: 0 };
+    const st = m.get(r.offerId!) ?? { accepted: 0, declined: 0, value: 0 };
     if (r.outcome === "saved") st.accepted++;
     else st.declined++;
+    st.value += sessionValue(r, flow?.offers.find((o) => o.id === r.offerId));
     m.set(r.offerId!, st);
   }
   return m;
@@ -387,7 +392,7 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
     await unclaim(sessionId);
     throw err;
   }
-  await finish(sessionId, "saved", kept);
+  await finish(sessionId, "saved", kept, keptShare(offer, session.mrrCents, kept));
   if (!isPreview(sessionId)) {
     await addEvent(session.workspaceId, session.customerId, "saved", `Accepted: ${offerSummary(offer)}`, kept, session.currency);
     void notify(session.workspaceId, "customer.saved", {
@@ -420,7 +425,7 @@ export async function confirmCancel(sessionId: string): Promise<Date | null> {
     await unclaim(sessionId);
     throw err;
   }
-  await finish(sessionId, "canceled");
+  await finish(sessionId, "canceled", undefined, 0);
   if (!isPreview(sessionId)) {
     await addEvent(session.workspaceId, session.customerId, "canceled", "Cancelled at period end", session.mrrCents, session.currency);
     void notify(session.workspaceId, "customer.canceled", {
@@ -453,9 +458,10 @@ async function unclaim(sessionId: string) {
   await db.update(cancelSessions).set({ completedAt: null }).where(and(eq(cancelSessions.id, sessionId), isNull(cancelSessions.outcome)));
 }
 
-async function finish(sessionId: string, outcome: "saved" | "canceled", keptMrrCents?: number) {
+/** `share`: the share of a year's MRR the decision kept, the adaptive sampler's reward (0 for a cancel). */
+async function finish(sessionId: string, outcome: "saved" | "canceled", keptMrrCents: number | undefined, share: number) {
   const db = await getDb();
-  await db.update(cancelSessions).set({ outcome, completedAt: new Date(), keptMrrCents: keptMrrCents ?? null }).where(eq(cancelSessions.id, sessionId));
+  await db.update(cancelSessions).set({ outcome, completedAt: new Date(), keptMrrCents: keptMrrCents ?? null, keptShare: share }).where(eq(cancelSessions.id, sessionId));
 }
 
 async function stripeCustomerOf(customerId: number | null): Promise<string | null> {
