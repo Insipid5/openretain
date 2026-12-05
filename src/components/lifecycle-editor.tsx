@@ -87,6 +87,11 @@ export function LifecycleEditor({ initial, readOnly, sent, due }: { initial: Lif
                   ? `Next scheduled run: emails ${customersText(due[m.id] ?? 0)}.`
                   : `Off: nobody is emailed. If you turn it on, the next run would email ${customersText(due[m.id] ?? 0)}.`}
               </p>
+              {m.id === "winback" && initial.winback.enabled && !initial.winback.address?.trim() ? (
+                <p className="-mt-1 rounded-[var(--radius-control)] bg-warn-soft px-3 py-2 text-[12.5px] text-warn" role="alert" data-testid="lifecycle-winback-no-address">
+                  On, but nothing is sent: add your postal address below and save. Win-back emails are marketing and must carry it.
+                </p>
+              ) : null}
               <p className="-mt-1 text-[12.5px] leading-relaxed text-fg-2 lg:min-h-[3lh]">{m.help}</p>
               <div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
                 <label className="check items-center">

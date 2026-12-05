@@ -17,4 +17,4 @@
 | `NEXT_DEPLOYMENT_ID` | build time | Version-skew protection. Railway's `RAILWAY_GIT_COMMIT_SHA` is used automatically. |
 | `DEMO` | optional | `true` = public, read-only demo with generated data (`npm run demo`). |
 
-For Docker Compose, put `APP_SECRET` and `ADMIN_PASSWORD` in a file named `.env` next to `docker-compose.yml` (one `NAME=value` per line).
+For Docker Compose, put `APP_SECRET`, `ADMIN_PASSWORD` and `PUBLIC_URL` (Compose refuses to start without any of them) in a file named `.env` next to `docker-compose.yml` (one `NAME=value` per line).

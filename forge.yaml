@@ -220,7 +220,7 @@ readme:
         | PaymentMethods | Read | the default card's expiry (card-expiry emails and the at-risk score) |
         | PaymentIntents | Read | the bank's decline message of a failed payment |
 
-        Then add a **webhook endpoint** at `https://<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 13 events, and paste its signing secret in Connections:
+        Then add a **webhook endpoint** at `<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 13 events, and paste its signing secret in Connections:
 
         `invoice.payment_failed`, `invoice.paid`, `invoice.voided`, `invoice.marked_uncollectible`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.discount.created`, `customer.discount.updated`, `customer.discount.deleted`, `payment_method.attached`, `payment_method.updated`, `payment_method.automatically_updated`.
 
@@ -262,7 +262,7 @@ readme:
         Set one of `BREVO_API_KEY` or `RESEND_API_KEY` with `MAIL_FROM`, and `CRON_SECRET`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour (Railway cron, GitHub Actions or `crontab`). Each run:
 
         - sends the **failed-payment** recovery emails that are due (up to six, on the days you choose, each with Stripe's update-card link);
-        - sends **card-expiry**, **pause-ending** and **win-back** emails, each once per customer; win-back goes out only after Stripe confirms no live subscription, with your link or a Stripe Checkout comeback discount, and a one-click unsubscribe;
+        - sends **card-expiry**, **pause-ending** and **win-back** emails, each once per customer and only once you turn it on under Emails (all three start off); win-back goes out only after Stripe confirms no live subscription, with your link or a Stripe Checkout comeback discount, a one-click unsubscribe and your postal address (required: without it nothing is sent);
         - sends the **weekly digest** to members who opted in, by email and to Slack;
         - checks the **alert rules** (a high-MRR customer cancelled, the save rate dropped, a failed-payment spike, Stripe webhooks gone quiet, a webhook event failed) and sends each alert once;
         - imports Stripe customers for the at-risk list (a full pass daily, in batches).

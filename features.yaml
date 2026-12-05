@@ -86,7 +86,7 @@ features:
   - id: lifecycle-emails
     title: Card-expiry, pause-ending and win-back emails
     shot: emails
-    claim: "an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline"
+    claim: "an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline. All three are off until you turn each on under Emails, and the win-back email also needs your postal address"
     status: shipped
     evidence:
       - {path: src/lib/retention/service.ts, pattern: "export async function runLifecycle"}
