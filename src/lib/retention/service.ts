@@ -10,7 +10,7 @@ import { safeFetch, type FetchLike } from "@/lib/outbound";
 import { slackEscape } from "@/lib/notify/slack";
 import { enqueueWebhook } from "@/lib/notify/webhooks";
 import { cardOf, DemoStripe, LIVE_STATUSES, RestStripe, StripeError, type CustomerInfo, type StripeApi, type SubscriptionInfo, type WriteOpts } from "@/lib/stripe";
-import { chooseAdaptive, keptShare, sessionValue } from "./bandit";
+import { chooseAdaptive, horizonOf, keptShare, sessionValue } from "./bandit";
 import { formatMoney, subscriptionMrrCents, type StripeItemLike } from "./mrr";
 import { pickFlow } from "./segment";
 import { embedSecret, isLinkToken, newPublicId, newToken, STRIPE_ID, verifyCustomer, verifyLinkToken } from "./signing";
@@ -522,7 +522,7 @@ async function adaptiveOffer(
   if (!candidates.length) return null;
   const blockedKinds = new Set<string>(session.subscriptionScheduleId ? SCHEDULE_BLOCKED_KINDS : []);
   if (!preview) for (const kind of new Set(candidates.map((c) => c.kind))) if (await tookOfferRecently(session.customerId, kind, undefined, guard?.cooldownMs)) blockedKinds.add(kind);
-  const stats = session.flowId ? await armStats(session.flowId, reason.id, await stayFactors(session.workspaceId)) : new Map();
+  const stats = session.flowId ? await armStats(session.flowId, reason.id, await stayFactors(session.workspaceId, new Date(), horizonOf((await getSettings(session.workspaceId)).safety))) : new Map();
   const id = chooseAdaptive(candidates, stats, (c) => blockedKinds.has(c.kind) || Boolean(guard && guardrailBlock(guard.rails, c, guard.facts)), rnd);
   return candidates.find((c) => c.id === id) ?? null;
 }
@@ -536,7 +536,7 @@ async function defaultOfferId(flowId: number | null): Promise<string | null> {
 
 /** The customer accepted the offer: apply it in Stripe and count the save. Returns a message for the done screen. */
 export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: string }> {
-  const { session, content, safety } = await openSession(sessionId);
+  const { session, content, safety, settings } = await openSession(sessionId);
   const offer = content.offers.find((o) => o.id === session.offerId);
   if (!offer) throw new FlowError("There is no offer to accept on this step.");
   // Switched off (or shadow mode turned on) after the offer was shown: nothing is applied.
@@ -589,7 +589,7 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
     await unclaim(sessionId);
     throw err;
   }
-  await finish(sessionId, "saved", kept, keptShare(offer, session.mrrCents, kept));
+  await finish(sessionId, "saved", kept, keptShare(offer, session.mrrCents, kept, horizonOf(settings.safety)));
   if (!isPreview(sessionId)) {
     await addEvent(session.workspaceId, session.customerId, "saved", `Accepted: ${offerSummary(offer)}`, kept, session.currency);
     void notify(session.workspaceId, "customer.saved", {

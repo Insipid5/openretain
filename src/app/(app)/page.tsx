@@ -100,7 +100,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           delta: perSave !== null && prevPerSave !== null && hasPrev ? relChange(perSave, prevPerSave) : null,
           vs,
           testId: "mrr-per-save",
-          hint: "MRR saved ÷ customers kept: what one save is worth a month, after the offer.",
+          hint: "Projected: MRR saved ÷ customers kept, what one save is worth a month after the offer if the customer stays. The realized panel shows what Stripe collected.",
         },
         {
           label: "Offer take rate",

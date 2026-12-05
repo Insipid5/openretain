@@ -85,37 +85,44 @@ export function durability(rows: SaveRow[], now = new Date()): Durability {
 }
 
 /**
- * The expected share of the next 12 months a save stays a customer, from survival at 30/90/180 days (1 at day 0,
- * straight lines between, the 90→180 day monthly rate carried on to 12 months). null while fewer than
- * MIN_DURABLE_SAVES saves are 90 days old.
+ * The expected share of the next `horizon` months (12 unless the workspace sets another) a save stays a customer, from
+ * survival at 30/90/180 days (1 at day 0, straight lines between, the 90→180 day monthly rate carried on past six
+ * months). null while fewer than MIN_DURABLE_SAVES saves are 90 days old.
  */
-export function observedStay(d: Durability): number | null {
+export function observedStay(d: Durability, horizon = VALUE_HORIZON_MONTHS): number | null {
   if (d[90].eligible < MIN_DURABLE_SAVES) return null;
   const s30 = d[30].rate ?? 1;
   const s90 = Math.min(s30, d[90].rate ?? s30);
   const s180 = d[180].eligible >= MIN_DURABLE_SAVES ? Math.min(s90, d[180].rate ?? s90) : s90 * (s90 / Math.max(s30, 1e-9)) ** 1.5;
   const monthly = s90 > 0 ? (s180 / s90) ** (1 / 3) : 0;
-  const s365 = s180 * monthly ** 6;
-  // Area under the survival curve over 12 months (trapezoids at months 0, 1, 3, 6, 12), as a share of 12.
-  const pts: [number, number][] = [
+  // Area under the survival curve over the horizon (trapezoids at months 0, 1, 3, 6 and the horizon), as a share of it.
+  const all: [number, number][] = [
     [0, 1],
     [1, s30],
     [3, s90],
     [6, s180],
-    [12, s365],
   ];
+  const at = (m: number): number => {
+    if (m >= 6) return s180 * monthly ** (m - 6);
+    const i = all.findIndex(([x]) => x >= m);
+    const [x1, y1] = all[i]!;
+    const [x0, y0] = all[i - 1] ?? all[0]!;
+    return x1 === x0 ? y1 : y0 + ((y1 - y0) * (m - x0)) / (x1 - x0);
+  };
+  const pts: [number, number][] = [...all.filter(([x]) => x < horizon), [horizon, at(horizon)]];
   let area = 0;
   for (let i = 1; i < pts.length; i++) area += ((pts[i]![0] - pts[i - 1]![0]) * (pts[i]![1] + pts[i - 1]![1])) / 2;
-  return Math.min(1, Math.max(0, area / VALUE_HORIZON_MONTHS));
+  return Math.min(1, Math.max(0, area / horizon));
 }
 
 /**
- * The factor a save's reward and its kept-MRR estimate are multiplied by: 1 (the 12-month assumption) until enough
- * data exists, then the observed stay blended with that prior by the number of 90-day-old saves.
+ * The factor a save's reward and its kept-MRR estimate are multiplied by: 1 (the assumption that a save stays for the
+ * whole horizon) until enough data exists, then the observed stay blended with that prior by the number of
+ * 90-day-old saves.
  */
-export function stayFactor(d: Durability): { factor: number; observed: number | null; saves: number } {
-  const observed = observedStay(d);
+export function stayFactor(d: Durability, horizon = VALUE_HORIZON_MONTHS): { factor: number; observed: number | null; saves: number; horizon: number } {
+  const observed = observedStay(d, horizon);
   const saves = d[90].eligible;
-  if (observed === null) return { factor: 1, observed: null, saves };
-  return { factor: (saves * observed + DURABILITY_PRIOR * 1) / (saves + DURABILITY_PRIOR), observed, saves };
+  if (observed === null) return { factor: 1, observed: null, saves, horizon };
+  return { factor: (saves * observed + DURABILITY_PRIOR * 1) / (saves + DURABILITY_PRIOR), observed, saves, horizon };
 }

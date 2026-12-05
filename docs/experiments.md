@@ -32,12 +32,19 @@ and 180 days after the save:
 Only saves that are at least N days old count for the N-day figure. The Overview shows "still active after 90 days"
 for the workspace, the Cancel flows list shows it per flow, and each flow page shows all three horizons per offer.
 
-The adaptive sampler and the "MRR kept" column start from the assumption that a save keeps its MRR for 12 months. Once
-20 saves are 90 days old, the survival observed for that kind of offer (discount, pause, plan switch, longer trial)
-replaces part of that assumption: the expected share of the next 12 months a save stays (from the survival at 30, 90 and
-180 days, with the 90→180 day rate carried on to a year) is blended with the 12-month assumption, weighted by the number
-of saves against a prior of 20. With 20 observed saves the result sits halfway between the two; with 200 it is mostly
-what you observed. A discount whose saves tend to leave when it ends therefore earns less than its take rate suggests.
+The adaptive sampler and the "MRR kept" column start from the assumption that a save keeps its MRR for the whole
+**value horizon**: 12 months unless an admin sets 3 to 36 under **Safety › Value horizon** (a shorter one suits a
+product whose customers stay a few months; a change applies to decisions from then on). Once 20 saves are 90 days old,
+the survival observed for that kind of offer (discount, pause, plan switch, longer trial) replaces part of that
+assumption: the expected share of the horizon a save stays (from the survival at 30, 90 and 180 days, with the 90→180
+day rate carried on past six months) is blended with the full-horizon assumption, weighted by the number of saves
+against a prior of 20. With 20 observed saves the result sits halfway between the two; with 200 it is mostly what you
+observed. A discount whose saves tend to leave when it ends therefore earns less than its take rate suggests. The Save
+durability panel says which of the two it is using: "Assumed, not yet observed" or "Observed".
+
+**Projected and realized.** "MRR saved" and "MRR per save" are projections: the monthly run rate still billed after
+the offer, if the customer stays. "Revenue from saves, realized" on the Overview is what Stripe actually collected from
+saved customers after the save, less refunds, until they cancelled.
 
 ## How much traffic they need
 

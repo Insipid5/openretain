@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/shell/page-header";
-import { GuardrailsForm, HoldoutForm, SafetyForm } from "@/components/safety-forms";
+import { GuardrailsForm, HoldoutForm, HorizonForm, SafetyForm } from "@/components/safety-forms";
+import { horizonOf } from "@/lib/retention/bandit";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { brand } from "@/config/brand";
 import { KILL_SWITCHES } from "@/db/schema";
@@ -50,6 +51,12 @@ export default async function SafetyPage() {
             <PanelHeader title="Holdout groups" description="Measure what OpenRetain adds: a random share of customers gets nothing from it, and the results are compared." />
             <PanelBody>
               <HoldoutForm readOnly={!v.canEdit} cancelPct={stored.holdout?.cancelPct ?? 0} recoveryPct={stored.holdout?.recoveryPct ?? 0} />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader title="Value horizon" description="How many months of MRR an offer's cost is weighed against: a projection, replaced in part by observed stays once there is enough history." />
+            <PanelBody>
+              <HorizonForm readOnly={!v.canEdit} months={horizonOf(stored)} />
             </PanelBody>
           </Panel>
           <Panel>

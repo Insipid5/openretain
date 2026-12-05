@@ -516,7 +516,7 @@ export function FlowEditor({ flowId, initial, readOnly, look }: { flowId: number
                   <fieldset className="grid gap-2 rounded-[var(--radius-control)] border border-dashed border-border-strong bg-surface px-3 py-2.5" data-testid="adaptive-candidates">
                     <legend className="px-1 text-[12.5px] font-medium text-fg">Candidates</legend>
                     <p className="text-[12.5px] text-muted">
-                      Pick 2 to 4. Each customer sees one, chosen by Thompson sampling on the MRR each kept for this answer over the next 12 months (a cancel keeps 0; 30% off for 3 months keeps 92.5%; a call 0). A deeper discount is shown more only when it is taken often enough to pay for itself; the others keep a small share.
+                      Pick 2 to 4. Each customer sees one, chosen by Thompson sampling on the MRR each kept for this answer over the value horizon (12 months unless changed on the Safety page; there a cancel keeps 0, 30% off for 3 months keeps 92.5%, a call 0). A deeper discount is shown more only when it is taken often enough to pay for itself; the others keep a small share.
                     </p>
                     <div className="flex flex-wrap gap-x-5 gap-y-1.5">
                       {f.offers.map((o) => {

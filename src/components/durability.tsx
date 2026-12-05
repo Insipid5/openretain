@@ -25,8 +25,9 @@ export function DurabilityPanel({ view, scope }: { view: DurabilityView; scope: 
             Of the customers {scope} who took an offer, how many still had a live subscription 30, 90 and 180 days later, and when the others cancelled: while the offer ran, or after it
             ended.{" "}
             {stay.observed === null
-              ? `Adaptive offers assume a save keeps its MRR for 12 months until ${MIN_DURABLE_SAVES} saves are 90 days old (${integer(stay.saves)} so far).`
-              : `Adaptive offers now weigh each save by the stay observed here: ${pct(stay.observed)} of the next 12 months, blended with the 12-month assumption to ${pct(stay.factor)} (${integer(stay.saves)} saves).`}
+              ? `Assumed, not yet observed: adaptive offers count a save as keeping its MRR for the whole ${stay.horizon}-month horizon until ${MIN_DURABLE_SAVES} saves are 90 days old (${integer(stay.saves)} so far).`
+              : `Observed: adaptive offers now weigh each save by the stay seen here, ${pct(stay.observed)} of the next ${stay.horizon} months, blended with the full-horizon assumption to ${pct(stay.factor)} (${integer(stay.saves)} saves).`}{" "}
+            The horizon is set on the Safety page.
           </>
         }
       />

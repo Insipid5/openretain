@@ -30,7 +30,7 @@ export function StampOverviewHero(p: OverviewHeroProps) {
           label={
             <>
               MRR saved
-              <Info className="ml-1">MRR still billed after the offer: discounts at the discounted price, pauses and trials at the price they resume at, &ldquo;talk to us&rdquo; at zero.</Info>
+              <Info className="ml-1">Projected, a monthly run rate: MRR still billed after the offer (discounts at the discounted price, pauses and trials at the price they resume at, &ldquo;talk to us&rdquo; at zero). What Stripe really collected is under Revenue from saves, realized.</Info>
             </>
           }
           value={p.savedMrr}

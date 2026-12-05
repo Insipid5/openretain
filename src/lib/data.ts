@@ -20,7 +20,7 @@ import { realized } from "@/lib/retention/realized";
 import { deliverability } from "@/lib/suppressions";
 import { getSettings, holdoutReport, legacyHashesAllowed, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
-import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
+import { horizonOf, probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
 import { riskScore, type Risk } from "@/lib/retention/risk";
 import { explainChange } from "@/lib/retention/why";
 import { lifecycleOf } from "@/lib/retention/texts";
@@ -311,7 +311,7 @@ export const adaptiveStats = cache(async (flowId: number) => {
   const adaptive = flow.reasons.filter((r) => r.offerId === ADAPTIVE);
   if (!adaptive.length) return [];
   // The same reward the sampler uses: a save's share of a year, times the observed durability of its kind of offer.
-  const stay = await stayFactors(v.workspaceId);
+  const stay = await stayFactors(v.workspaceId, new Date(), horizonOf((await getSettings(v.workspaceId)).safety));
   // Grouped by what the reward depends on, so a big flow stays a few hundred rows.
   const rows = await db
     .select({
@@ -344,8 +344,8 @@ export const adaptiveStats = cache(async (flowId: number) => {
 
 export interface DurabilityView {
   overall: Durability;
-  /** The factor the sampler multiplies saves by, the observed 12-month stay and how many saves it rests on. */
-  stay: { factor: number; observed: number | null; saves: number };
+  /** The factor the sampler multiplies saves by, the observed stay over the horizon and how many saves it rests on. */
+  stay: { factor: number; observed: number | null; saves: number; horizon: number };
   byOffer: { offerId: string; label: string; kind: string; d: Durability }[];
 }
 
@@ -357,9 +357,10 @@ export const saveDurability = cache(async (flowId?: number): Promise<DurabilityV
   const v = await requireViewer();
   const db = await getDb();
   const now = new Date();
-  const [rows, flowList] = await Promise.all([
+  const [rows, flowList, settings] = await Promise.all([
     saveFacts(v.workspaceId, undefined, flowId),
     db.select({ id: flows.id, offers: flows.offers }).from(flows).where(eq(flows.workspaceId, v.workspaceId)),
+    getSettings(v.workspaceId),
   ]);
   const overall = durability(rows, now);
   const offers = new Map<string, { title: string }>(flowList.flatMap((f) => f.offers.map((o) => [`${f.id}:${o.id}`, o] as const)));
@@ -368,7 +369,7 @@ export const saveDurability = cache(async (flowId?: number): Promise<DurabilityV
   const byOffer = [...groups]
     .map(([key, list]) => ({ offerId: key.split(":")[1]!, label: offers.get(key)?.title ?? key.split(":")[1]!, kind: list[0]!.offerKind ?? "", d: durability(list, now) }))
     .sort((a, b) => b.d[30].eligible - a.d[30].eligible);
-  return { overall, stay: stayFactor(overall), byOffer };
+  return { overall, stay: stayFactor(overall, horizonOf(settings.safety)), byOffer };
 });
 
 /** Why churn changed: this range against the previous one, ranked drivers in sentences. */

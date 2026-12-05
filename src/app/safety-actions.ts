@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb } from "@/db";
+import { horizonOf, MAX_HORIZON_MONTHS, MIN_HORIZON_MONTHS, VALUE_HORIZON_MONTHS } from "@/lib/retention/bandit";
 import { KILL_SWITCHES, retentionSettings, type Guardrails, type SafetySettings } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
@@ -103,6 +104,21 @@ export async function saveHoldoutAction(_: ActionState, form: FormData): Promise
     revalidatePath("/flows");
     revalidatePath("/recovery");
     return { ok: true, message: cancelPct || recoveryPct ? `Saved. Holdouts: ${cancelPct}% of cancel attempts, ${recoveryPct}% of failed payments.` : "Saved. Holdouts are off." };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The value horizon (the Safety page, Measurement): months over which an offer's cost is weighed against what it keeps. */
+export async function saveHorizonAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const months = optInt(MIN_HORIZON_MONTHS, MAX_HORIZON_MONTHS).parse(String(form.get("valueHorizonMonths") ?? "")) ?? VALUE_HORIZON_MONTHS;
+    const { before } = await patchSafety(v.workspaceId, (s) => ({ ...s, valueHorizonMonths: months }));
+    await audit(v, "value_horizon.saved", `${horizonOf(before)} -> ${months} months`);
+    revalidatePath("/flows");
+    revalidatePath("/");
+    return { ok: true, message: `Saved. Offers are weighed over ${months} months from the next decision on; past decisions keep the share they were recorded with.` };
   } catch (err) {
     return fail(err);
   }

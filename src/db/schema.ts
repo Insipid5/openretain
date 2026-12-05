@@ -462,6 +462,11 @@ export interface Guardrails {
 }
 
 export interface SafetySettings {
+  /**
+   * Measurement: the months over which an offer's cost is weighed against the MRR it keeps (adaptive offers' reward,
+   * the projected stay of saves). 3 to 36; unset means 12 (bandit.ts VALUE_HORIZON_MONTHS).
+   */
+  valueHorizonMonths?: number;
   /** Read-only: flows run and every decision is recorded, but nothing is written to Stripe and no customer email is sent. */
   shadowMode?: boolean;
   /** Kill switches: true turns that feature off. */

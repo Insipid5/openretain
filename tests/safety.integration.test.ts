@@ -208,3 +208,21 @@ describe("offer guardrails", () => {
     expect((await svc.answer(third, "price", "", () => 0.1))?.kind).toBe("discount");
   });
 });
+
+describe("value horizon", () => {
+  it("records each save's kept share over the workspace's horizon (12 months unless set)", async () => {
+    const keptShareOf = async (id: string) => (await db.select().from(schema.cancelSessions).where(eq(schema.cancelSessions.id, id)))[0]!.keptShare!;
+    const a = await start("cus_horiz0001");
+    const offer = await svc.answer(a, "price", "", () => 0.1);
+    expect(offer?.kind).toBe("discount");
+    await svc.acceptOffer(a);
+    const { keptShare } = await import("@/lib/retention/bandit");
+    expect(await keptShareOf(a)).toBeCloseTo(keptShare(offer!, null, null, 12), 9);
+    await setSafety({ valueHorizonMonths: 6, guardrails: { cooldownDays: 0 } });
+    const b = await start("cus_horiz0002");
+    await svc.answer(b, "price", "", () => 0.1);
+    await svc.acceptOffer(b);
+    expect(await keptShareOf(b)).toBeCloseTo(keptShare(offer!, null, null, 6), 9);
+    expect(await keptShareOf(b)).toBeLessThan(await keptShareOf(a));
+  });
+});

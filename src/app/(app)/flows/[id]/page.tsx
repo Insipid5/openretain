@@ -71,7 +71,7 @@ export default async function FlowPage({ params }: { params: Promise<{ id: strin
             }
             description={
               <span title="Thompson sampling: one Beta(1 + kept, 1 + shown − kept) draw per offer from this flow's past sessions, where kept is the share of a year's MRR each taken offer kept; the highest draw is shown.">
-                For these answers each customer sees one of several offers. Best means the most MRR kept over the next 12 months per showing, not the most taken: a cancel keeps 0, 30% off for 3 months keeps 92.5%, a 2-month pause 83%, a call 0. Once enough saves are 90 days old, each save is also weighed by how long saves from that kind of offer actually stayed (Save durability below). So a deeper discount is shown more only when it is taken enough more often to pay for itself; the others keep a small share so the numbers stay honest.
+                For these answers each customer sees one of several offers. Best means the most MRR kept over the value horizon per showing (12 months unless changed on the Safety page), not the most taken: over 12 months a cancel keeps 0, 30% off for 3 months keeps 92.5%, a 2-month pause 83%, a call 0. Once enough saves are 90 days old, each save is also weighed by how long saves from that kind of offer actually stayed (Save durability below). So a deeper discount is shown more only when it is taken enough more often to pay for itself; the others keep a small share so the numbers stay honest.
               </span>
             }
           />

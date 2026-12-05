@@ -19,8 +19,16 @@ export interface Arm {
   value?: number;
 }
 
-/** The months over which an offer's cost is weighed against the MRR it keeps. */
+/** The months over which an offer's cost is weighed against the MRR it keeps, unless the workspace sets another. */
 export const VALUE_HORIZON_MONTHS = 12;
+export const MIN_HORIZON_MONTHS = 3;
+export const MAX_HORIZON_MONTHS = 36;
+
+/** A workspace's value horizon (Safety page, Measurement): a whole number of months, 3 to 36, else 12. */
+export function horizonOf(safety: { valueHorizonMonths?: number | null } | null | undefined): number {
+  const h = Number(safety?.valueHorizonMonths);
+  return Number.isFinite(h) && h > 0 ? Math.min(MAX_HORIZON_MONTHS, Math.max(MIN_HORIZON_MONTHS, Math.round(h))) : VALUE_HORIZON_MONTHS;
+}
 
 export interface OfferTerms {
   kind: string;
@@ -33,22 +41,22 @@ export interface OfferTerms {
 const clampN = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(n)));
 
 /**
- * The share of the next 12 months of MRR an accepted offer keeps, 0 to 1 (the reward of the sampler). Defaults and
- * limits are the ones acceptOffer applies in Stripe.
- * - discount: 1 - percent off x discounted months / 12
- * - pause: 1 - paused months / 12; trial extension: 1 - extra days / 365
+ * The share of the next `horizon` months of MRR (12 unless the workspace sets another) an accepted offer keeps, 0 to 1
+ * (the reward of the sampler). Defaults and limits are the ones acceptOffer applies in Stripe.
+ * - discount: 1 - percent off x discounted months / horizon
+ * - pause: 1 - paused months / horizon; trial extension: 1 - extra days / (horizon in days)
  * - switch plan: MRR after the switch / MRR before
  * - talk to us: 0 (nothing changes in Stripe, the same as "MRR saved")
  */
-export function keptShare(offer: OfferTerms | null | undefined, mrrCents?: number | null, keptMrrCents?: number | null): number {
-  const h = VALUE_HORIZON_MONTHS;
+export function keptShare(offer: OfferTerms | null | undefined, mrrCents?: number | null, keptMrrCents?: number | null, horizon = VALUE_HORIZON_MONTHS): number {
+  const h = horizon;
   switch (offer?.kind) {
     case "discount":
       return 1 - (clampN(offer.percentOff ?? 20, 1, 100) / 100) * (Math.min(clampN(offer.durationMonths ?? 1, 1, 36), h) / h);
     case "pause":
       return 1 - Math.min(clampN(offer.pauseMonths ?? 1, 1, 12), h) / h;
     case "extend_trial":
-      return 1 - clampN(offer.trialDays ?? 14, 1, 90) / 365;
+      return Math.max(0, 1 - clampN(offer.trialDays ?? 14, 1, 90) / ((h * 365) / 12));
     case "switch_plan":
       return mrrCents && mrrCents > 0 && keptMrrCents != null ? Math.min(1, Math.max(0, keptMrrCents / mrrCents)) : 1;
     case "contact":

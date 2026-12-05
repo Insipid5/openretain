@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, lt, ne, notLike, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { cancelSessions, customers, events, failedPayments, flows, instance } from "@/db/schema";
 import { durability, offerEndsAt, stayFactor, type SaveRow } from "./durability";
+import { VALUE_HORIZON_MONTHS } from "./bandit";
 import type { Fx } from "./metrics";
 import type { RiskInput } from "./risk";
 
@@ -163,9 +164,9 @@ export async function saveFacts(workspaceId: number, from: Date = new Date(Date.
 }
 
 /** Stay factor per offer kind (durability.ts stayFactor): what the adaptive sampler multiplies a save's reward by. */
-export async function stayFactors(workspaceId: number, now = new Date()): Promise<Map<string, number>> {
+export async function stayFactors(workspaceId: number, now = new Date(), horizon = VALUE_HORIZON_MONTHS): Promise<Map<string, number>> {
   const facts = await saveFacts(workspaceId);
   const byKind = new Map<string, SaveFact[]>();
   for (const f of facts) if (f.offerKind) byKind.set(f.offerKind, [...(byKind.get(f.offerKind) ?? []), f]);
-  return new Map([...byKind].map(([kind, rows]) => [kind, stayFactor(durability(rows, now)).factor]));
+  return new Map([...byKind].map(([kind, rows]) => [kind, stayFactor(durability(rows, now), horizon).factor]));
 }

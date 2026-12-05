@@ -40,7 +40,7 @@ features:
       - {path: e2e/demo.spec.ts, pattern: "an adaptive answer shows its candidates"}
   - id: save-durability
     title: Save durability
-    claim: "every accepted offer is checked at 30, 90 and 180 days (still active, cancelled during the offer, cancelled after it ended), shown on the Overview, the flows list and each flow per offer; once 20 saves of a kind of offer are 90 days old, the observed stay is blended into the adaptive reward and the MRR-kept estimate, with 12 months as the prior"
+    claim: "every accepted offer is checked at 30, 90 and 180 days (still active, cancelled during the offer, cancelled after it ended), shown on the Overview, the flows list and each flow per offer; once 20 saves of a kind of offer are 90 days old, the observed stay is blended into the adaptive reward and the MRR-kept estimate, with the value horizon (12 months by default, 3 to 36 on the Safety page) as the prior"
     status: shipped
     evidence:
       - {path: src/lib/retention/durability.ts, pattern: "export function stayFactor"}

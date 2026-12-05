@@ -52,4 +52,39 @@ describe("save durability (gap C)", () => {
     expect(f.factor).toBeCloseTo((40 * stay + DURABILITY_PRIOR) / (40 + DURABILITY_PRIOR), 9);
     expect(f.saves).toBe(40);
   });
+
+  it("uses the workspace's value horizon: a shorter one counts the early months more, a longer one the later ones", () => {
+    // Half leave after 35 days, the rest stay: survival 1 at 30 days, 0.5 from 90 days on.
+    const flaky = durability(Array.from({ length: 40 }, (_, i) => save(200, i % 2 ? 35 : null, 1)), now);
+    const s12 = observedStay(flaky)!;
+    expect(observedStay(flaky, 12)).toBe(s12);
+    const s3 = observedStay(flaky, 3)!;
+    const s24 = observedStay(flaky, 24)!;
+    // Month 0 weighs more in a short horizon, so the share stayed is higher there.
+    expect(s3).toBeGreaterThan(s12);
+    expect(s24).toBeLessThan(s12);
+    // Area: month 0-1 at 1, months 1-3 from 1 to 0.5, then 0.5 to month 24; as a share of 24.
+    expect(s24).toBeCloseTo((1 + 1.5 + 0.5 * 21) / 24, 6);
+    expect(stayFactor(flaky, 24)).toMatchObject({ horizon: 24, observed: s24 });
+    // Before enough saves are 90 days old nothing is observed, whatever the horizon.
+    expect(stayFactor(durability([save(100, null)], now), 6)).toEqual({ factor: 1, observed: null, saves: 1, horizon: 6 });
+  });
+});
+
+describe("value horizon", () => {
+  it("is 12 months unless the workspace sets 3 to 36, and weighs an offer's cost over it", async () => {
+    const { horizonOf, keptShare } = await import("@/lib/retention/bandit");
+    expect(horizonOf(null)).toBe(12);
+    expect(horizonOf({})).toBe(12);
+    expect(horizonOf({ valueHorizonMonths: 6 })).toBe(6);
+    expect(horizonOf({ valueHorizonMonths: 1 })).toBe(3);
+    expect(horizonOf({ valueHorizonMonths: 99 })).toBe(36);
+    expect(horizonOf({ valueHorizonMonths: Number.NaN })).toBe(12);
+    const d = { kind: "discount", percentOff: 30, durationMonths: 3 };
+    expect(keptShare(d)).toBeCloseTo(0.925, 9);
+    expect(keptShare(d, null, null, 6)).toBeCloseTo(0.85, 9);
+    expect(keptShare(d, null, null, 24)).toBeCloseTo(0.9625, 9);
+    expect(keptShare({ kind: "pause", pauseMonths: 2 }, null, null, 6)).toBeCloseTo(4 / 6, 9);
+    expect(keptShare({ kind: "extend_trial", trialDays: 73 }, null, null, 12)).toBeCloseTo(0.8, 9);
+  });
 });

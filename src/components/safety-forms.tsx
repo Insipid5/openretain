@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { ActionState } from "@/app/actions";
-import { saveGuardrailsAction, saveHoldoutAction, saveSafetyAction } from "@/app/safety-actions";
+import { saveGuardrailsAction, saveHoldoutAction, saveHorizonAction, saveSafetyAction } from "@/app/safety-actions";
 import { FormMessage } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 
@@ -156,6 +156,35 @@ export function HoldoutForm({ readOnly, cancelPct, recoveryPct }: { readOnly: bo
         <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
           <Button type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save holdouts"}
+          </Button>
+          <FormMessage state={state} />
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** The value horizon: months over which adaptive offers weigh an offer's cost against the MRR it keeps. */
+export function HorizonForm({ readOnly, months }: { readOnly: boolean; months: number }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(saveHorizonAction, {});
+  return (
+    <form className="grid gap-4" action={action} data-form="value-horizon">
+      <fieldset disabled={readOnly} className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <legend className="sr-only">Value horizon</legend>
+        <label className="field">
+          Value horizon (months)
+          <input name="valueHorizonMonths" type="number" min={3} max={36} required defaultValue={months} />
+          <span className="text-[12.5px] text-muted">3 to 36. 12 is the default; pick about how long a typical customer stays.</span>
+        </label>
+      </fieldset>
+      <p className="text-[12.5px] text-muted">
+        Adaptive offers score each save by the share of this many months of MRR it keeps (30% off for 3 months keeps 92.5% of 12 months, 85% of 6). This is a projection. Once 20 saves are 90 days
+        old, the stay observed on Save durability replaces part of it; realized revenue on the Overview is what Stripe actually collected.
+      </p>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save horizon"}
           </Button>
           <FormMessage state={state} />
         </div>

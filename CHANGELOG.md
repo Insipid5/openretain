@@ -14,6 +14,10 @@ Trust and reliability:
 - **Cancel fallback after 4 seconds instead of 8** (embed.js `data-timeout`, `<CancelButton timeoutMs>`). New
   end-to-end tests: OpenRetain refusing connections, a response slower than the timeout, a slow response inside it, a
   cancel page whose scripts never load, a 200 page that never reports ready, and a 5xx answer.
+- **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
+  cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
+  whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue
+  panel what Stripe collected.
 
 Measurement:
 - **Realized revenue per save** (Overview): what Stripe collected from saved customers after the save, less refunds,

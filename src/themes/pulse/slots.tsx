@@ -80,7 +80,7 @@ function PulseOverviewHero(p: OverviewHeroProps) {
           <Vital label="saved" value={integer(p.saved)} tone="good" />
           <Vital label="cancelled" value={integer(p.canceled)} />
           <Vital label="abandoned" value={integer(p.abandoned)} />
-          <Vital label="mrr saved" value={p.savedMrr} tone="good" hint="MRR still billed after the offer: discounts at the discounted price, pauses and trials at the price they resume at." />
+          <Vital label="mrr saved" value={p.savedMrr} tone="good" hint="Projected, a monthly run rate: MRR still billed after the offer (discounts at the discounted price, pauses and trials at the price they resume at). What Stripe really collected is under Revenue from saves, realized." />
           <Vital label="mrr lost" value={p.lostMrr} />
           <Vital label={`recovered by openretain · ${p.recovered}/${p.recoveredAll}`} value={p.recoveredAmount} hint="Paid after the customer opened an OpenRetain update-card link or added a new card; Stripe's retries alone are not counted here." />
           <Vital label={`at risk · ${p.openPayments} open`} value={p.atRisk} tone={p.openPayments ? "bad" : undefined} />
