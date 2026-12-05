@@ -907,6 +907,36 @@ describe("Stripe customer import under trouble (v2 review round 2, P1 2)", () =>
     expect(Object.values(r).every((x) => x.pages === 0)).toBe(true);
   });
 
+  it("the cron step shares its budget: a workspace mid-import does not hold up one that has not been imported (round 4, P2 3)", async () => {
+    const big = await workspace("Big Import Co");
+    const small = await workspace("Second Co");
+    for (const w of [big, small]) await db.insert(S.connections).values({ workspaceId: w, provider: "stripe", secretsEncrypted: null });
+    const apiBig = new FakeStripeApi();
+    apiBig.customers = make("big", 3000);
+    apiBig.msPerCall = 6_000;
+    const apiSmall = new FakeStripeApi();
+    apiSmall.customers = make("small", 40);
+    apiSmall.msPerCall = 6_000;
+    // One clock for both accounts: every page takes 6 s of the shared 20 s.
+    const clock = () => apiBig.now + apiSmall.now;
+    const stripes = new Map([
+      [big, new RestStripe("rk_test_abcdefghijkl", apiBig.fetch)],
+      [small, new RestStripe("rk_test_abcdefghijkl", apiSmall.fetch)],
+    ]);
+    const stripeFor = async (w: number) => stripes.get(w) ?? null;
+    // The big one started its import in an earlier run (lower id, so it came first before this fix).
+    expect(await sync.syncStripeCustomers(big, { stripe: stripes.get(big)!, maxPages: 1, clock, sleep: noSleep })).toMatchObject({ status: "partial" });
+    const r = await sync.runStripeSyncs(new Date(), 20_000, { clock, stripeFor, sleep: noSleep });
+    expect(r[small]).toMatchObject({ status: "done", written: 40 });
+    expect(r[big]!.pages).toBeGreaterThanOrEqual(1);
+    expect(await count(small)).toBe(40);
+    // Next runs: the big import goes on, a page or more each time.
+    const before = await count(big);
+    const again = await sync.runStripeSyncs(new Date(), 20_000, { clock, stripeFor, sleep: noSleep });
+    expect(again[big]!.pages).toBeGreaterThanOrEqual(1);
+    expect(await count(big)).toBeGreaterThan(before);
+  });
+
   it("while a pass runs without card expansions, the sync state says so (Data health shows it, round 3, P2 8)", async () => {
     const w = await workspace("Lean Mid Co");
     const api = new FakeStripeApi();

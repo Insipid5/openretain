@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { connections, stripeSync } from "@/db/schema";
 import { env } from "@/lib/env";
@@ -21,6 +21,8 @@ import { applyFreshCustomer, baselineLifecycle, stripeFor } from "./service";
  *   no longer knows (the customer was deleted between two runs) restarts the pass instead of failing every run;
  * - race-safe: a lease (claim id + expiry) lets one runner work per workspace; a page read before a newer read never
  *   overwrites it (customers.stripe_state_at);
+ * - fair: the cron step shares its budget among the connected workspaces, longest-waiting first, so a large import in
+ *   one workspace never holds up the others (see runStripeSyncs);
  * - periodic: a new pass starts a day after the last one finished, or at once after "Sync now" on Data health;
  * - silent: it never starts a win-back (customers it finds without a live subscription keep their cancellation date),
  *   and in the first pass (before any full import) it marks the card-expiry and pause emails already due as handled,
@@ -220,21 +222,38 @@ export async function syncStripeCustomers(workspaceId: number, opts: SyncOptions
   }
 }
 
-/** The cron step: every workspace with a saved Stripe connection, inside one shared time budget. */
-export async function runStripeSyncs(now = new Date(), budgetMs = RUN_BUDGET_MS): Promise<Record<number, SyncResult>> {
+/**
+ * The cron step: every workspace with a saved Stripe connection, inside one shared time budget. One workspace's long
+ * import must not starve the others, so the workspace that ran longest ago goes first (never run: before all), and each
+ * gets an equal share of what is left (at least one page timeout, so it can always import a page); time a workspace
+ * does not use (up to date, not connected) goes to the ones after it.
+ */
+export async function runStripeSyncs(
+  now = new Date(),
+  budgetMs = RUN_BUDGET_MS,
+  opts: { clock?: () => number; stripeFor?: (workspaceId: number) => Promise<StripeApi | null>; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<Record<number, SyncResult>> {
   if (env.demo) return {};
+  const clock = opts.clock ?? Date.now;
   const db = await getDb();
-  const list = await db.select({ ws: connections.workspaceId }).from(connections).where(eq(connections.provider, "stripe")).orderBy(asc(connections.workspaceId));
+  const list = await db
+    .select({ ws: connections.workspaceId })
+    .from(connections)
+    .leftJoin(stripeSync, eq(stripeSync.workspaceId, connections.workspaceId))
+    .where(eq(connections.provider, "stripe"))
+    .orderBy(sql`${stripeSync.lastRunAt} asc nulls first`, asc(connections.workspaceId));
   const out: Record<number, SyncResult> = {};
-  const deadline = Date.now() + budgetMs;
-  for (const { ws } of list) {
-    const left = deadline - Date.now();
+  const deadline = clock() + budgetMs;
+  for (const [i, { ws }] of list.entries()) {
+    const left = deadline - clock();
     // Less than one page's timeout left: a first page could overrun the budget, so this workspace waits for the next run.
     if (left < PAGE_TIMEOUT_MS) {
       out[ws] = { status: "partial", written: 0, pages: 0, message: "Out of time in this run; the next scheduled run continues." };
       continue;
     }
-    out[ws] = await syncStripeCustomers(ws, { now, budgetMs: left });
+    const share = Math.max(PAGE_TIMEOUT_MS, Math.floor(left / (list.length - i)));
+    const stripe = opts.stripeFor ? await opts.stripeFor(ws) : undefined;
+    out[ws] = await syncStripeCustomers(ws, { now, budgetMs: Math.min(left, share), clock, ...(opts.stripeFor ? { stripe } : {}), ...(opts.sleep ? { sleep: opts.sleep } : {}) });
   }
   return out;
 }
