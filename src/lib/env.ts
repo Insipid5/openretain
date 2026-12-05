@@ -25,6 +25,16 @@ export const env = {
 let cachedSecret: string | undefined;
 
 /**
+ * APP_SECRET first, then APP_SECRET_PREVIOUS while a rotation of it is under way: stored secrets encrypted with the
+ * previous one are still read (and re-encrypted with the new one by the scheduled job), and links signed with it still
+ * verify. Remove APP_SECRET_PREVIOUS once Data health shows nothing left on the old secret (docs/operations.md).
+ */
+export function appSecrets(): string[] {
+  const prev = process.env.APP_SECRET_PREVIOUS;
+  return prev && prev !== appSecret() ? [appSecret(), prev] : [appSecret()];
+}
+
+/**
  * Secret used for token encryption and session signing.
  * Uses APP_SECRET when set. In development (only) it generates one and stores it
  * in the data directory so a fresh `npm run dev` works without any configuration.

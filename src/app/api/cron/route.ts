@@ -5,6 +5,7 @@ import { pruneLogs, runAlerts, runDigests } from "@/lib/notify/send";
 import { runDunning, runLifecycle } from "@/lib/retention/service";
 import { pruneDeliveries, runWebhookRetries } from "@/lib/notify/webhooks";
 import { runStripeSyncs } from "@/lib/retention/sync";
+import { reencryptSecrets } from "@/lib/connections";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +22,11 @@ async function handle(req: NextRequest) {
   const digest = await runDigests();
   const alerts = await runAlerts();
   const webhooks = await runWebhookRetries();
+  // During an APP_SECRET rotation: move stored secrets to the new one (nothing to do otherwise).
+  const secrets = process.env.APP_SECRET_PREVIOUS ? await reencryptSecrets() : undefined;
   await pruneLogs();
   await pruneDeliveries();
-  return NextResponse.json({ ok: true, ran: ["stripe-sync", "dunning", "lifecycle", "digest", "alerts", "webhook-retries"], sync, dunning, lifecycle, digest, alerts, webhooks });
+  return NextResponse.json({ ok: true, ran: ["stripe-sync", "dunning", "lifecycle", "digest", "alerts", "webhook-retries"], sync, dunning, lifecycle, digest, alerts, webhooks, ...(secrets ? { secrets } : {}) });
 }
 
 export const GET = handle;

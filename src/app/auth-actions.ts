@@ -17,8 +17,8 @@ import {
   startSession,
   usersExist,
 } from "@/lib/auth";
-import { decrypt, safeEqual } from "@/lib/crypto";
-import { appSecret, env } from "@/lib/env";
+import { decryptAny, safeEqual } from "@/lib/crypto";
+import { appSecrets, env } from "@/lib/env";
 import { clientKey, LoginThrottle } from "@/lib/login-throttle";
 import { dummyHash, hashPassword, passwordProblem, verifyPassword } from "@/lib/password";
 import { consumeRecoveryCode, verifyTotp } from "@/lib/totp";
@@ -103,7 +103,7 @@ export async function verifySecondFactorAction(_: ActionState, form: FormData): 
     const db = await getDb();
     const [user] = await db.select().from(users).where(eq(users.id, userId));
     if (!user?.totpEnabled || !user.totpSecret) return { error: "Two-factor sign-in is not set up for this account." };
-    const step = verifyTotp(decrypt(user.totpSecret, appSecret()), code, { lastStep: user.totpLastStep });
+    const step = verifyTotp(decryptAny(user.totpSecret, appSecrets()).plaintext, code, { lastStep: user.totpLastStep });
     if (step !== null) {
       await db.update(users).set({ totpLastStep: step }).where(eq(users.id, user.id));
       return { ok: true };

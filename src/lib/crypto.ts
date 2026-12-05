@@ -23,6 +23,19 @@ export function decrypt(payload: string, secret: string): string {
   return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
 }
 
+/** Decrypts with the first secret that opens the payload; `index` says which one (0: the current one). */
+export function decryptAny(payload: string, secrets: string[]): { plaintext: string; index: number } {
+  let last: unknown = new Error("No secret given");
+  for (let i = 0; i < secrets.length; i++) {
+    try {
+      return { plaintext: decrypt(payload, secrets[i]!), index: i };
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last;
+}
+
 /** HMAC-signed, expiring session value: `<expiresAtMs>.<signature>`. */
 export function signSession(expiresAt: number, secret: string): string {
   const sig = createHmac("sha256", keyFrom(secret, "session")).update(String(expiresAt)).digest("base64url");

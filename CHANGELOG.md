@@ -12,7 +12,9 @@ Production safety:
   used), and `LEGACY_LINK_HASHES=off` refuses it install-wide.
 - **Embed secret rotation with overlap.** **Install › Rotate embed secret** issues a new secret and keeps the previous
   one valid for 7 days; the workspace id and the Stripe webhook URL stay the same. `APP_SECRET_PREVIOUS` keeps links
-  signed under the previous `APP_SECRET` working while it is rotated.
+  signed under the previous `APP_SECRET` working while it is rotated, stored Stripe, Slack, webhook and 2FA secrets
+  encrypted under it readable, and the scheduled job re-encrypts them under the new secret
+  ([docs/operations.md](docs/operations.md#rotating-secrets)).
 - **Idempotent Stripe writes.** Every write (coupon, discount, pause, plan switch, trial, cancel at period end,
   schedule release, invoice retry, comeback coupon) carries an `Idempotency-Key` derived from the action it belongs to
   (a hash of the cancel session, the card event, the win-back email), and dates in it (a pause's end) come from the

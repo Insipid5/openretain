@@ -3,8 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { connections } from "@/db/schema";
 import { getProvider, type Provider } from "@/config/providers";
-import { decrypt, encrypt } from "@/lib/crypto";
-import { appSecret } from "@/lib/env";
+import { decryptAny, encrypt } from "@/lib/crypto";
+import { appSecret, appSecrets } from "@/lib/env";
 import { parseSafeUrl } from "@/lib/safe-url";
 
 /*
@@ -30,10 +30,49 @@ export interface ConnectionView {
 function decodeSecrets(blob: string | null): Record<string, string> {
   if (!blob) return {};
   try {
-    return JSON.parse(decrypt(blob, appSecret())) as Record<string, string>;
+    // The previous APP_SECRET too, during its rotation (reencryptSecrets moves everything to the new one).
+    return JSON.parse(decryptAny(blob, appSecrets()).plaintext) as Record<string, string>;
   } catch {
     return {};
   }
+}
+
+/**
+ * During an APP_SECRET rotation (APP_SECRET_PREVIOUS set): re-encrypts every stored connection secret and 2FA secret
+ * that still opens only with the previous secret. Run by the scheduled job; safe to run any number of times. Returns
+ * how many were moved and how many open with neither secret (those need to be saved again).
+ */
+export async function reencryptSecrets(): Promise<{ moved: number; unreadable: number; total: number }> {
+  const secrets = appSecrets();
+  const out = { moved: 0, unreadable: 0, total: 0 };
+  if (secrets.length < 2) return out;
+  const db = await getDb();
+  const { users } = await import("@/db/schema");
+  for (const row of await db.select({ id: connections.id, blob: connections.secretsEncrypted }).from(connections)) {
+    if (!row.blob) continue;
+    out.total++;
+    try {
+      const r = decryptAny(row.blob, secrets);
+      if (r.index === 0) continue;
+      await db.update(connections).set({ secretsEncrypted: encrypt(r.plaintext, secrets[0]!) }).where(eq(connections.id, row.id));
+      out.moved++;
+    } catch {
+      out.unreadable++;
+    }
+  }
+  for (const u of await db.select({ id: users.id, blob: users.totpSecret }).from(users)) {
+    if (!u.blob) continue;
+    out.total++;
+    try {
+      const r = decryptAny(u.blob, secrets);
+      if (r.index === 0) continue;
+      await db.update(users).set({ totpSecret: encrypt(r.plaintext, secrets[0]!) }).where(eq(users.id, u.id));
+      out.moved++;
+    } catch {
+      out.unreadable++;
+    }
+  }
+  return out;
 }
 
 /** What a form may show: values, names of saved secrets, status. No secret ever. */

@@ -3,7 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, ne, notLike, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer, type Reason } from "@/db/schema";
-import { appSecret, env } from "@/lib/env";
+import { appSecret, appSecrets, env } from "@/lib/env";
 import { connectionSecrets } from "@/lib/connections";
 import { getMailer, type Mailer } from "@/lib/mail";
 import { safeFetch, type FetchLike } from "@/lib/outbound";
@@ -52,11 +52,6 @@ export function secretFor(publicId: string, version = 0): string {
   return embedSecret(appSecret(), publicId, version);
 }
 
-/** APP_SECRET, and APP_SECRET_PREVIOUS while a rotation of it is under way (docs/operations.md). */
-export function appSecrets(): string[] {
-  const prev = process.env.APP_SECRET_PREVIOUS;
-  return prev && prev !== appSecret() ? [appSecret(), prev] : [appSecret()];
-}
 
 type SettingsRow = typeof retentionSettings.$inferSelect;
 
@@ -1184,8 +1179,12 @@ function customerOfUnsubscribeToken(token: string): number | null {
   const m = /^(\d{1,10})\.([A-Za-z0-9_-]{32})$/.exec(token);
   if (!m) return null;
   const id = Number(m[1]);
-  const expected = unsubscribeToken(id);
-  return expected.length === token.length && timingSafeEqual(Buffer.from(expected), Buffer.from(token)) ? id : null;
+  // Old emails keep working while APP_SECRET is being rotated (APP_SECRET_PREVIOUS).
+  for (const secret of appSecrets()) {
+    const expected = `${id}.${createHmac("sha256", secret).update(`unsubscribe:c:${id}`).digest("base64url").slice(0, 32)}`;
+    if (expected.length === token.length && timingSafeEqual(Buffer.from(expected), Buffer.from(token))) return id;
+  }
+  return null;
 }
 
 /** Records the opt-out of a valid unsubscribe link. Returns the workspace's public id (for the branded result page). */

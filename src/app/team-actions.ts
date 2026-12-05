@@ -11,8 +11,8 @@ import type { ActionState } from "@/app/actions";
 import { audit } from "@/lib/audit";
 import { endAllSessions, hashToken, requireOwner, requireViewer } from "@/lib/auth";
 import { brand } from "@/config/brand";
-import { decrypt, encrypt } from "@/lib/crypto";
-import { appSecret } from "@/lib/env";
+import { decryptAny, encrypt } from "@/lib/crypto";
+import { appSecret, appSecrets } from "@/lib/env";
 import { getMailer } from "@/lib/mail";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/password";
 import { generateRecoveryCodes, generateTotpSecret, hashRecoveryCode, otpauthUrl, verifyTotp } from "@/lib/totp";
@@ -143,7 +143,7 @@ export async function confirmTotpAction(_: ActionState, form: FormData): Promise
   try {
     const { v, u, db } = await me();
     if (!u.totpSecret) return { error: "Start the setup first." };
-    const step = verifyTotp(decrypt(u.totpSecret, appSecret()), String(form.get("code") ?? ""));
+    const step = verifyTotp(decryptAny(u.totpSecret, appSecrets()).plaintext, String(form.get("code") ?? ""));
     if (step === null) return { error: "That code is not correct. Check the time on your phone." };
     const codes = generateRecoveryCodes();
     await db.update(users).set({ totpEnabled: true, totpLastStep: step, recoveryCodes: codes.map(hashRecoveryCode) }).where(eq(users.id, u.id));
