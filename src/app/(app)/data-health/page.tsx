@@ -202,7 +202,7 @@ export default async function DataHealthPage({ searchParams }: { searchParams: P
                   sort: e.status,
                 },
                 result: (
-                  <span className={cn("line-clamp-3 min-w-[6.5rem] leading-snug [overflow-wrap:anywhere]", e.error ? "text-bad" : "text-fg-2")} title={e.error ?? e.result ?? undefined}>
+                  <span className={cn("min-w-[6.5rem] leading-snug [overflow-wrap:anywhere]", e.error ? "text-bad" : "line-clamp-3 text-fg-2")} title={e.error ?? e.result ?? undefined}>
                     {e.error ?? e.result ?? "–"}
                     {e.replayStatus ? <span className="text-muted"> · replayed {e.replayStatus === "ok" ? "OK" : "and failed"}</span> : null}
                   </span>
