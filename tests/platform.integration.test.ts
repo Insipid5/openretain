@@ -153,6 +153,20 @@ describe("API tokens", () => {
   });
 });
 
+describe("junk tokens (v2 review round 2, P2 6)", () => {
+  it("cost no database lookup once an address has sent five times the limit of unknown tokens; a token valid lately still works", async () => {
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const from = "198.51.100.77";
+    // Valid lately, from this address.
+    expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+    const junk = () => `or_${Math.random().toString(36).slice(2).padEnd(43, "x").slice(0, 43)}`;
+    for (let i = 0; i < 61; i++) await GET(req("/api/v1/workspace", { token: junk(), from }));
+    const { lookupsBlocked } = await import("@/lib/api/route");
+    expect(lookupsBlocked(from)).toBe(true);
+    expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+  });
+});
+
 describe("REST endpoints", () => {
   it("workspace", async () => {
     const { GET } = await import("@/app/api/v1/workspace/route");

@@ -439,3 +439,19 @@ describe("Stripe webhooks", () => {
     expect(await svc.handleStripeEvent(1, ev("invoice.marked_uncollectible", { id: "in_it_5" }))).toBe("not a tracked failure");
   });
 });
+
+describe("the public demo's shared API token (v2 review round 2, P2 6)", () => {
+  it("is counted per visitor: one address using up the limit does not lock it for the others", async () => {
+    const { NextRequest } = await import("next/server");
+    const { GET } = await import("@/app/api/v1/workspace/route");
+    const { DEMO_API_TOKEN } = await import("@/lib/api/tokens");
+    const { env } = await import("@/lib/env");
+    const call = (from: string) => GET(new NextRequest("http://localhost/api/v1/workspace", { headers: { authorization: `Bearer ${DEMO_API_TOKEN}`, "x-forwarded-for": from } }));
+    const statuses: number[] = [];
+    for (let i = 0; i <= env.apiRateLimit; i++) statuses.push((await call("203.0.113.50")).status);
+    expect(statuses.at(0)).toBe(200);
+    expect(statuses.at(-1)).toBe(429);
+    expect((await call("203.0.113.51")).status).toBe(200);
+  });
+});
+

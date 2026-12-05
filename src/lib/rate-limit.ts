@@ -12,7 +12,15 @@ export class RateLimiter {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Counts one request. `retryAfterSec` is set when the client is over the limit. */
+  /** Whether the client is already over the limit, without counting a request. */
+  blocked(client: string): { blocked: boolean; retryAfterSec: number } {
+    const now = this.now();
+    const bucket = this.hits.get(client);
+    if (!bucket || now - bucket.windowStart >= this.windowMs || bucket.count < this.limit) return { blocked: false, retryAfterSec: 0 };
+    return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((bucket.windowStart + this.windowMs - now) / 1000)) };
+  }
+
+    /** Counts one request. `retryAfterSec` is set when the client is over the limit. */
   take(client: string): { ok: boolean; retryAfterSec: number } {
     const now = this.now();
     let bucket = this.hits.get(client);

@@ -35,8 +35,29 @@ export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: NO_STORE });
 }
 
-const g = globalThis as unknown as { __apiLimiter?: RateLimiter };
+const g = globalThis as unknown as { __apiLimiter?: RateLimiter; __apiLookups?: RateLimiter; __apiValid?: Map<string, number> };
 const limiter = (g.__apiLimiter ??= new RateLimiter(env.apiRateLimit));
+/** Token lookups that found nothing, per address: past this many a minute, only recently valid tokens are looked up. */
+const lookups = (g.__apiLookups ??= new RateLimiter(env.apiRateLimit * 5));
+/** Hashes of tokens that verified in the last 10 minutes (so a flood of junk tokens cannot lock them out). */
+const recentlyValid = (g.__apiValid ??= new Map<string, number>());
+const VALID_TTL_MS = 10 * 60_000;
+
+/** Looks a token up, unless its address has sent too many unknown tokens lately and this one was not valid recently. */
+async function lookupToken(token: string, address: string): Promise<VerifiedToken | null> {
+  const hash = hashApiToken(token);
+  const now = Date.now();
+  const known = (recentlyValid.get(hash) ?? 0) > now;
+  if (!known && lookups.blocked(address).blocked) return null;
+  const verified = await verifyApiToken(token);
+  if (!verified) {
+    lookups.take(address);
+    return null;
+  }
+  if (recentlyValid.size > 10_000) for (const [k, until] of recentlyValid) if (until <= now) recentlyValid.delete(k);
+  recentlyValid.set(hash, now + VALID_TTL_MS);
+  return verified;
+}
 
 export interface VerifiedToken {
   id: number;
@@ -101,19 +122,23 @@ const UNAUTHORIZED = "Send a read-only API token: Authorization: Bearer or_… (
  * (the SHA-256 of the token), never per address, so anonymous traffic from the same address (or from every client, when
  * TRUST_PROXY is unset and all requests look like "unknown") cannot lock a token out. A request without a token or with
  * a wrong one is counted per client address in the anonymous bucket, so guessing tokens stays slow. The shape check
- * keeps junk away from the database; a well-formed token costs one indexed lookup. The handler runs as the token's
+ * keeps junk away from the database; a well-formed token costs one indexed lookup, until its address has sent five
+ * times the limit of unknown tokens in a minute (then only tokens valid in the last 10 minutes are looked up). On the
+ * public demo, whose one documented token every visitor shares, a valid token is counted
+ * per token AND address, so one visitor cannot use up the limit for everyone. The handler runs as the token's
  * read-only viewer.
  */
 export async function withApiAuth(req: NextRequest, handler: (token: VerifiedToken) => Promise<Response>): Promise<Response> {
   const token = bearerToken(req.headers);
-  const verified = token ? await verifyApiToken(token) : null;
+  const address = clientKey(req.headers);
+  const verified = token ? await lookupToken(token, address) : null;
   if (!verified) {
-    const anon = limiter.take(`anon:${clientKey(req.headers)}`);
+    const anon = limiter.take(`anon:${address}`);
     if (!anon.ok) return jsonError(429, "Too many requests. Try again shortly.", { "Retry-After": String(anon.retryAfterSec) });
     if (!token) return jsonError(401, UNAUTHORIZED, { "WWW-Authenticate": 'Bearer realm="openretain"' });
     return jsonError(401, "Invalid or revoked API token.", { "WWW-Authenticate": 'Bearer realm="openretain", error="invalid_token"' });
   }
-  const byToken = limiter.take(`token:${hashApiToken(token!)}`);
+  const byToken = limiter.take(env.demo ? `token:${hashApiToken(token!)}:${address}` : `token:${hashApiToken(token!)}`);
   if (!byToken.ok) return jsonError(429, "Too many requests for this token. Try again shortly.", { "Retry-After": String(byToken.retryAfterSec) });
   return runAsViewer(tokenViewer(verified), async () => {
     try {
@@ -125,4 +150,9 @@ export async function withApiAuth(req: NextRequest, handler: (token: VerifiedTok
       return jsonError(500, "Something went wrong. See the server log.");
     }
   });
+}
+
+/** Tests: whether an address has used up its lookups of unknown tokens for this minute. */
+export function lookupsBlocked(address: string): boolean {
+  return lookups.blocked(address).blocked;
 }
