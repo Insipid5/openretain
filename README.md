@@ -56,7 +56,7 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a pric
 - **At-risk customers**: a 0-100 churn-risk score with its reasons (failing payment, expiring card, discount or pause ending, recent cancel attempt, downgrade, new customer) for every Stripe customer with a live subscription, imported from Stripe (a full pass daily from the scheduled job, Sync now on Data health) and kept current by webhooks; listed by score, 50 a page, and the score on every customer page.
 - **Failed-payment emails**: up to six recovery emails on the days you choose, each with a link to update the card.
 - **Update-card link and instant retry**: the email link opens Stripe's card form; a new card retries the open invoices at once.
-- **Card-expiry, pause-ending and win-back emails**: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline.
+- **Card-expiry, pause-ending and win-back emails**: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline. All three are off until you turn each on under Emails, and the win-back email also needs your postal address.
 - **Retention metrics**: MRR saved (what stays billed after the offer, discounts at the discounted price), save rate, recovered payments and at-risk revenue, by week, reason and offer.
 - **Feedback themes**: free-text answers are tagged into themes by keyword and exported as CSV.
 - **Customer timelines**: every cancel attempt, offer, failed payment and email per customer on one page.
@@ -94,7 +94,7 @@ Churnkey costs about $250/month (Starter, billed yearly; no free plan) on a pric
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/recovery-dark.png"><img src="docs/images/recovery-light.png" alt="Failed-payment emails: up to six recovery emails on the days you choose, each with a link to update the card"></picture><p align="center"><b>Failed payments and the recovery emails</b></p></td>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/emails-dark.png"><img src="docs/images/emails-light.png" alt="Card-expiry, pause-ending and win-back emails: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline"></picture><p align="center"><b>Card-expiry, pause-ending and win-back emails</b></p></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/emails-dark.png"><img src="docs/images/emails-light.png" alt="Card-expiry, pause-ending and win-back emails: an email before a card expires, a reminder before a pause ends and a win-back email after a cancellation (your link, or a Stripe Checkout with a comeback discount, only once Stripe confirms no live subscription, with a one-click unsubscribe); for every imported Stripe customer, each sent once by the scheduled job and logged on the timeline. All three are off until you turn each on under Emails, and the win-back email also needs your postal address"></picture><p align="center"><b>Card-expiry, pause-ending and win-back emails</b></p></td>
   </tr>
   <tr>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/feedback-dark.png"><img src="docs/images/feedback-light.png" alt="Feedback themes: free-text answers are tagged into themes by keyword and exported as CSV"></picture><p align="center"><b>Feedback: every cancel reason and written answer, tagged into themes</b></p></td>
@@ -133,13 +133,14 @@ A short video is in [`docs/images/demo.mp4`](docs/images/demo.mp4).
 | A/B tests and segments | ✅ | higher plan |
 | Slack and webhooks | ✅ | higher plan |
 | API | read-only, plus MCP | higher plan |
-| Test mode with Stripe test keys | ✅ | ✅ |
+| Test mode with Stripe test keys <sup>2</sup> | ◐ | ✅ |
 | Paddle, Chargebee or Braintree billing | ❌ | ✅ |
 | Account team and strategy calls | ❌ | higher plan |
 | Source code you can read and change | ✅ | ❌ |
 | Data stays in your own database | ✅ | ❌ |
 
-<sup>1</sup> OpenRetain picks among the offers you set up, by Thompson sampling on the MRR each one kept in your own flows. No AI writes the offers and nothing is learned from other companies.
+<sup>1</sup> OpenRetain picks among the offers you set up, by Thompson sampling on the MRR each one kept in your own flows. No AI writes the offers and nothing is learned from other companies.  
+<sup>2</sup> Supported (a test key works like a live one) but untested: nothing in OpenRetain has run against Stripe test mode yet, only against a recording fake of Stripe's API.
 
 Churnkey prices and plan contents from churnkey.co, checked 4 Dec 2026.
 <!-- compare:end -->
@@ -194,7 +195,7 @@ In Stripe, create a **restricted key** with exactly these permissions (Developer
 | PaymentMethods | Read | the default card's expiry (card-expiry emails and the at-risk score) |
 | PaymentIntents | Read | the bank's decline message of a failed payment |
 
-Then add a **webhook endpoint** at `https://<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 13 events, and paste its signing secret in Connections:
+Then add a **webhook endpoint** at `<PUBLIC_URL>/api/stripe/webhook/<workspace id>` (the Install page shows yours) with these 13 events, and paste its signing secret in Connections:
 
 `invoice.payment_failed`, `invoice.paid`, `invoice.voided`, `invoice.marked_uncollectible`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.discount.created`, `customer.discount.updated`, `customer.discount.deleted`, `payment_method.attached`, `payment_method.updated`, `payment_method.automatically_updated`.
 
@@ -238,7 +239,7 @@ It is not on npm yet; [packages/react/README.md](packages/react/README.md) shows
 Set one of `BREVO_API_KEY` or `RESEND_API_KEY` with `MAIL_FROM`, and `CRON_SECRET`, then call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>` every hour (Railway cron, GitHub Actions or `crontab`). Each run:
 
 - sends the **failed-payment** recovery emails that are due (up to six, on the days you choose, each with Stripe's update-card link);
-- sends **card-expiry**, **pause-ending** and **win-back** emails, each once per customer; win-back goes out only after Stripe confirms no live subscription, with your link or a Stripe Checkout comeback discount, and a one-click unsubscribe;
+- sends **card-expiry**, **pause-ending** and **win-back** emails, each once per customer and only once you turn it on under Emails (all three start off); win-back goes out only after Stripe confirms no live subscription, with your link or a Stripe Checkout comeback discount, a one-click unsubscribe and your postal address (required: without it nothing is sent);
 - sends the **weekly digest** to members who opted in, by email and to Slack;
 - checks the **alert rules** (a high-MRR customer cancelled, the save rate dropped, a failed-payment spike, Stripe webhooks gone quiet, a webhook event failed) and sends each alert once;
 - imports Stripe customers for the at-risk list (a full pass daily, in batches).
@@ -290,7 +291,7 @@ Three themes, each with light, dark and system modes. Everyone picks their own; 
 
 OpenRetain is new (0.2.0). Know its limits before you rely on it:
 
-- Version 0.2. Every flow runs end to end against Stripe's API shapes in tests and in the demo, but it has not yet run on a live Stripe account with real customers, and the v0.2 additions (win-back Checkout link, card-expiry and pause emails, the customer import) have not run against Stripe test mode either. Try it in Stripe test mode first.
+- Version 0.2. No part of OpenRetain has run against a real Stripe account yet, in test or live mode: every flow is tested only against Stripe's API shapes, through a recording fake of Stripe in the tests and in the demo. Run it with Stripe test keys first, before you paste a live key.
 - Stripe only. Paddle, Chargebee, Recurly and Braintree are not supported.
 - Adaptive offers choose among the offers you set up and learn from your own cancel flows only; with little traffic they keep exploring for a while. Nothing is shared between installs, and no AI writes the offers.
 - Feedback themes are keyword-based, not an AI model.

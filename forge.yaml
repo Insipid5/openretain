@@ -196,7 +196,7 @@ readme:
     - "[Recharts](https://recharts.org) for the charts; Fraunces, Onest, Courier Prime and Geist fonts (OFL), shipped with the app"
     - "[Vitest](https://vitest.dev) and [Playwright](https://playwright.dev): unit and end-to-end tests"
   status:
-    - "Version 0.2. Every flow runs end to end against Stripe's API shapes in tests and in the demo, but it has not yet run on a live Stripe account with real customers, and the v0.2 additions (win-back Checkout link, card-expiry and pause emails, the customer import) have not run against Stripe test mode either. Try it in Stripe test mode first."
+    - "Version 0.2. No part of OpenRetain has run against a real Stripe account yet, in test or live mode: every flow is tested only against Stripe's API shapes, through a recording fake of Stripe in the tests and in the demo. Run it with Stripe test keys first, before you paste a live key."
     - "Stripe only. Paddle, Chargebee, Recurly and Braintree are not supported."
     - "Adaptive offers choose among the offers you set up and learn from your own cancel flows only; with little traffic they keep exploring for a while. Nothing is shared between installs, and no AI writes the offers."
     - "Feedback themes are keyword-based, not an AI model."
@@ -298,6 +298,8 @@ readme:
 site:
   hero_cta: Run it yourself
   faq:
+    - q: Is it ready for production?
+      a: "Not yet proven. No part of OpenRetain has run against a real Stripe account yet, in test or live mode: every flow is tested only against Stripe's API shapes, through a recording fake of Stripe in the tests and in the demo. Run it with Stripe test keys first, before you paste a live key."
     - q: How is this different from Churnkey?
       a: "Churnkey is a hosted service from about $250/month (billed yearly) priced by your churn volume, with A/B tests, segments, the API and webhooks on the higher plan. OpenRetain covers the core in one free package: cancel flows with survey and offers, adaptive offers, segments, A/B tests, translations, failed-payment, card-expiry and win-back emails, churn reports, a read API and an MCP server, all in your own database. Churnkey has things OpenRetain does not: an account team with strategy calls, and billing systems other than Stripe."
     - q: How do adaptive offers decide?
@@ -322,7 +324,7 @@ compare:
     - {feature: A/B tests and segments, values: [yes, "higher plan"]}
     - {feature: Slack and webhooks, values: [yes, "higher plan"]}
     - {feature: API, values: ["read-only, plus MCP", "higher plan"]}
-    - {feature: Test mode with Stripe test keys, values: [yes, yes]}
+    - {feature: Test mode with Stripe test keys, values: [partial, yes], note: "Supported (a test key works like a live one) but untested: nothing in OpenRetain has run against Stripe test mode yet, only against a recording fake of Stripe's API."}
     - {feature: "Paddle, Chargebee or Braintree billing", values: [no, yes]}
     - {feature: Account team and strategy calls, values: [no, "higher plan"]}
     - {feature: Source code you can read and change, values: [yes, no]}
