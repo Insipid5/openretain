@@ -64,7 +64,8 @@ describe("cancel flow", () => {
 
   it("counts a discount at its discounted price, and offers it only once a year per customer", async () => {
     const first = (await svc.loadSession((await svc.startSession({ publicId: "ws_demo_acme", customer: "cus_once12345", hash: sign("cus_once12345"), locale: "en" }, () => 0.1))))!;
-    expect((await svc.answer(first.session.id, "price", ""))?.kind).toBe("discount");
+    const offered = await svc.answer(first.session.id, "price", "");
+    expect(offered?.kind).toBe("discount");
     await svc.acceptOffer(first.session.id);
     const saved = (await svc.loadSession(first.session.id))!.session;
     expect(saved.keptMrrCents).toBeLessThan(saved.mrrCents);
@@ -76,8 +77,9 @@ describe("cancel flow", () => {
     const { eq } = await import("drizzle-orm");
     const [cust] = await (await getDb()).select().from(customers).where(eq(customers.id, saved.customerId!));
     const months = (cust!.discountEndsAt!.getTime() - Date.now()) / (30.4 * 86_400_000);
-    expect(months).toBeGreaterThan(2.5); // the demo flow's 30% discount runs 3 months
-    expect(months).toBeLessThan(3.5);
+    // The price answer is adaptive: 30% for 3 months or 15% for 6 months, whichever the sampler picked.
+    expect(months).toBeGreaterThan(offered!.durationMonths! - 0.5);
+    expect(months).toBeLessThan(offered!.durationMonths! + 0.5);
     const again = await svc.startSession({ publicId: "ws_demo_acme", customer: "cus_once12345", hash: sign("cus_once12345"), locale: "en" }, () => 0.1);
     expect(await svc.answer(again, "price", "")).toBeNull();
   });
