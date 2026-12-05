@@ -7,7 +7,7 @@
  *
  * Fallback: when OpenRetain does not answer, the customer can still cancel. Give the fallback URL (your Stripe customer
  * portal link or your own cancel page) as data-fallback-url on the script tag or the button, or make the button an
- * <a href="<fallback>">: if the cancel page has not reported that it loaded within data-timeout ms (default 8000), the
+ * <a href="<fallback>">: if the cancel page has not reported that it loaded within data-timeout ms (default 4000), the
  * modal closes and the browser goes to the fallback URL (a window "openretain" event with detail "fallback" fires
  * first). If embed.js itself cannot load, a link button simply opens its href.
  *
@@ -21,7 +21,7 @@ const SCRIPT = String.raw`(function () {
   var origin = new URL(me.src).origin;
   var workspace = me.getAttribute("data-workspace");
   var defaultFallback = me.getAttribute("data-fallback-url");
-  var defaultTimeout = Number(me.getAttribute("data-timeout")) || 8000;
+  var defaultTimeout = Number(me.getAttribute("data-timeout")) || 4000;
   var overlay = null;
   var outcome = null;
   var watchdog = null;

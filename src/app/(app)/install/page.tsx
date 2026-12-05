@@ -33,7 +33,7 @@ export default async function InstallPage() {
   const snippet = `<script src="${base}/embed.js" data-workspace="${ws}" defer></script>
 
 <!-- A link to your billing portal: if OpenRetain does not answer within
-     8 seconds (or embed.js cannot load), the customer cancels there. -->
+     4 seconds (or embed.js cannot load), the customer cancels there. -->
 <a href="{{ your_billing_portal_url }}"
   data-openretain-cancel
   data-customer="{{ stripe_customer_id }}"

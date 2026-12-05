@@ -97,7 +97,7 @@ describe("<CancelButton>", () => {
     expect(button.className).toBe("btn");
     const api = finishLoading();
     await act(async () => button.click());
-    expect(api.open).toHaveBeenCalledWith({ customer: "cus_123abc", hash: HASH, subscription: "sub_9", locale: null, fallback: null, timeout: 8000 });
+    expect(api.open).toHaveBeenCalledWith({ customer: "cus_123abc", hash: HASH, subscription: "sub_9", locale: null, fallback: null, timeout: 4000 });
     await act(async () => void window.dispatchEvent(new CustomEvent("openretain", { detail: "saved" })));
     expect(onClose).toHaveBeenCalledWith("saved");
     await act(async () => void window.dispatchEvent(new CustomEvent("openretain", { detail: "whatever" })));
@@ -228,5 +228,15 @@ describe("PaymentBanner", () => {
     await act(async () => root.render(<PaymentBanner {...config} customer="cus_123abc" hash={"b".repeat(64)} />));
     await act(async () => Promise.resolve());
     expect(host.innerHTML).toBe("");
+  });
+});
+
+describe("fallback timeout default", () => {
+  it("is 4 seconds in the React hook and in embed.js, so both send a customer to the fallback at the same time", async () => {
+    const { readFileSync } = await import("node:fs");
+    const embed = readFileSync(`${process.cwd()}/src/app/embed.js/route.ts`, "utf8");
+    const hook = readFileSync(`${process.cwd()}/packages/react/src/use-openretain.ts`, "utf8");
+    expect(embed).toContain('Number(me.getAttribute("data-timeout")) || 4000;');
+    expect(hook).toContain("timeoutMs = 4000 }");
   });
 });

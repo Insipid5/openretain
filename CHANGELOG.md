@@ -11,6 +11,9 @@ Trust and reliability:
   the server prints a single-use token to its log, `/login` asks for it, and it stops working once the owner exists.
   `ADMIN_PASSWORD` and `SETUP_TOKEN` stay as optional alternatives. The self-host smoke test now creates the owner
   from the token in the log, as the README describes, and checks that setup stays closed after a restart.
+- **Cancel fallback after 4 seconds instead of 8** (embed.js `data-timeout`, `<CancelButton timeoutMs>`). New
+  end-to-end tests: OpenRetain refusing connections, a response slower than the timeout, a slow response inside it, a
+  cancel page whose scripts never load, a 200 page that never reports ready, and a 5xx answer.
 
 Measurement:
 - **Realized revenue per save** (Overview): what Stripe collected from saved customers after the save, less refunds,

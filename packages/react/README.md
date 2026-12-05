@@ -83,7 +83,7 @@ no replay protection: move to tokens. OpenRetain 0.4.0 stops accepting it.
 ### When OpenRetain is down
 
 Pass `fallbackUrl` (your Stripe customer portal link or your own cancel page): when the embed script does not load
-within `timeoutMs` (8000 by default), or the cancel page in the modal does not report that it loaded in that time, the
+within `timeoutMs` (4000 by default), or the cancel page in the modal does not report that it loaded in that time, the
 customer is sent there instead. Without it, a failed load opens the hosted cancel page (`fallbackToPage`), which is
 OpenRetain too.
 

@@ -17,7 +17,7 @@ export interface UseOpenRetainOptions extends OpenRetainConfig {
    * report that it loaded within `timeoutMs`. Without it, a failed load goes to the hosted cancel page (fallbackToPage).
    */
   fallbackUrl?: string;
-  /** How long to wait for the embed script and then for the cancel page, in ms (default 8000). */
+  /** How long to wait for the embed script and then for the cancel page, in ms (default 4000). */
   timeoutMs?: number;
 }
 
@@ -44,7 +44,7 @@ export interface OpenRetain {
  *   <button onClick={() => open({ customer, hash })}>Cancel subscription</button>
  */
 export function useOpenRetain(options: UseOpenRetainOptions): OpenRetain {
-  const { url, workspace, preload = true, fallbackToPage = true, fallbackUrl, timeoutMs = 8000 } = options;
+  const { url, workspace, preload = true, fallbackToPage = true, fallbackUrl, timeoutMs = 4000 } = options;
   const [ready, setReady] = useState(false);
   const [opening, setOpening] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);

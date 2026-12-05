@@ -11,7 +11,7 @@ interface Common extends CancelTarget {
   onClose?: (outcome: Outcome) => void;
   /** Where the customer cancels when OpenRetain does not answer within timeoutMs (your Stripe customer portal link). */
   fallbackUrl?: string;
-  /** How long to wait for OpenRetain before the fallback, in ms (default 8000). */
+  /** How long to wait for OpenRetain before the fallback, in ms (default 4000). */
   timeoutMs?: number;
   children?: ReactNode;
 }

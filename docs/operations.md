@@ -180,8 +180,10 @@ turned off. Remove the variables and restart to undo.
 
 **3. If OpenRetain itself is down**, customers can still cancel: with the cancel button as a link to your billing portal
 (`<a href="…portal…" data-openretain-cancel>`), the embed sends the customer there when the cancel page has not
-answered within 8 seconds (`data-timeout`), and the link opens by itself when `embed.js` cannot load at all.
-`<CancelButton fallbackUrl>` does the same in React. Set this up before you need it ([README](../README.md#add-the-cancel-button-to-your-app)).
+answered within 4 seconds (`data-timeout`), and the link opens by itself when `embed.js` cannot load at all.
+`<CancelButton fallbackUrl>` does the same in React. `e2e/fallback.spec.ts` covers a hung server, a refused
+connection, a response slower than the timeout, a page whose scripts never load, a 200 page that never reports ready
+and a 5xx answer; each ends on the fallback page. On very slow connections raise `data-timeout`. Set this up before you need it ([README](../README.md#add-the-cancel-button-to-your-app)).
 
 **4. Undo Stripe changes** made while something was wrong: every offer a customer accepted is on their timeline (which
 offer, when), and the Flows page lists the sessions. Coupons, pauses and plan switches can be reverted in the Stripe

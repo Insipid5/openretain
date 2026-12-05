@@ -253,7 +253,7 @@ features:
       - {path: e2e/flow.spec.ts, pattern: "a start link with a wrong signature is refused"}
   - id: cancel-fallback
     title: Native cancel fallback
-    claim: "the cancel button is a link to your billing portal; if OpenRetain does not answer within a timeout (8 seconds by default) or embed.js cannot load, the customer is sent there, in the embed and in `<CancelButton fallbackUrl>`"
+    claim: "the cancel button is a link to your billing portal; if OpenRetain does not answer within a timeout (4 seconds by default) or embed.js cannot load, the customer is sent there, in the embed and in `<CancelButton fallbackUrl>`"
     status: shipped
     evidence:
       - {path: src/app/embed.js/route.ts, pattern: "watchdog = setTimeout"}
