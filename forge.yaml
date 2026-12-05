@@ -153,7 +153,7 @@ visuals:
 readme:
   oneliner: Cancel flows with adaptive save offers, failed-payment and win-back emails, and churn reports for SaaS on Stripe. Self-hosted.
   why:
-    - "**No floor price.** Churnkey starts at $250/month billed yearly ($300 monthly, checked 5 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month."
+    - "**No floor price.** Churnkey starts at $250/month billed yearly ($300 monthly, checked 5 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; hosting the app and a database is roughly $10 a month on a usage-billed host ([what it costs to run](#what-it-costs-to-run))."
     - "**Your customer data stays with you.** Cancel reasons, feedback, payment history and risk scores live in your own Postgres, not in a vendor's."
     - "**No plan gates.** Adaptive offers, A/B tests, segments, the API, Slack and webhooks are all in the box, not behind a higher tier."
     - "**Cancel is never hidden.** A direct cancel link on every step of the flow, on by default."
@@ -185,9 +185,11 @@ readme:
 
     Without Docker, `npm install && npm run build && npm start` runs one Node process with the embedded database (PGlite) in `./data`; set `DATABASE_URL` to use Postgres instead. Every variable is described in [docs/environment.md](docs/environment.md).
   costs:
-    - "Self-hosting: one small container plus Postgres, or a single Node process with the embedded database. On Railway or a $5 VPS that is about $5 to $10 a month."
-    - "Stripe: no extra fees. OpenRetain uses a restricted API key and webhooks, which cost nothing."
-    - "Email: recovery, lifecycle and digest emails go through Brevo or Resend (both have free tiers that cover a few hundred emails a day) or any SMTP server, such as Amazon SES, Postmark or Mailgun."
+    - "The app: one Node process, always on; about 550 MB of memory after start-up with the embedded database (measured, not a load test). Railway Hobby (read 5 Dec 2026): $5 a month including $5 of usage, memory $10 per GB a month, CPU $20 per vCPU a month."
+    - "The database: Postgres, or the embedded database on a persistent volume; billed the same way on Railway."
+    - "Backups: a daily pg_dump kept a week or more (docs/operations.md)."
+    - "Email: Brevo's free plan sends 300 a day; Resend's free plan 3,000 a month (100 a day), Pro $20 a month for 50,000; or any SMTP service."
+    - "Stripe: nothing extra. In all, roughly $10 a month on Railway at low traffic, plus email past a free plan."
   stack:
     - "[Next.js](https://nextjs.org): app, server rendering and API routes"
     - "[Drizzle ORM](https://orm.drizzle.team) with Postgres, or the embedded [PGlite](https://pglite.dev) by default"
@@ -343,7 +345,7 @@ site:
 
 compare:
   extra_columns: ["Stripe (built in)"]
-  footer: "Churnkey from churnkey.co/pricing (updated 7 Oct 2026); Stripe from stripe.com/billing/pricing and docs.stripe.com/billing/retention/rules; all fetched 5 Dec 2026. ProsperStack, Churn Buster, Raaft, Baremetrics and Paddle Retain: docs/compare.md."
+  footer: "Churnkey from churnkey.co/pricing (updated 7 Oct 2026), sdk.churnkey.co and churnkey.co/feature/mcp; Stripe from stripe.com/billing/pricing and docs.stripe.com/billing/retention/rules; all fetched 5 Dec 2026. ProsperStack, Churn Buster, Raaft, Baremetrics and Paddle Retain: docs/compare.md."
   rows:
     - {feature: Price, values: ["Free to self-host", "$250/month billed yearly ($300 monthly)", "Included in Stripe Billing (0.7% of billing volume)"]}
     - {feature: Bill rises with your churn volume, values: [no, yes, no]}
@@ -353,11 +355,12 @@ compare:
     - {feature: Payment retries, values: ["Stripe's Smart Retries, plus a retry when the card is updated", "precision retries, all plans", "Smart Retries"]}
     - {feature: A/B tests and segments, values: [yes, "Core plan ($500+/month)", no]}
     - {feature: Slack and webhooks, values: [yes, "higher plan", "webhooks"]}
-    - {feature: API, values: ["read-only, plus MCP", "Core plan ($500+/month)", yes]}
+    - {feature: API, values: ["read-only", "Core plan ($500+/month)", yes]}
+    - {feature: MCP server for AI assistants, values: ["read-only", "reads and writes, open source (MIT)", no]}
     - {feature: Test mode with Stripe test keys, values: [yes, yes, yes], note: "OpenRetain takes a Stripe test key (rk_test_) the same way as a live key."}
     - {feature: "Paddle, Chargebee or Braintree billing", values: [no, yes, no]}
     - {feature: Account team and strategy calls, values: [no, "higher plan", no]}
-    - {feature: Source code you can read and change, values: [yes, no, no]}
+    - {feature: Source code you can read and change, values: [yes, partial, no], note: "Churnkey publishes a React cancel-flow component (`@churnkey/react`, MIT; without an account it renders the flow in your app and your code calls your billing API) and its MCP server (`@churnkey/mcp`, MIT). The hosted service, its analytics, offers applied in Stripe and payment recovery are not open source."}
     - {feature: Data stays in your own database, values: [yes, no, no]}
   tail_rows: []
 

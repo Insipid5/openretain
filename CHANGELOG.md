@@ -50,6 +50,12 @@ Trust and reliability:
   offers and for recovery, and says the totals below are attributed. Holdout cancel attempts and failed payments are
   left out of the save rate, the recovery rate and the A/B and per-flow save rates (they were counted before, which
   understated both rates and blurred A/B tests); they stay in the counts and MRR lost.
+- **AGPL questions answered** in the README's "Licence in plain English": your app does not become AGPL, settings and
+  flows are not code changes, what to publish after a code change and to whom, agencies and hosting.
+- **Comparison updated for Churnkey's open-source parts**: its MIT React cancel-flow component and MIT MCP server
+  (read on sdk.churnkey.co and churnkey.co/feature/mcp), in the README table and [docs/compare.md](docs/compare.md).
+- **What it costs to run, itemised**: the README replaces "$5 to $10 a month" with the parts you pay for (app,
+  database, backups, email) with the measured memory of the app and providers' prices as read on 5 Dec 2026.
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue

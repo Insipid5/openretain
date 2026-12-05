@@ -41,7 +41,7 @@ Churnkey costs $250/month (Starter, billed yearly; $300 billed monthly; no free 
 
 ## Why OpenRetain?
 
-- **No floor price.** Churnkey starts at $250/month billed yearly ($300 monthly, checked 5 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; a small server costs a few dollars a month.
+- **No floor price.** Churnkey starts at $250/month billed yearly ($300 monthly, checked 5 Dec 2026) and grows with your churn volume. OpenRetain is free to self-host; hosting the app and a database is roughly $10 a month on a usage-billed host ([what it costs to run](#what-it-costs-to-run)).
 - **Your customer data stays with you.** Cancel reasons, feedback, payment history and risk scores live in your own Postgres, not in a vendor's.
 - **No plan gates.** Adaptive offers, A/B tests, segments, the API, Slack and webhooks are all in the box, not behind a higher tier.
 - **Cancel is never hidden.** A direct cancel link on every step of the flow, on by default.
@@ -148,18 +148,20 @@ A short video is in [`docs/images/demo.mp4`](docs/images/demo.mp4).
 | Payment retries | Stripe's Smart Retries, plus a retry when the card is updated | precision retries, all plans | Smart Retries |
 | A/B tests and segments | ✅ | Core plan ($500+/month) | ❌ |
 | Slack and webhooks | ✅ | higher plan | webhooks |
-| API | read-only, plus MCP | Core plan ($500+/month) | ✅ |
+| API | read-only | Core plan ($500+/month) | ✅ |
+| MCP server for AI assistants | read-only | reads and writes, open source (MIT) | ❌ |
 | Test mode with Stripe test keys <sup>3</sup> | ✅ | ✅ | ✅ |
 | Paddle, Chargebee or Braintree billing | ❌ | ✅ | ❌ |
 | Account team and strategy calls | ❌ | higher plan | ❌ |
-| Source code you can read and change | ✅ | ❌ | ❌ |
+| Source code you can read and change <sup>4</sup> | ✅ | ◐ | ❌ |
 | Data stays in your own database | ✅ | ❌ | ❌ |
 
 <sup>1</sup> Stripe's retention rules can ask for a cancellation reason and offer a coupon in the customer portal.  
 <sup>2</sup> OpenRetain picks among the offers you set up, by Thompson sampling on the MRR each one kept in your own flows. No AI writes the offers and nothing is learned from other companies.  
 <sup>3</sup> OpenRetain takes a Stripe test key (rk_test_) the same way as a live key.
+<sup>4</sup> Churnkey publishes a React cancel-flow component (`@churnkey/react`, MIT; without an account it renders the flow in your app and your code calls your billing API) and its MCP server (`@churnkey/mcp`, MIT). The hosted service, its analytics, offers applied in Stripe and payment recovery are not open source.
 
-Churnkey from churnkey.co/pricing (updated 7 Oct 2026); Stripe from stripe.com/billing/pricing and docs.stripe.com/billing/retention/rules; all fetched 5 Dec 2026. ProsperStack, Churn Buster, Raaft, Baremetrics and Paddle Retain: docs/compare.md.
+Churnkey from churnkey.co/pricing (updated 7 Oct 2026), sdk.churnkey.co and churnkey.co/feature/mcp; Stripe from stripe.com/billing/pricing and docs.stripe.com/billing/retention/rules; all fetched 5 Dec 2026. ProsperStack, Churn Buster, Raaft, Baremetrics and Paddle Retain: docs/compare.md.
 <!-- compare:end -->
 
 ## Getting started
@@ -323,15 +325,30 @@ Three themes, each with light, dark and system modes. Everyone picks their own; 
 
 OpenRetain is AGPL-3.0. Running it unmodified for your own business is fine, with no fee and nothing to publish. If you change the code and let your customers use the changed version over the network (the cancel page, for example), offer them the source of your changes. `@openretain/react`, the part that goes into your own app, is MIT, so it can sit in closed-source code.
 
+- **Does my app become AGPL if it uses OpenRetain?** No. Your app talks to OpenRetain over the network (the embed script, `@openretain/react`, the API, webhooks); that does not make your code part of OpenRetain, and the React package is MIT.
+- **Do I have to publish anything if I only change settings, flows, texts or themes?** No. Those are data in your database, not changes to the code.
+- **I changed the code. What do I publish, and to whom?** The source of your modified OpenRetain, offered to the people who use it over the network: your customers who open the cancel page or the banner, and your team. A link to a public fork is enough. Your own app's code stays yours.
+- **Can an agency run it for clients, or can I sell hosting?** Yes. The same rule applies: if you changed the code, offer the changed source to the people using it.
+- **Is this legal advice?** No. It is how the maintainers read the licence; the [AGPL-3.0 text](LICENSE) is what counts.
+
 ## Support and maintainers
 
 OpenRetain is maintained on GitHub by [Insipid5](https://github.com/Insipid5). Questions, bugs and ideas go to [GitHub issues](https://github.com/Insipid5/openretain/issues); security problems go privately through [SECURITY.md](SECURITY.md). Releases and their notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it costs to run
 
-- Self-hosting: one small container plus Postgres, or a single Node process with the embedded database. On Railway or a $5 VPS that is about $5 to $10 a month.
-- Stripe: no extra fees. OpenRetain uses a restricted API key and webhooks, which cost nothing.
-- Email: recovery, lifecycle and digest emails go through Brevo or Resend (both have free tiers that cover a few hundred emails a day) or any SMTP server, such as Amazon SES, Postmark or Mailgun.
+OpenRetain itself is free. What you pay for is the hosting and the email, from providers you choose:
+
+| Part | What it needs | Example price (read 5 Dec 2026) |
+|:---|:---|:---|
+| The app | One Node process, always on. It used about 550 MB of memory after start-up and some page views, with the embedded database (measured with `next start`; not a load test). | Railway Hobby: $5 a month, which includes $5 of usage; memory is $10 per GB a month and CPU $20 per vCPU a month, so the app's memory alone is about $5.50 a month. |
+| The database | Postgres, or the embedded database on a persistent volume | On Railway a Postgres service is billed the same way (its memory, CPU and $0.15 per GB of volume a month). |
+| Backups | A daily `pg_dump` kept for a week or more ([docs/operations.md](docs/operations.md#backups)) | Object storage for a few small files, or your host's backups. |
+| Email | Recovery, lifecycle and digest emails | Brevo's free plan sends 300 emails a day; Resend's free plan 3,000 a month (100 a day), its Pro plan $20 a month for 50,000. Any SMTP service (Amazon SES, Postmark, Mailgun) works too. |
+| Stripe | A restricted key and webhooks | Nothing extra. |
+
+So a small install on Railway, app and Postgres, comes to roughly $10 a month at low traffic, plus email if you outgrow a free plan. On a server you already run, it is the memory above and a database. Check your host's usage page after the first week: memory and CPU depend on your traffic and on how many customers the Stripe import brings in.
+Sources: [Railway pricing](https://docs.railway.com/pricing/plans), [Brevo free plan](https://help.brevo.com/hc/en-us/articles/208580669), [Resend pricing](https://resend.com/pricing).
 
 ## Tech stack
 
