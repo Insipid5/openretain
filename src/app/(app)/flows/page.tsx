@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import { Panel, PanelHeader } from "@/components/ui/panel";
 import { requireViewer } from "@/lib/auth";
-import { listFlowsWithStats } from "@/lib/data";
+import { HoldoutPanel } from "@/components/holdout-panel";
+import { holdoutData, listFlowsWithStats } from "@/lib/data";
 import { integer } from "@/lib/format";
 import { abVerdict, pct } from "@/lib/retention/metrics";
 import { describeSegment } from "@/lib/retention/segment";
@@ -37,7 +38,7 @@ function standing(names: [string, string], a: Stat, b: Stat): string | null {
 
 export default async function FlowsPage() {
   const v = await requireViewer();
-  const { flows, groups } = await listFlowsWithStats();
+  const [{ flows, groups }, holdout] = await Promise.all([listFlowsWithStats(), holdoutData()]);
   const byId = new Map(flows.map((f) => [f.id, f]));
   return (
     <>
@@ -122,6 +123,9 @@ export default async function FlowsPage() {
         </div>
       ) : null}
 
+      <div className="mb-5">
+        <HoldoutPanel side={holdout.cancel} kind="cancel" />
+      </div>
       <Panel>
         <PanelHeader title="All flows" description="Open a flow to edit its survey, offers and texts, with a live preview of what customers see." />
         <DataTable

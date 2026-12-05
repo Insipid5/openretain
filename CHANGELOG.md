@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Measurement:
+- **Holdout groups** (Safety page, 0-50%): a random share of cancel attempts is shown no offer, and a random share of
+  failed payments gets no recovery email, banner or card-update retry from OpenRetain (Stripe's retries continue).
+  The Cancel flows and Failed payments pages compare each holdout with everyone else: both rates, the lift and its 95%
+  interval (Newcombe), from the first holdout item on ([docs/experiments.md](docs/experiments.md#holdout-groups)).
+
 Production safety:
 - **Offer guardrails** (Safety page): days between offers of one kind per customer (replaces the fixed year; 0 turns
   it off), minimum customer age, eligible plans or prices, minimum MRR, and the largest discount percent and length.

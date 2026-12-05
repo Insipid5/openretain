@@ -7,7 +7,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { DunningEditor } from "@/components/settings-forms";
 import { requireViewer } from "@/lib/auth";
-import { ptsChange, recoveryData, relChange } from "@/lib/data";
+import { HoldoutPanel } from "@/components/holdout-panel";
+import { holdoutData, ptsChange, recoveryData, relChange } from "@/lib/data";
 import { fmtDay, integer, kpiMoney } from "@/lib/format";
 import { MoneyCell } from "@/components/ui/money";
 import { resolveRange } from "@/lib/range";
@@ -30,7 +31,7 @@ function afterDays(from: Date, to: Date): string {
 export default async function RecoveryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const v = await requireViewer();
   const range = resolveRange(await searchParams);
-  const { rows, fx, totals: t, previous: p, settings, setup } = await recoveryData(range);
+  const [{ rows, fx, totals: t, previous: p, settings, setup }, holdout] = await Promise.all([recoveryData(range), holdoutData()]);
   const cur = fx.reporting;
   const vs = range.previousLabel;
   const rel = (a: number, b: number | undefined) => (p && b !== undefined ? relChange(a, b) : null);
@@ -67,6 +68,7 @@ export default async function RecoveryPage({ searchParams }: { searchParams: Pro
         ]}
       />
       <div className="grid gap-5 xl:gap-6">
+        <HoldoutPanel side={holdout.recovery} kind="recovery" />
         <Panel className="min-w-0" data-testid="recovered-by-cause">
           <PanelHeader
             title="Recovered by cause"

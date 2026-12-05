@@ -21,6 +21,8 @@ import { sessionRef, stayFactors } from "./facts";
 import { attributeRecovery, causeOf, RECOVERY_CAUSE_LABELS } from "./recovery";
 import { safetyOf } from "./safety";
 import { cooldownDays, DEFAULT_COOLDOWN_DAYS, guardrailBlock } from "./guardrails";
+import { inHoldout, liftOf, RECOVERY_WINDOW_DAYS, type Lift } from "./holdout";
+import { outcomeOf } from "./metrics";
 
 export class FlowError extends Error {
   constructor(
@@ -304,6 +306,7 @@ export async function startSession(input: StartInput, rnd: () => number = Math.r
       test: stripe.mode !== "live",
       linkNonce: signed.nonce,
       shadow: safety.shadow,
+      holdout: !safety.shadow && inHoldout(id, settings.safety?.holdout?.cancelPct),
     })
     .onConflictDoNothing()
     .returning({ id: cancelSessions.id });
@@ -396,6 +399,13 @@ export async function answer(sessionId: string, reasonId: string, feedback: stri
   // cannot try every answer for the best offer or re-roll an adaptive one. Previews may be answered again.
   if (session.reasonId && !isPreview(sessionId)) return session.offerShown && session.offerId ? content.offers.find((o) => o.id === session.offerId) ?? null : null;
   const text = feedback.trim().slice(0, 2000) || null;
+  // The holdout group answers the survey and goes straight to the cancel confirmation (docs/experiments.md).
+  if (session.holdout && !isPreview(sessionId)) {
+    const db = await getDb();
+    await db.update(cancelSessions).set({ reasonId, feedback: text, themes: tagFeedback(text), offerId: null, offerKind: null, offerShown: false }).where(eq(cancelSessions.id, sessionId));
+    await addEvent(session.workspaceId, session.customerId, "survey_answered", `${reason.label}${text ? `: "${text.slice(0, 140)}"` : ""} (holdout group: no offer shown)`);
+    return null;
+  }
   let offer: Offer | null;
   let note = "";
   const guard = isPreview(sessionId) ? null : await guardOf(session);
@@ -529,7 +539,7 @@ export async function acceptOffer(sessionId: string): Promise<{ contactUrl?: str
   const offer = content.offers.find((o) => o.id === session.offerId);
   if (!offer) throw new FlowError("There is no offer to accept on this step.");
   // Switched off (or shadow mode turned on) after the offer was shown: nothing is applied.
-  if (!isPreview(sessionId) && (session.shadow || safety.shadow || safety.off.cancelOffers)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
+  if (!isPreview(sessionId) && (session.shadow || session.holdout || safety.shadow || safety.off.cancelOffers)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
   // The guardrails are checked again: the flow or the limits may have changed while the offer was on screen.
   const guard = isPreview(sessionId) ? null : await guardOf(session);
   if (guard && guardrailBlock(guard.rails, offer, guard.facts)) throw new FlowError("This offer is not available right now. You can keep your plan as it is, or cancel.", 409);
@@ -805,7 +815,16 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       const finalization = (o.last_finalization_error as { message?: string } | null | undefined)?.message ?? null;
       const inserted = await db
         .insert(failedPayments)
-        .values({ workspaceId, customerId, invoiceId: str(o.id)!, amountCents: amount, currency, failureReason: fromPayload ?? finalization, collectionMethod: str(o.collection_method) })
+        .values({
+          workspaceId,
+          customerId,
+          invoiceId: str(o.id)!,
+          amountCents: amount,
+          currency,
+          failureReason: fromPayload ?? finalization,
+          collectionMethod: str(o.collection_method),
+          holdout: inHoldout(str(o.id)!, (await getSettings(workspaceId)).safety?.holdout?.recoveryPct),
+        })
         .onConflictDoNothing()
         .returning({ id: failedPayments.id });
       if (inserted.length && !fromPayload) {
@@ -863,7 +882,8 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
       if (!cid) return "unknown customer";
       const card = cardOf(o as Parameters<typeof cardOf>[0]);
       if (card) await db.update(customers).set({ cardExpMonth: card.expMonth, cardExpYear: card.expYear, updatedAt: new Date() }).where(eq(customers.id, cid));
-      const open = await db.select().from(failedPayments).where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open")));
+      // The recovery holdout group gets no retry from OpenRetain: Stripe's own retries charge the new card.
+      const open = await db.select().from(failedPayments).where(and(eq(failedPayments.customerId, cid), eq(failedPayments.status, "open"), eq(failedPayments.holdout, false)));
       if (!open.length) return "no open invoices";
       // Evidence for the recovery's cause: a new card while the invoice was open, retried by OpenRetain right away.
       await db
@@ -873,6 +893,7 @@ export async function handleStripeEvent(workspaceId: number, ev: StripeEvent): P
           and(
             eq(failedPayments.customerId, cid),
             eq(failedPayments.status, "open"),
+            eq(failedPayments.holdout, false),
             isNull(failedPayments.cardUpdatedAt),
             or(isNull(failedPayments.collectionMethod), ne(failedPayments.collectionMethod, "send_invoice")),
           ),
@@ -1113,9 +1134,9 @@ export async function runDunning(now = new Date(), publicUrl = env.publicUrl, op
     settingsCache.set(fp.workspaceId, settings);
     if (!settings.dunningEnabled) continue;
     const safety = safetyOf(settings);
-    if (safety.shadow || safety.off.recoveryEmails) {
+    if (fp.holdout || safety.shadow || safety.off.recoveryEmails) {
       if (dueStep(settings.dunningSteps, Math.floor((now.getTime() - fp.failedAt.getTime()) / DAY), fp.emailsSent, fp.lastEmailAt ? (now.getTime() - fp.lastEmailAt.getTime()) / DAY : null) !== null)
-        result.skipped.push(`${fp.invoiceId}: ${safety.shadow ? "shadow mode: would send a recovery email" : "recovery emails are switched off"}`);
+        result.skipped.push(`${fp.invoiceId}: ${fp.holdout ? "holdout group: no OpenRetain email" : safety.shadow ? "shadow mode: would send a recovery email" : "recovery emails are switched off"}`);
       continue;
     }
     if (!email) {
@@ -1225,7 +1246,7 @@ export async function paymentStatus(input: { publicId: string; customer: string;
     .where(and(eq(failedPayments.workspaceId, settings.workspaceId), eq(customers.stripeId, input.customer), eq(failedPayments.status, "open")))
     .orderBy(sql`${failedPayments.failedAt} desc`)
     .limit(1);
-  if (!row) return NOT_FAILING;
+  if (!row || row.fp.holdout) return NOT_FAILING;
   const fp = row.fp;
   // The link follows the email link's rule: it stops working 14 days after the last email, so the banner goes too.
   if (fp.lastEmailAt && now.getTime() - fp.lastEmailAt.getTime() > 14 * DAY) return NOT_FAILING;
@@ -1568,4 +1589,77 @@ export async function comebackUrl(token: string, returnUrl: string, cancelUrl = 
   );
   if (couponId && couponId !== c.winbackCouponId) await db2.update(customers).set({ winbackCouponId: couponId }).where(eq(customers.id, c.id));
   return url;
+}
+
+export interface HoldoutSide {
+  /** Holdout share set now, in percent (0: off). */
+  pct: number;
+  /** When the first item went into the holdout: the comparison starts there, so both groups cover the same time. */
+  since: Date | null;
+  lift: Lift | null;
+  /** Items not counted yet (a cancel page still open, a failure younger than the recovery window). */
+  pending: number;
+}
+
+/**
+ * Holdout comparison per workspace (docs/experiments.md): cancel sessions shown no offer against the others ("kept":
+ * the customer did not cancel in the flow), and failed payments OpenRetain left alone against the others ("recovered"),
+ * from the first holdout item on. Previews and shadow-mode sessions are left out.
+ */
+export async function holdoutReport(workspaceId: number, now = new Date()): Promise<{ cancel: HoldoutSide; recovery: HoldoutSide }> {
+  const db = await getDb();
+  const settings = await getSettings(workspaceId);
+  const [firstSession] = await db
+    .select({ at: sql<Date | string | null>`min(${cancelSessions.startedAt})` })
+    .from(cancelSessions)
+    .where(and(eq(cancelSessions.workspaceId, workspaceId), eq(cancelSessions.holdout, true)));
+  const [firstPayment] = await db
+    .select({ at: sql<Date | string | null>`min(${failedPayments.failedAt})` })
+    .from(failedPayments)
+    .where(and(eq(failedPayments.workspaceId, workspaceId), eq(failedPayments.holdout, true)));
+  const asDate = (x: Date | string | null | undefined) => (x ? new Date(x) : null);
+  const sessionSince = asDate(firstSession?.at);
+  const paymentSince = asDate(firstPayment?.at);
+
+  const cancel: HoldoutSide = { pct: settings.safety?.holdout?.cancelPct ?? 0, since: sessionSince, lift: null, pending: 0 };
+  if (sessionSince) {
+    const rows = await db
+      .select({ outcome: cancelSessions.outcome, startedAt: cancelSessions.startedAt, holdout: cancelSessions.holdout })
+      .from(cancelSessions)
+      .where(and(eq(cancelSessions.workspaceId, workspaceId), gte(cancelSessions.startedAt, sessionSince), eq(cancelSessions.shadow, false), notLike(cancelSessions.id, "pv_%")));
+    const g = { treated: { n: 0, k: 0 }, holdout: { n: 0, k: 0 } };
+    for (const r of rows) {
+      const o = outcomeOf(r, now);
+      if (o === "open") {
+        cancel.pending++;
+        continue;
+      }
+      const side = r.holdout ? g.holdout : g.treated;
+      side.n++;
+      if (o !== "canceled") side.k++;
+    }
+    cancel.lift = liftOf(g.treated, g.holdout);
+  }
+
+  const recovery: HoldoutSide = { pct: settings.safety?.holdout?.recoveryPct ?? 0, since: paymentSince, lift: null, pending: 0 };
+  if (paymentSince) {
+    const rows = await db
+      .select({ status: failedPayments.status, failedAt: failedPayments.failedAt, holdout: failedPayments.holdout })
+      .from(failedPayments)
+      .where(and(eq(failedPayments.workspaceId, workspaceId), gte(failedPayments.failedAt, paymentSince)));
+    const g = { treated: { n: 0, k: 0 }, holdout: { n: 0, k: 0 } };
+    const cutoff = now.getTime() - RECOVERY_WINDOW_DAYS * DAY;
+    for (const r of rows) {
+      // Counted once settled, or once old enough that Stripe's retries are over: a young open failure is not yet lost.
+      if (r.status === "open" && r.failedAt.getTime() > cutoff) {
+        recovery.pending++;
+        continue;
+      }
+      const side = r.holdout ? g.holdout : g.treated;
+      side.n++;
+      if (r.status === "recovered") side.k++;
+    }
+    recovery.lift = liftOf(g.treated, g.holdout);
+  }
+  return { cancel, recovery };
 }

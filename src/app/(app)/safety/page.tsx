@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/shell/page-header";
-import { GuardrailsForm, SafetyForm } from "@/components/safety-forms";
+import { GuardrailsForm, HoldoutForm, SafetyForm } from "@/components/safety-forms";
 import { Notice, Panel, PanelBody, PanelHeader } from "@/components/ui/panel";
 import { brand } from "@/config/brand";
 import { KILL_SWITCHES } from "@/db/schema";
@@ -44,6 +44,12 @@ export default async function SafetyPage() {
                 fallbackUrl={stored.fallbackUrl ?? ""}
                 switches={KILL_SWITCHES.map((k) => ({ key: k, ...KILL_LABELS[k], off: Boolean(stored.off?.[k]), forced: safety.env.off.includes(k) }))}
               />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader title="Holdout groups" description="Measure what OpenRetain adds: a random share of customers gets nothing from it, and the results are compared." />
+            <PanelBody>
+              <HoldoutForm readOnly={!v.canEdit} cancelPct={stored.holdout?.cancelPct ?? 0} recoveryPct={stored.holdout?.recoveryPct ?? 0} />
             </PanelBody>
           </Panel>
           <Panel>

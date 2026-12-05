@@ -91,3 +91,19 @@ export async function saveGuardrailsAction(_: ActionState, form: FormData): Prom
     return fail(err);
   }
 }
+
+/** Holdout groups (the Safety page): percent of cancel attempts and of failed payments OpenRetain leaves alone. */
+export async function saveHoldoutAction(_: ActionState, form: FormData): Promise<ActionState> {
+  try {
+    const v = await requireAdmin();
+    const cancelPct = optInt(0, 50).parse(String(form.get("cancelPct") ?? "")) ?? 0;
+    const recoveryPct = optInt(0, 50).parse(String(form.get("recoveryPct") ?? "")) ?? 0;
+    const { before } = await patchSafety(v.workspaceId, (s) => ({ ...s, holdout: { cancelPct, recoveryPct } }));
+    await audit(v, "holdout.saved", `cancel ${before.holdout?.cancelPct ?? 0}% -> ${cancelPct}%, recovery ${before.holdout?.recoveryPct ?? 0}% -> ${recoveryPct}%`);
+    revalidatePath("/flows");
+    revalidatePath("/recovery");
+    return { ok: true, message: cancelPct || recoveryPct ? `Saved. Holdouts: ${cancelPct}% of cancel attempts, ${recoveryPct}% of failed payments.` : "Saved. Holdouts are off." };
+  } catch (err) {
+    return fail(err);
+  }
+}

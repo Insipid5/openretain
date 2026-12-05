@@ -270,6 +270,17 @@ features:
       - {path: src/app/(app)/safety/page.tsx, pattern: "SafetyForm"}
     tests:
       - {path: tests/safety.integration.test.ts, pattern: "writes nothing to Stripe"}
+  - id: holdouts
+    title: Holdout groups
+    claim: "a random share of cancel attempts sees no offer and a random share of failed payments gets no OpenRetain email, banner or retry; the Cancel flows and Failed payments pages show each group's rate, the lift and its 95% interval"
+    status: shipped
+    evidence:
+      - {path: src/lib/retention/holdout.ts, pattern: "export function liftOf"}
+      - {path: src/lib/retention/service.ts, pattern: "export async function holdoutReport"}
+      - {path: src/components/holdout-panel.tsx, pattern: "95% interval"}
+    tests:
+      - {path: tests/holdout.integration.test.ts, pattern: "holdout failures get no email, no banner and no retry"}
+      - {path: e2e/safety.spec.ts, pattern: "an owner sets holdout groups"}
   - id: offer-guardrails
     title: Offer guardrails
     claim: "server-side limits, checked when an offer is chosen and again when it is accepted: days between offers of one kind per customer (a year by default), minimum customer age, eligible plans, minimum MRR, and the largest discount percent and months"

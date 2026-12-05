@@ -316,6 +316,8 @@ export const cancelSessions = pgTable(
     linkNonce: text("link_nonce"),
     /** Opened in shadow mode: the decision was recorded, nothing was written to Stripe. */
     shadow: boolean("shadow").notNull().default(false),
+    /** In the cancel holdout group (src/lib/retention/holdout.ts): shown no offer, to measure what offers add. */
+    holdout: boolean("holdout").notNull().default(false),
   },
   (t) => [index("cancel_sessions_ws_idx").on(t.workspaceId, t.startedAt), uniqueIndex("cancel_sessions_nonce_idx").on(t.workspaceId, t.linkNonce)],
 );
@@ -348,6 +350,8 @@ export const failedPayments = pgTable(
     recoveredBy: text("recovered_by"),
     /** What happened before the payment, in one line ("2 emails sent, update-card link opened, then paid"). */
     recoveryEvidence: text("recovery_evidence"),
+    /** In the recovery holdout group: no OpenRetain email, banner or card-update retry (Stripe's retries continue). */
+    holdout: boolean("holdout").notNull().default(false),
   },
   (t) => [uniqueIndex("failed_payments_ws_invoice_idx").on(t.workspaceId, t.invoiceId), index("failed_payments_status_idx").on(t.status)],
 );

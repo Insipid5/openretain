@@ -16,7 +16,7 @@ import { convert, missingRates, type FxTable } from "@/lib/fx";
 import * as M from "@/lib/retention/metrics";
 import type { Fx } from "@/lib/retention/metrics";
 import { abGroups } from "@/lib/retention/segment";
-import { getSettings, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
+import { getSettings, holdoutReport, lifecycleDueCounts, secretFor } from "@/lib/retention/service";
 import { RESYNC_AFTER_MS, stripeSyncState } from "@/lib/retention/sync";
 import { probabilityBest, seeded, sessionValue } from "@/lib/retention/bandit";
 import { riskScore, type Risk } from "@/lib/retention/risk";
@@ -234,6 +234,12 @@ export const listFlowsWithStats = cache(async () => {
   const now = new Date();
   const durable = (id: number) => durability(saves.filter((s) => s.flowId === id), now)[90];
   return { flows: list.map((f) => ({ ...f, stats: stats.get(f.id) ?? null, durable90: durable(f.id) })), groups: abGroups(list).map((g) => g.map((f) => f.id)), stats };
+});
+
+/** Holdout groups: cancel sessions shown no offer and failed payments left to Stripe, against the rest. */
+export const holdoutData = cache(async () => {
+  const v = await requireViewer();
+  return holdoutReport(v.workspaceId);
 });
 
 export const getFlow = cache(async (id: number) => {

@@ -79,3 +79,27 @@ test("Install: legacy customer hashes can be switched off and on, and the embed 
   await expect(page.getByTestId("embed-secret")).not.toHaveText(before ?? "");
   await expect(page.locator('form[data-form="rotate-secret"]')).toContainText("The previous secret works until");
 });
+
+test("an owner sets holdout groups; Cancel flows and Failed payments show the comparison panel", async ({ page }) => {
+  await signInToOverview(page);
+  await page.goto("/safety");
+  const form = page.locator('form[data-form="holdout"]');
+  await form.getByLabel("Cancel attempts shown no offer (%)").fill("10");
+  await form.getByLabel("Failed payments left to Stripe (%)").fill("5");
+  await form.getByRole("button", { name: "Save holdouts" }).click();
+  await expect(form.getByText("Saved. Holdouts: 10% of cancel attempts, 5% of failed payments.")).toBeVisible();
+  try {
+    await page.goto("/flows");
+    await expect(page.getByTestId("holdout-cancel")).toContainText("10% of cancel attempts shown no offer, picked at random.");
+    await page.goto("/recovery");
+    await expect(page.getByTestId("holdout-recovery")).toContainText("5% of failed payments left to Stripe's retries alone");
+  } finally {
+    await page.goto("/safety");
+    await form.getByLabel("Cancel attempts shown no offer (%)").fill("0");
+    await form.getByLabel("Failed payments left to Stripe (%)").fill("0");
+    await form.getByRole("button", { name: "Save holdouts" }).click();
+    await expect(form.getByText("Saved. Holdouts are off.")).toBeVisible();
+  }
+  await page.goto("/flows");
+  await expect(page.getByTestId("holdout-cancel")).toContainText("Off. Set a holdout share on the Safety page");
+});

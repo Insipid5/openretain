@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { ActionState } from "@/app/actions";
-import { saveGuardrailsAction, saveSafetyAction } from "@/app/safety-actions";
+import { saveGuardrailsAction, saveHoldoutAction, saveSafetyAction } from "@/app/safety-actions";
 import { FormMessage } from "@/components/forms";
 import { Button } from "@/components/ui/button";
 
@@ -123,6 +123,39 @@ export function GuardrailsForm({ readOnly, values }: { readOnly: boolean; values
         <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
           <Button type="submit" disabled={pending}>
             {pending ? "Saving…" : "Save guardrails"}
+          </Button>
+          <FormMessage state={state} />
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** Holdout groups: the share of cancel attempts shown no offer, and of failed payments OpenRetain leaves alone. */
+export function HoldoutForm({ readOnly, cancelPct, recoveryPct }: { readOnly: boolean; cancelPct: number; recoveryPct: number }) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(saveHoldoutAction, {});
+  return (
+    <form className="grid gap-4" action={action} data-form="holdout">
+      <fieldset disabled={readOnly} className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <legend className="sr-only">Holdout groups</legend>
+        <label className="field">
+          Cancel attempts shown no offer (%)
+          <input name="cancelPct" type="number" min={0} max={50} required defaultValue={cancelPct} />
+          <span className="text-[12.5px] text-muted">They answer the survey and go straight to the cancel confirmation.</span>
+        </label>
+        <label className="field">
+          Failed payments left to Stripe (%)
+          <input name="recoveryPct" type="number" min={0} max={50} required defaultValue={recoveryPct} />
+          <span className="text-[12.5px] text-muted">No recovery email, banner or card-update retry from OpenRetain; Stripe&rsquo;s own retries continue.</span>
+        </label>
+      </fieldset>
+      <p className="text-[12.5px] text-muted">
+        Picked at random per cancel attempt and per invoice. The Cancel flows and Failed payments pages compare each holdout with everyone else: the lift and its 95% interval. 0 turns a holdout off; 10% is a common start.
+      </p>
+      {readOnly ? null : (
+        <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button type="submit" disabled={pending}>
+            {pending ? "Saving…" : "Save holdouts"}
           </Button>
           <FormMessage state={state} />
         </div>

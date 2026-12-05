@@ -1,8 +1,9 @@
-# A/B tests, adaptive offers and save durability
+# A/B tests, adaptive offers, save durability and holdouts
 
 OpenRetain has two ways to find the offer that keeps the most revenue: **A/B tests** between whole flows, and
 **adaptive offers** inside one flow. Both learn from your own cancel flows only. This page explains how each decides,
-how long a save has to last before it counts as kept, and how much traffic each needs.
+how long a save has to last before it counts as kept, and how much traffic each needs. [Holdout groups](#holdout-groups)
+measure what OpenRetain adds over doing nothing.
 
 ## A/B tests
 
@@ -80,3 +81,30 @@ So at about 7 decisions a month for one answer, the sampler leans toward the bet
 wider gap between the offers is faster still. Fewer candidates learn faster: start with two per answer, and put adaptive offers on
 the answers most customers pick. Durability adds its own wait: the observed stay is used once 20 saves of a kind of offer
 are 90 days old.
+
+## Holdout groups
+
+A/B tests and adaptive offers compare offers with each other. A holdout answers a different question: what do
+OpenRetain's offers and emails add over doing nothing? Set a share on the **Safety** page (0 to 50%; 10% is a common
+start):
+
+- **Cancel attempts shown no offer.** Picked at random per cancel attempt. The customer answers the survey as usual and
+  goes straight to the cancel confirmation. The **Cancel flows** page compares the share of attempts that did not end
+  in a cancellation (saved, or left without cancelling) in each group.
+- **Failed payments left to Stripe.** Picked at random per invoice. OpenRetain sends no recovery email, shows no
+  payment banner and does not retry when a new card is added; Stripe's own retries continue. The **Failed payments**
+  page compares the recovery rate in each group. A failure counts once it is settled or 30 days old, so a recent open
+  one is not counted as lost.
+
+Each panel shows both rates, the **lift** (the difference, in percentage points) and its **95% interval** (Newcombe's
+interval for a difference of two proportions, which behaves well with small groups). The comparison starts with the
+first item put in the holdout, so both groups cover the same weeks. Until the interval leaves zero, the panel says
+there is not enough data to tell the groups apart.
+
+How much data: with a 10% holdout and about 30% of the holdout not cancelling, an 80% chance of telling a 10-point
+lift from zero takes roughly 1,900 cancel attempts in total (about 190 in the holdout); a 5-point lift takes about four
+times as many. A larger holdout gets there sooner and costs more.
+
+A holdout costs what OpenRetain would have saved or recovered for those customers, and the customers in it are real:
+they are not shown a discount another customer would get. Keep it small, and turn it off once you have your answer.
+Holdout sessions and payments are still counted in the Overview's save and recovery rates.
