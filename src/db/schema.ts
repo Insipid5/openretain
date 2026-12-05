@@ -252,6 +252,19 @@ export const customers = pgTable(
     winbackSentAt: timestamp("winback_sent_at", { withTimezone: true }),
     /** SHA-256 of the signed comeback link in the win-back email. */
     winbackLinkHash: text("winback_link_hash"),
+    /** The one-customer comeback coupon, reused by every open of the comeback link. */
+    winbackCouponId: text("winback_coupon_id"),
+    /** Set by the unsubscribe link in marketing emails (win-back): no marketing email is sent while it is set. */
+    marketingOptOutAt: timestamp("marketing_opt_out_at", { withTimezone: true }),
+    /** Quantity of the subscription item (win-back checkout restarts the same quantity). */
+    quantity: integer("quantity").notNull().default(1),
+    /** The subscription whose end made this customer canceled (customer.subscription.deleted). */
+    endedSubscriptionId: text("ended_subscription_id"),
+    /**
+     * Time of the Stripe state this row reflects: the `created` time of the last applied event, or when it was read from
+     * the API (cancel flow, sync). An older event or a sync page read before it never overwrites the row.
+     */
+    stripeStateAt: timestamp("stripe_state_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("customers_ws_stripe_idx").on(t.workspaceId, t.stripeId)],
@@ -273,6 +286,11 @@ export const cancelSessions = pgTable(
     mrrCents: integer("mrr_cents").notNull().default(0),
     /** MRR still billed right after the accepted offer (discounted price, new plan); null until saved. */
     keptMrrCents: integer("kept_mrr_cents"),
+    /**
+     * Share of 12 months of this customer's revenue the decision keeps (adaptive offers' reward): 0 for a cancel,
+     * 1 − cost of the offer for a save (30% off for 3 months keeps 1 − 0.3 × 3 / 12 = 0.925). Null for older rows.
+     */
+    keptShare: doublePrecision("kept_share"),
     currency: text("currency").notNull().default("USD"),
     reasonId: text("reason_id"),
     feedback: text("feedback"),
@@ -405,6 +423,10 @@ export const stripeEvents = pgTable(
     workspaceId: integer("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
     eventId: text("event_id").notNull(),
     type: text("type").notNull(),
+    /** The event's own `created` time in Stripe (a replay compares it with newer events of the same customer). */
+    eventCreatedAt: timestamp("event_created_at", { withTimezone: true }),
+    /** The Stripe customer the event is about, when it names one. */
+    customerRef: text("customer_ref"),
     status: text("status", { enum: WEBHOOK_STATUSES }).notNull(),
     /** What the handler did ("failed payment recorded", "ignored: no customer"). */
     result: text("result"),
@@ -469,3 +491,26 @@ export const notifications = pgTable(
   },
   (t) => [uniqueIndex("notifications_ws_key_idx").on(t.workspaceId, t.dedupKey), index("notifications_ws_created_idx").on(t.workspaceId, t.createdAt)],
 );
+
+/**
+ * The Stripe customer import, one row per workspace. A pass pages through every Stripe customer (100 a page) with
+ * their live subscriptions; `cursor` is the last customer id written, so a pass spread over several cron runs
+ * continues where it stopped. `claimId`/`claimedUntil` is a lease: one runner at a time, and a crashed run frees
+ * it after a few minutes.
+ */
+export const stripeSync = pgTable("stripe_sync", {
+  workspaceId: integer("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  cursor: text("cursor"),
+  claimId: text("claim_id"),
+  claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+  /** Start of the current (or last) pass. */
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  /** End of the last complete pass. */
+  lastFullAt: timestamp("last_full_at", { withTimezone: true }),
+  /** "Sync now" on Data health: the next run starts a new pass even when the last one is recent. */
+  requestedAt: timestamp("requested_at", { withTimezone: true }),
+  /** Customers written in the current pass. */
+  customersSynced: integer("customers_synced").notNull().default(0),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastError: text("last_error"),
+});
