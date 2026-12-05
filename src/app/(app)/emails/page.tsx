@@ -43,6 +43,11 @@ export default async function EmailsPage() {
         </Notice>
       ) : null}
       <LifecycleEditor initial={lifecycle} readOnly={!v.canEdit} sent={counts} />
+      <p className="mt-3 max-w-[75ch] text-[12.5px] text-muted" data-testid="winback-consent">
+        Card-expiry and pause emails are service messages about an active subscription. The win-back email is marketing to a former customer: send it only where
+        your terms and local law allow it (in the EU and UK, usually to customers who did not object when they signed up). Every win-back email carries a one-click
+        unsubscribe link and List-Unsubscribe headers; customers who use it are never sent one again.
+      </p>
       <Panel className="mt-6">
         <PanelHeader title="Recently sent" description="The latest lifecycle emails, newest first. Each also shows on the customer's timeline." />
         <DataTable

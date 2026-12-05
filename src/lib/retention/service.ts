@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gte, isNotNull, isNull, like, lt, lte, ne, notLike, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { ADAPTIVE, cancelSessions, customers, events, failedPayments, flows, retentionSettings, workspaces, type Offer, type Reason } from "@/db/schema";
@@ -859,6 +859,41 @@ export interface LifecycleResult {
   skipped: string[];
 }
 
+/**
+ * The unsubscribe link of marketing emails: "<customer id>.<HMAC>", so it needs no lookup table and cannot be guessed
+ * for another customer. It does not expire: an old email's link must still work.
+ */
+export function unsubscribeToken(customerId: number): string {
+  return `${customerId}.${createHmac("sha256", appSecret()).update(`unsubscribe:c:${customerId}`).digest("base64url").slice(0, 32)}`;
+}
+
+function customerOfUnsubscribeToken(token: string): number | null {
+  const m = /^(\d{1,10})\.([A-Za-z0-9_-]{32})$/.exec(token);
+  if (!m) return null;
+  const id = Number(m[1]);
+  const expected = unsubscribeToken(id);
+  return expected.length === token.length && timingSafeEqual(Buffer.from(expected), Buffer.from(token)) ? id : null;
+}
+
+/** Records the opt-out of a valid unsubscribe link. Returns the workspace's public id (for the branded result page). */
+export async function unsubscribe(token: string, now = new Date()): Promise<{ publicId: string }> {
+  const id = customerOfUnsubscribeToken(token);
+  if (id === null) throw new FlowError("This link is not valid.", 404);
+  const db = await getDb();
+  const [c] = await db.select({ id: customers.id, workspaceId: customers.workspaceId, optOut: customers.marketingOptOutAt }).from(customers).where(eq(customers.id, id));
+  if (!c) throw new FlowError("This link is not valid.", 404);
+  if (!c.optOut) {
+    await db.update(customers).set({ marketingOptOutAt: now }).where(and(eq(customers.id, id), isNull(customers.marketingOptOutAt)));
+    await addEvent(c.workspaceId, c.id, "unsubscribed", "Unsubscribed from marketing emails");
+  }
+  return { publicId: (await getSettings(c.workspaceId)).publicId };
+}
+
+/** The template with the unsubscribe placeholder, added at the end when a saved template has none. */
+export function withUnsubscribe(body: string): string {
+  return body.includes("{unsubscribe}") ? body : `${body.trimEnd()}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}`;
+}
+
 /** Derived per-customer tokens, so every email for the same customer carries the same working link. */
 function customerToken(kind: "card" | "back", customerId: number): string {
   return createHmac("sha256", appSecret()).update(`${kind}:c:${customerId}`).digest("base64url").slice(0, 32);
@@ -894,8 +929,8 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
           or(isNotNull(customers.cardExpYear), isNotNull(customers.pauseResumesAt), isNotNull(customers.canceledAt)),
         ),
       );
-    const send = async (to: string, tpl: { subject: string; body: string }, vars: Record<string, string>) => {
-      await mailer.send({ to, subject: fillTemplate(tpl.subject, vars), text: fillTemplate(tpl.body, vars) });
+    const send = async (to: string, tpl: { subject: string; body: string }, vars: Record<string, string>, headers?: Record<string, string>) => {
+      await mailer.send({ to, subject: fillTemplate(tpl.subject, vars), text: fillTemplate(tpl.body, vars), ...(headers ? { headers } : {}) });
       return fillTemplate(tpl.subject, vars);
     };
     for (const c of rows) {
@@ -952,6 +987,14 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
       }
       // Win-back: N days after the subscription ended, only to a customer Stripe confirms has no live subscription now.
       if (!live && lc.winback.enabled && winbackDue(c, lc.winback.days, now)) {
+        if (c.marketingOptOutAt) {
+          result.skipped.push(`${c.stripeId}: unsubscribed from marketing emails`);
+          continue;
+        }
+        if (!publicUrl) {
+          result.skipped.push(`${c.stripeId}: PUBLIC_URL is not set, so the unsubscribe link of the win-back email cannot be built`);
+          continue;
+        }
         const stripe = stripeCache.has(ws) ? stripeCache.get(ws)! : await stripeFor(ws);
         stripeCache.set(ws, stripe);
         if (!stripe) {
@@ -983,7 +1026,14 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
           .returning({ id: customers.id });
         if (!claimed.length) continue;
         try {
-          const subject = await send(c.email!, lc.winback, { name, brand, link, date: longDate(c.canceledAt!) });
+          // Marketing: a one-click unsubscribe link in the body and in the headers (RFC 2369 and RFC 8058).
+          const unsub = `${publicUrl}/u/unsubscribe/${unsubscribeToken(c.id)}`;
+          const subject = await send(
+            c.email!,
+            { subject: lc.winback.subject, body: withUnsubscribe(lc.winback.body) },
+            { name, brand, link, date: longDate(c.canceledAt!), unsubscribe: unsub },
+            { "List-Unsubscribe": `<${unsub}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+          );
           if (!lc.winback.url) await db.update(customers).set({ winbackLinkHash: sha256(token) }).where(eq(customers.id, c.id));
           await addEvent(ws, c.id, "winback_email", subject);
           result.sent.winback++;
@@ -998,7 +1048,7 @@ export async function runLifecycle(now = new Date(), opts: { mailer?: Mailer | n
 }
 
 /** The signed link in a win-back email: a Stripe Checkout for the old price with the comeback coupon. Valid 30 days. */
-export async function comebackUrl(token: string, returnUrl: string): Promise<string> {
+export async function comebackUrl(token: string, returnUrl: string, cancelUrl = returnUrl): Promise<string> {
   if (!/^[A-Za-z0-9_-]{32}$/.test(token)) throw new FlowError("This link is not valid.", 404);
   const db = await getDb();
   const [c] = await db.select().from(customers).where(eq(customers.winbackLinkHash, sha256(token)));
@@ -1009,6 +1059,25 @@ export async function comebackUrl(token: string, returnUrl: string): Promise<str
   const wb = lifecycleOf(settings.lifecycle).winback;
   const stripe = await stripeFor(c.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
-  await addEvent(c.workspaceId, c.id, "winback_opened", "Opened the comeback link");
-  return stripe.comebackCheckout(c.stripeId, c.priceId, clamp(wb.percentOff ?? 0, 0, 100), clamp(wb.durationMonths ?? 1, 1, 36), `${returnUrl}${returnUrl.includes("?") ? "&" : "?"}w=${encodeURIComponent(settings.publicId)}`);
+  const db2 = await getDb();
+  // One timeline row a day at most: mail scanners and repeated clicks open the link many times.
+  const [recent] = await db2
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.customerId, c.id), eq(events.type, "winback_opened"), gte(events.at, new Date(Date.now() - DAY))))
+    .limit(1);
+  if (!recent) await addEvent(c.workspaceId, c.id, "winback_opened", "Opened the comeback link");
+  const w = (u: string) => `${u}${u.includes("?") ? "&" : "?"}w=${encodeURIComponent(settings.publicId)}`;
+  const { url, couponId } = await stripe.comebackCheckout({
+    customerId: c.stripeId,
+    priceId: c.priceId,
+    quantity: c.quantity,
+    percentOff: clamp(wb.percentOff ?? 0, 0, 100),
+    months: clamp(wb.durationMonths ?? 1, 1, 36),
+    couponId: c.winbackCouponId,
+    successUrl: w(returnUrl),
+    cancelUrl: w(cancelUrl),
+  });
+  if (couponId && couponId !== c.winbackCouponId) await db2.update(customers).set({ winbackCouponId: couponId }).where(eq(customers.id, c.id));
+  return url;
 }

@@ -14,7 +14,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const base = publicOrigin(req.headers);
   if (!limiter.take(clientKey(req.headers)).ok) return seeOther("/u/done?state=busy");
   try {
-    const url = await comebackUrl(token, `${base}/u/done?state=back`);
+    const url = await comebackUrl(token, `${base}/u/done?state=back`, `${base}/u/done?state=back-cancel`);
     if (!url.startsWith("https://checkout.stripe.com/") && !url.startsWith(base)) throw new Error("Unexpected redirect target");
     return NextResponse.redirect(url, 303);
   } catch (err) {

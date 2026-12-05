@@ -47,6 +47,9 @@ const EVENT: Record<string, { label: string; icon: LucideIcon; tone: "good" | "b
   pause_reminder_email: { label: "Pause-ending reminder sent", icon: CalendarClock, tone: "neutral" },
   winback_email: { label: "Win-back email sent", icon: Undo2, tone: "neutral" },
   winback_opened: { label: "Opened the comeback link", icon: Link2, tone: "good" },
+  unsubscribed: { label: "Unsubscribed from marketing emails", icon: Mail, tone: "neutral" },
+  subscription_started: { label: "Subscription started", icon: CircleCheck, tone: "good" },
+  resubscribed: { label: "Came back", icon: Undo2, tone: "good" },
 };
 
 const monthYear = (m: number | null, y: number | null) => (m && y ? `${String(m).padStart(2, "0")}/${y}` : "–");

@@ -40,7 +40,7 @@ const CARDS: { id: Kind; title: string; icon: LucideIcon; when: string; dayLabel
     dayLabel: "Days after",
     maxDays: 365,
     sentType: "winback_email",
-    help: "Sent once per cancellation, and never to customers who left long before you turned it on. {link} is your own URL, or a link to a Stripe Checkout for the old plan with the comeback discount.",
+    help: "Sent once per cancellation, and never to customers who left long before you turned it on. {link} is your own URL, or a link to a Stripe Checkout for the old plan with the comeback discount. It is marketing: {unsubscribe} is the one-click unsubscribe link (required), and customers who used it never get it again.",
   },
 ];
 
@@ -113,7 +113,7 @@ export function LifecycleEditor({ initial, readOnly, sent }: { initial: Lifecycl
         })}
       </fieldset>
       <p className="text-[12.5px] text-muted">
-        Placeholders: <code>{"{name}"}</code> <code>{"{brand}"}</code> <code>{"{link}"}</code> <code>{"{date}"}</code>
+        Placeholders: <code>{"{name}"}</code> <code>{"{brand}"}</code> <code>{"{link}"}</code> <code>{"{date}"}</code>, and <code>{"{unsubscribe}"}</code> in the win-back email
       </p>
       {readOnly ? null : (
         <div className="flex flex-wrap items-center gap-3">

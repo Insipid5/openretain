@@ -31,7 +31,11 @@ export const DEFAULT_DUNNING: DunningStep[] = [
   { day: 7, subject: "Your {brand} account will be paused soon", body: "Hi {name},\n\nWe've tried a few times but the payment of {amount} still fails. Update your card to keep your account active:\n{link}\n\n{brand}" },
 ];
 
-/** Lifecycle emails beyond dunning. Placeholders: {name} {brand} {link} {date}. */
+/**
+ * Lifecycle emails beyond dunning. Placeholders: {name} {brand} {link} {date}, and {unsubscribe} in the win-back email:
+ * it is marketing to a former customer, so it carries a one-click unsubscribe link (added at the end when the template
+ * has none).
+ */
 export const DEFAULT_LIFECYCLE: LifecycleSettings = {
   cardExpiry: {
     enabled: true,
@@ -49,7 +53,7 @@ export const DEFAULT_LIFECYCLE: LifecycleSettings = {
     enabled: false,
     days: 30,
     subject: "Come back to {brand}?",
-    body: "Hi {name},\n\nYou left {brand} on {date}. A lot has changed since, and we'd love to have you back. Here is an offer to make it easy:\n{link}\n\n{brand}",
+    body: "Hi {name},\n\nYou left {brand} on {date}. A lot has changed since, and we'd love to have you back. Here is an offer to make it easy:\n{link}\n\n{brand}\n\nNot interested? Unsubscribe from these emails: {unsubscribe}",
     percentOff: 30,
     durationMonths: 3,
   },

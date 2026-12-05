@@ -118,6 +118,7 @@ function customerJson(c: CustomerRow) {
     canceledAt: iso(c.canceledAt),
     pauseResumesAt: iso(c.pauseResumesAt),
     discountEndsAt: iso(c.discountEndsAt),
+    marketingOptOutAt: iso(c.marketingOptOutAt),
     updatedAt: iso(c.updatedAt),
   };
 }

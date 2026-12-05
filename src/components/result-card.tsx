@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleAlert, Clock } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 export type ResultTone = "good" | "warn" | "bad";
 const ICON = { good: CheckCircle2, warn: Clock, bad: CircleAlert };
@@ -8,7 +8,7 @@ const ICON = { good: CheckCircle2, warn: Clock, bad: CircleAlert };
  * A customer-facing end page (/u/done, an unknown /flow link): the workspace's brand when known, a round
  * result icon, a title and one line. Same card as the cancel flow, always in the theme's light tokens.
  */
-export function ResultCard({ theme, tone, title, body, brandName, accent }: { theme: string; tone: ResultTone; title: string; body: string; brandName?: string | null; accent?: string | null }) {
+export function ResultCard({ theme, tone, title, body, brandName, accent, children }: { theme: string; tone: ResultTone; title: string; body: string; brandName?: string | null; accent?: string | null; children?: ReactNode }) {
   const Icon = ICON[tone];
   const style = accent ? ({ "--accent": accent } as CSSProperties) : undefined;
   return (
@@ -30,6 +30,7 @@ export function ResultCard({ theme, tone, title, body, brandName, accent }: { th
           </span>
           <h1>{title}</h1>
           <p className="flow-body">{body}</p>
+          {children}
           <p className="flow-note">You can close this tab{brandName ? ` and go back to ${brandName}` : ""}.</p>
         </div>
       </section>

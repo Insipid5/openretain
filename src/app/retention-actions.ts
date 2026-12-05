@@ -260,6 +260,7 @@ const lifecycleSchema = z
   })
   .superRefine((l, ctx) => {
     if (l.winback.enabled && !l.winback.body.includes("{link}")) ctx.addIssue({ code: "custom", path: ["winback", "body"], message: "needs {link}, the comeback link" });
+    if (l.winback.enabled && !l.winback.body.includes("{unsubscribe}")) ctx.addIssue({ code: "custom", path: ["winback", "body"], message: "needs {unsubscribe}, the one-click unsubscribe link (it is a marketing email)" });
   });
 
 /** Card-expiry, pause-ending and win-back emails (the Emails page). */

@@ -12,6 +12,8 @@ export interface Mail {
   to: string;
   subject: string;
   text: string;
+  /** Extra headers (List-Unsubscribe on marketing emails). */
+  headers?: Record<string, string>;
 }
 
 export interface Mailer {
@@ -33,7 +35,7 @@ export class BrevoMailer implements Mailer {
     const res = await this.fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: { "api-key": this.key, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ sender: parseFrom(this.from), to: [{ email: mail.to }], subject: mail.subject, textContent: mail.text }),
+      body: JSON.stringify({ sender: parseFrom(this.from), to: [{ email: mail.to }], subject: mail.subject, textContent: mail.text, ...(mail.headers ? { headers: mail.headers } : {}) }),
     });
     // Never echo the provider's body (it can contain the key's account details): status only.
     if (!res.ok) throw new Error(`Brevo refused the email (HTTP ${res.status}). Check BREVO_API_KEY and that MAIL_FROM is a verified sender.`);
@@ -47,7 +49,7 @@ export class ResendMailer implements Mailer {
     const res = await this.fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: this.from, to: [mail.to], subject: mail.subject, text: mail.text }),
+      body: JSON.stringify({ from: this.from, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.headers ? { headers: mail.headers } : {}) }),
     });
     if (!res.ok) throw new Error(`Resend refused the email (HTTP ${res.status}). Check RESEND_API_KEY and the sending domain.`);
   }

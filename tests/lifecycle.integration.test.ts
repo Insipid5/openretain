@@ -24,6 +24,7 @@ interface Sent {
   to: string;
   subject: string;
   text: string;
+  headers?: Record<string, string>;
 }
 function fakeMailer(fail = false) {
   const sent: Sent[] = [];
@@ -103,6 +104,11 @@ describe("lifecycle emails", () => {
     expect(pause.subject).toMatch(/^Your Acme Analytics pause ends on \w+ \d+, \d{4}$/);
     const back = f.mine().find((m) => m.to === "back@lifecycle.test")!;
     expect(back.text).toContain(`${PUBLIC}/u/back/`);
+    // Marketing: a one-click unsubscribe link in the body and the headers (v2 review P1 6); service emails have none.
+    expect(back.text).toMatch(/\/u\/unsubscribe\/\d+\.[A-Za-z0-9_-]{32}/);
+    expect(back.headers?.["List-Unsubscribe"]).toBe(`<${/(https:\S+\/u\/unsubscribe\/\S+)/.exec(back.text)![1]}>`);
+    expect(back.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+    expect(card.headers).toBeUndefined();
   });
 
   it("asks Stripe before a win-back: a live subscription or no answer means no email (v2 review P1 5)", async () => {
@@ -159,5 +165,39 @@ describe("lifecycle emails", () => {
     expect(await svc.updateCardUrl(cardToken, `${PUBLIC}/u/done`)).toMatch(new RegExp(`^${PUBLIC}/u/done\\?w=ws_[\\w]+$`));
     expect(await svc.comebackUrl(backToken, `${PUBLIC}/u/done?state=back`)).toMatch(new RegExp(`^${PUBLIC}/u/done\\?state=back&w=ws_[\\w]+$`));
     await expect(svc.comebackUrl("x".repeat(32), PUBLIC)).rejects.toThrow(/not valid/);
+  });
+
+  it("an unsubscribe link stops every later win-back email for that customer (v2 review P1 6)", async () => {
+    const { getDb } = await import("@/db");
+    const { customers } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { NextRequest } = await import("next/server");
+    const route = await import("@/app/u/unsubscribe/[token]/route");
+    const db = await getDb();
+    const token = svc.unsubscribeToken(ids.cus_lc_back!);
+    const params = (t: string) => ({ params: Promise.resolve({ token: t }) });
+    // Opening the link only asks; a mail scanner's GET unsubscribes nobody.
+    const get = await route.GET(new NextRequest(`${PUBLIC}/u/unsubscribe/${token}`), params(token));
+    expect(get.status).toBe(303);
+    expect(get.headers.get("location")).toContain("state=unsubscribe");
+    expect((await db.select().from(customers).where(eq(customers.id, ids.cus_lc_back!)))[0]!.marketingOptOutAt).toBeNull();
+    // A forged token for another customer is refused.
+    const forged = `${ids.cus_lc_backsoon}.${token.split(".")[1]}`;
+    expect((await route.POST(new NextRequest(`${PUBLIC}/u/unsubscribe/${forged}`, { method: "POST", body: "List-Unsubscribe=One-Click" }), params(forged))).status).toBe(404);
+    // The mail app's one-click POST.
+    const post = await route.POST(new NextRequest(`${PUBLIC}/u/unsubscribe/${token}`, { method: "POST", body: "List-Unsubscribe=One-Click", headers: { "content-type": "application/x-www-form-urlencoded" } }), params(token));
+    expect(post.status).toBe(200);
+    expect((await db.select().from(customers).where(eq(customers.id, ids.cus_lc_back!)))[0]!.marketingOptOutAt).toBeInstanceOf(Date);
+    // A new cancellation later: still no win-back.
+    await db.update(customers).set({ canceledAt: new Date(now.getTime() - 31 * DAY), winbackSentAt: null }).where(eq(customers.id, ids.cus_lc_back!));
+    const f = fakeMailer();
+    const r = await svc.runLifecycle(now, { mailer: f.mailer, publicUrl: PUBLIC });
+    expect(f.mine().map((m) => m.to)).not.toContain("back@lifecycle.test");
+    expect(r.skipped).toContain("cus_lc_back: unsubscribed from marketing emails");
+  });
+
+  it("a saved win-back template without {unsubscribe} still gets the link", () => {
+    expect(svc.withUnsubscribe("Hi {name}\n{link}").endsWith("Unsubscribe from these emails: {unsubscribe}")).toBe(true);
+    expect(svc.withUnsubscribe("Bye {unsubscribe}")).toBe("Bye {unsubscribe}");
   });
 });

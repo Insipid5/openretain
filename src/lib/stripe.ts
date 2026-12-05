@@ -78,6 +78,18 @@ export interface CustomerInfo {
   card?: CardInfo | null;
 }
 
+export interface ComebackInput {
+  customerId: string;
+  priceId: string;
+  quantity: number;
+  percentOff: number;
+  months: number;
+  couponId?: string | null;
+  successUrl: string;
+  /** Where "back" on the Checkout page goes: not the success page. */
+  cancelUrl: string;
+}
+
 export interface PermissionCheck {
   resource: string;
   access: "Read" | "Write";
@@ -101,8 +113,11 @@ export interface StripeApi {
   payInvoice(invoiceId: string): Promise<boolean>;
   /** The invoice's status now: draft, open, paid, uncollectible or void. */
   invoiceStatus(invoiceId: string): Promise<string>;
-  /** Win-back: a Stripe Checkout page that restarts the old price, with a one-customer coupon when percentOff > 0. */
-  comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string): Promise<string>;
+  /**
+   * Win-back: a Stripe Checkout page that restarts the old price and quantity, with a one-customer coupon when
+   * percentOff > 0. `couponId` reuses the coupon made for an earlier open of the same link; the one used is returned.
+   */
+  comebackCheckout(o: ComebackInput): Promise<{ url: string; couponId: string | null }>;
 }
 
 interface RawSub {
@@ -269,27 +284,31 @@ export class RestStripe implements StripeApi {
     return (await this.call<{ status: string }>("GET", `/invoices/${encodeURIComponent(invoiceId)}`)).status;
   }
 
-  async comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string) {
-    let discounts: { coupon: string }[] | undefined;
-    if (percentOff > 0) {
-      const coupon = await this.call<{ id: string }>("POST", "/coupons", {
-        percent_off: percentOff,
-        duration: "repeating",
-        duration_in_months: months,
-        name: `OpenRetain comeback ${percentOff}% x ${months}mo`,
-        max_redemptions: 1,
-      });
-      discounts = [{ coupon: coupon.id }];
+  async comebackCheckout(o: ComebackInput) {
+    let couponId: string | null = null;
+    if (o.percentOff > 0) {
+      // One coupon per customer: every open of the link (mail scanners included) reuses it instead of making another.
+      couponId = o.couponId ?? null;
+      if (!couponId) {
+        const coupon = await this.call<{ id: string }>("POST", "/coupons", {
+          percent_off: o.percentOff,
+          duration: "repeating",
+          duration_in_months: o.months,
+          name: `OpenRetain comeback ${o.percentOff}% x ${o.months}mo`,
+          max_redemptions: 1,
+        });
+        couponId = coupon.id;
+      }
     }
     const s = await this.call<{ url: string }>("POST", "/checkout/sessions", {
       mode: "subscription",
-      customer: customerId,
-      line_items: [{ price: priceId, quantity: 1 }],
-      discounts,
-      success_url: successUrl,
-      cancel_url: successUrl,
+      customer: o.customerId,
+      line_items: [{ price: o.priceId, quantity: Math.max(1, Math.round(o.quantity)) }],
+      discounts: couponId ? [{ coupon: couponId }] : undefined,
+      success_url: o.successUrl,
+      cancel_url: o.cancelUrl,
     });
-    return s.url;
+    return { url: s.url, couponId };
   }
 
   /**
@@ -377,9 +396,9 @@ export class DemoStripe implements StripeApi {
   async invoiceStatus(_invoiceId: string) {
     return "open";
   }
-  async comebackCheckout(customerId: string, priceId: string, percentOff: number, months: number, successUrl: string) {
-    this.calls.push(`comeback ${customerId} ${priceId} ${percentOff}% ${months}mo`);
-    return successUrl;
+  async comebackCheckout(o: ComebackInput) {
+    this.calls.push(`comeback ${o.customerId} ${o.priceId} x${o.quantity} ${o.percentOff}% ${o.months}mo`);
+    return { url: o.successUrl, couponId: o.couponId ?? (o.percentOff > 0 ? "co_demo" : null) };
   }
   async payInvoice() {
     return true;

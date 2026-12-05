@@ -72,7 +72,8 @@ describe("RestStripe", () => {
 
   it("opens a comeback Checkout for the old price with a one-customer coupon", async () => {
     const { calls, stripe } = fake({ "/coupons": { id: "co_back" }, "/checkout/sessions": { url: "https://checkout.stripe.com/c/pay/cs_1" } });
-    expect(await stripe.comebackCheckout("cus_1", "price_team_m", 30, 3, "https://app.example.com/u/done")).toBe("https://checkout.stripe.com/c/pay/cs_1");
+    const input = { customerId: "cus_1", priceId: "price_team_m", quantity: 3, percentOff: 30, months: 3, successUrl: "https://app.example.com/u/done?state=back", cancelUrl: "https://app.example.com/u/done?state=back-cancel" };
+    expect(await stripe.comebackCheckout(input)).toEqual({ url: "https://checkout.stripe.com/c/pay/cs_1", couponId: "co_back" });
     const coupon = calls.find((x) => x.url.endsWith("/coupons"))!;
     expect(coupon.body).toContain("percent_off=30");
     expect(coupon.body).toContain("max_redemptions=1");
@@ -81,14 +82,20 @@ describe("RestStripe", () => {
     expect(session.body).toContain("mode=subscription");
     expect(session.body).toContain("customer=cus_1");
     expect(session.body).toContain("line_items[0][price]=price_team_m");
-    expect(session.body).toContain("line_items[0][quantity]=1");
+    expect(session.body).toContain("line_items[0][quantity]=3");
     expect(session.body).toContain("discounts[0][coupon]=co_back");
-    expect(session.body).toContain("success_url=https://app.example.com/u/done");
+    expect(session.body).toContain("success_url=https://app.example.com/u/done?state=back&");
+    expect(session.body).toContain("cancel_url=https://app.example.com/u/done?state=back-cancel");
+    // A second open reuses the coupon (v2 review P2 18).
+    calls.length = 0;
+    await stripe.comebackCheckout({ ...input, couponId: "co_back" });
+    expect(calls.some((x) => x.url.endsWith("/coupons"))).toBe(false);
+    expect(calls.find((x) => x.url.endsWith("/checkout/sessions"))!.body).toContain("discounts[0][coupon]=co_back");
   });
 
   it("opens a comeback Checkout without a coupon when the offer is 0%", async () => {
     const { calls, stripe } = fake({ "/checkout/sessions": { url: "https://checkout.stripe.com/c/pay/cs_2" } });
-    await stripe.comebackCheckout("cus_1", "price_team_m", 0, 3, "https://app.example.com/u/done");
+    await stripe.comebackCheckout({ customerId: "cus_1", priceId: "price_team_m", quantity: 1, percentOff: 0, months: 3, successUrl: "https://app.example.com/u/done", cancelUrl: "https://app.example.com/u/done?state=back-cancel" });
     expect(calls.some((x) => x.url.endsWith("/coupons"))).toBe(false);
     expect(calls.find((x) => x.url.endsWith("/checkout/sessions"))!.body).not.toContain("discounts");
   });
