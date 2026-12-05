@@ -328,6 +328,7 @@ describe(`Stripe contract (${spec.info.version})`, () => {
     await stripe.updateCardUrl("cus_c", "https://retain.example.com/back");
     await stripe.invoiceStatus("in_c");
     await stripe.paymentFailureReason("in_c");
+    await stripe.paymentActionUrl("in_c");
     await stripe.payInvoice("in_c");
     await stripe.comebackCheckout({ customerId: "cus_c", priceId: "price_c", quantity: 2, percentOff: 20, months: 3, successUrl: "https://retain.example.com/u/done", cancelUrl: "https://retain.example.com/u/back" });
     await stripe.comebackCheckout({ customerId: "cus_c", priceId: "price_c", quantity: 1, percentOff: 0, months: 0, successUrl: "https://retain.example.com/u/done", cancelUrl: "https://retain.example.com/u/back" });

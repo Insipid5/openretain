@@ -21,6 +21,11 @@ export class FakeStripe extends DemoStripe {
   async paymentFailureReason(invoiceId: string): Promise<string | null> {
     return this.reasons.get(invoiceId) ?? null;
   }
+  /** invoice id -> the hosted invoice page, for a payment the bank asks the customer to confirm (SCA). */
+  actionUrls = new Map<string, string>();
+  async paymentActionUrl(invoiceId: string): Promise<string | null> {
+    return this.actionUrls.get(invoiceId) ?? null;
+  }
   async invoiceStatus(id: string) {
     const st = this.invoices.get(id) ?? "open";
     if (st === "throw") throw new Error("Stripe is down");

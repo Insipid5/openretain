@@ -115,13 +115,15 @@ features:
       - {path: e2e/banner.spec.ts, pattern: "a signed customer with a failing payment sees the banner in their app"}
   - id: update-card
     title: Update-card link and instant retry
-    claim: the email link opens Stripe's card form; a new card retries the open invoices at once
+    claim: the email link opens Stripe's card form (or, when the bank asks the customer to confirm the payment, the invoice's Stripe page to confirm it); a new card retries the open invoices at once
     status: shipped
     evidence:
       - {path: src/lib/stripe.ts, pattern: "payment_method_update"}
+      - {path: src/lib/stripe.ts, pattern: "async paymentActionUrl"}
       - {path: src/lib/retention/service.ts, pattern: "payment_method.attached"}
     tests:
       - {path: tests/flow.integration.test.ts, pattern: "retries open invoices when a new card is attached"}
+      - {path: tests/flow.integration.test.ts, pattern: "a payment the bank asks the customer to confirm (SCA)"}
   - id: lifecycle-emails
     title: Card-expiry, pause-ending and win-back emails
     shot: emails

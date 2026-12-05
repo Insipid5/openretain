@@ -11,6 +11,9 @@ npm test            # unit tests
 npm run build && npm run test:e2e   # end-to-end, including the auth leak tests
 ```
 
+What each suite shows, the Stripe edge cases with their tests, and how to run against Postgres, stripe-mock or a
+Stripe test account: [docs/testing.md](docs/testing.md).
+
 ## Rules the tests enforce
 
 - Every data loader in `src/lib/data.ts` and every page under `src/app/(app)` calls `requireViewer()` first.

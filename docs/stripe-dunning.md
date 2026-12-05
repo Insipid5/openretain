@@ -22,7 +22,8 @@ happens after the last retry). Set them the same way in test mode and in live mo
 ## What OpenRetain adds
 
 - **Recovery emails with Stripe's update-card page.** Up to six emails on the days you choose, each with a signed link
-  to a fresh Stripe page where the customer adds a new card. Before each email OpenRetain asks Stripe whether the
+  to a fresh Stripe page where the customer adds a new card (or, for a payment their bank asks them to confirm, the
+  invoice's Stripe page where they confirm it). Before each email OpenRetain asks Stripe whether the
   invoice is still open, so a customer who already paid is never emailed.
 - **A retry the moment a card is updated.** When a new card is added (`payment_method.attached`), OpenRetain retries
   every open failed invoice of that customer at once, instead of waiting for Stripe's next scheduled retry. This needs
@@ -33,6 +34,31 @@ happens after the last retry). Set them the same way in test mode and in live mo
   `@openretain/react` shows a dismissible "payment failed" notice with the same update-card link while the signed
   customer has a failed payment that is still open, so customers who are signed in to your app see it before an email.
   It answers only for a customer id signed with your embed secret; any other id gets the same empty answer.
+
+## How the emails and Stripe's retries stay out of each other's way
+
+Stripe retries the card on its schedule; OpenRetain emails on yours. Neither waits for the other, so a retry can
+succeed at any moment, including while a recovery email is being prepared. What keeps a customer who paid from being
+emailed:
+
+1. **Every email is checked with Stripe first.** Just before sending, OpenRetain reads the invoice. Paid, void or
+   uncollectible: the failure is closed (recovered or lost) and nothing is sent. If Stripe does not answer, the email
+   waits for the next run rather than going out unchecked.
+2. **The webhook closes the failure as soon as it arrives.** `invoice.paid` (a Smart Retry, the customer paying, or a
+   payment marked as made outside Stripe) marks the failure recovered.
+3. **An email is claimed before it is sent, and only while the failure is open.** If `invoice.paid` lands after the
+   check in step 1 but before the claim, the claim finds the failure closed and the email is not sent. Two overlapping
+   runs cannot claim the same email either, and the scheduled job runs one at a time
+   ([operations.md](operations.md#scheduled-jobs)).
+
+What is left is the second or so between the claim and the mail provider accepting the email: a retry that succeeds in
+exactly that window can still be followed by one email. The update-card link in it then shows "This payment is already
+settled".
+
+Payments the bank asks the customer to confirm (3-D Secure under SCA, common in Europe and India) fail with
+`requires_action`. A new card does not settle them, so the recovery link and the in-app banner send the customer to the
+invoice's own Stripe page, where they confirm the payment; for any other decline they go to the card form. Tests: `tests/flow.integration.test.ts` ("recovery emails never go out for a paid invoice", "a payment the bank asks the
+customer to confirm").
 
 ## After all retries fail
 

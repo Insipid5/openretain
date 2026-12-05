@@ -168,6 +168,12 @@ export interface StripeApi {
   /** Why the invoice's last payment failed ("Your card was declined."), from its payment intent; null when unknown. */
   paymentFailureReason(invoiceId: string): Promise<string | null>;
   /**
+   * When the customer's bank asks them to confirm the payment (3-D Secure under SCA: the payment intent is
+   * requires_action), the invoice's own Stripe-hosted page, where they confirm it; null otherwise. A new card does not
+   * help such a payment, so the recovery link sends them there instead of to the card form.
+   */
+  paymentActionUrl(invoiceId: string): Promise<string | null>;
+  /**
    * Win-back: a Stripe Checkout page that restarts the old price and quantity, with a one-customer coupon when
    * percentOff > 0. `couponId` reuses the coupon made for an earlier open of the same link; the one used is returned.
    */
@@ -445,6 +451,21 @@ export class RestStripe implements StripeApi {
     return (await this.call<{ status: string }>("GET", `/invoices/${encodeURIComponent(invoiceId)}`)).status;
   }
 
+  async paymentActionUrl(invoiceId: string) {
+    type Pi = { status?: string } | string | null | undefined;
+    const inv = await this.call<{ status: string; hosted_invoice_url?: string | null; payments?: { data?: { payment?: { payment_intent?: Pi } }[] } }>(
+      "GET",
+      `/invoices/${encodeURIComponent(invoiceId)}`,
+      { expand: ["payments.data.payment.payment_intent"] },
+    );
+    if (inv.status !== "open" || !inv.hosted_invoice_url) return null;
+    const waiting = (inv.payments?.data ?? []).some((p) => {
+      const pi = p.payment?.payment_intent;
+      return Boolean(pi && typeof pi === "object" && pi.status === "requires_action");
+    });
+    return waiting ? inv.hosted_invoice_url : null;
+  }
+
   async paymentFailureReason(invoiceId: string) {
     // API 2025-03-31.basil: the payment intent sits under invoice.payments (InvoicePayment.payment.payment_intent).
     type Pi = { last_payment_error?: { message?: string } | null } | string | null | undefined;
@@ -653,6 +674,10 @@ export class DemoStripe implements StripeApi {
   }
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async paymentFailureReason(_invoiceId: string): Promise<string | null> {
+    return null;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async paymentActionUrl(_invoiceId: string): Promise<string | null> {
     return null;
   }
   async comebackCheckout(o: ComebackInput, w?: WriteOpts) {

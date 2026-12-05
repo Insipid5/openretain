@@ -169,6 +169,35 @@ describe("RestStripe writes with an action id", () => {
   });
 });
 
+describe("Stripe edge cases", () => {
+  it("a save discount stacks on the discounts the subscription already has, never replacing them", async () => {
+    const fake = new StatefulStripe();
+    fake.addSub("sub_stack", "cus_stack");
+    fake.subs.get("sub_stack")!.discounts = ["di_partner20"];
+    const stripe = new S.RestStripe("rk_test_idem", fake.fetch);
+    await stripe.applyDiscount("sub_stack", 25, 3, { actionId: "cs_stack", at: new Date() });
+    expect(fake.subs.get("sub_stack")!.discounts).toEqual(["di_partner20", "co_1"]);
+    // Replayed: still one save discount.
+    await stripe.applyDiscount("sub_stack", 25, 3, { actionId: "cs_stack", at: new Date() });
+    expect(fake.subs.get("sub_stack")!.discounts).toEqual(["di_partner20", "co_1"]);
+  });
+
+  it("a plan switch asks Stripe to prorate (the customer is credited the unused part of the old plan)", async () => {
+    const fake = new StatefulStripe();
+    fake.addSub("sub_prorate", "cus_prorate");
+    const sent: string[] = [];
+    const stripe = new S.RestStripe("rk_test_idem", async (url, init) => {
+      if (init?.method === "POST") sent.push(String(init.body));
+      return fake.fetch(url, init);
+    });
+    await stripe.switchPlan("sub_prorate", "si_sub_prorate", "price_small", { actionId: "cs_prorate", at: new Date() });
+    const form = new URLSearchParams(sent.at(-1));
+    expect(form.get("proration_behavior")).toBe("create_prorations");
+    expect(form.get("items[0][id]")).toBe("si_sub_prorate");
+    expect(form.get("items[0][price]")).toBe("price_small");
+  });
+});
+
 describe("the cancel flow through the real client", () => {
   it("a save whose Stripe answer was lost is retried by the customer and applied once", async () => {
     const fake = new StatefulStripe();
@@ -212,6 +241,42 @@ describe("the cancel flow through the real client", () => {
       const ends = await svc.confirmCancel(id);
       expect(ends?.getTime()).toBe(1_900_000_000_000);
       expect(fake.applied.cancel).toBe(1);
+    } finally {
+      svc.setStripeForTests(null);
+    }
+  });
+
+  it("a crash between the Stripe write and recording the save: the next click after the claim expires applies it once and records it", async () => {
+    const fake = new StatefulStripe();
+    fake.addSub("sub_idemcrash", "cus_idemcrash");
+    svc.setStripeForTests(() => new S.RestStripe("rk_test_idem", fake.fetch));
+    try {
+      const { signLinkToken } = await import("@/lib/retention/signing");
+      const { DEMO_PUBLIC_ID } = await import("@/lib/demo/seed");
+      const { getDb } = await import("@/db");
+      const { cancelSessions } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      const db = await getDb();
+      const id = await svc.startSession({ publicId: DEMO_PUBLIC_ID, customer: "cus_idemcrash", hash: signLinkToken(svc.secretFor(DEMO_PUBLIC_ID), { customer: "cus_idemcrash", expiresAt: Date.now() / 1000 + 3600 }), locale: "en" }, () => 0.1);
+      const offer = await svc.answer(id, "price", "", () => 0.1);
+      expect(offer?.kind).toBe("discount");
+      // The process claimed the session, wrote to Stripe and died before the outcome was written.
+      const session = (await svc.loadSession(id))!.session;
+      await new S.RestStripe("rk_test_idem", fake.fetch).applyDiscount("sub_idemcrash", offer!.percentOff!, offer!.durationMonths!, svc.actionOf(session));
+      const claimedAt = new Date();
+      await db.update(cancelSessions).set({ completedAt: claimedAt }).where(eq(cancelSessions.id, id));
+      expect(fake.applied.discount).toBe(1);
+      // A click while the claim is fresh is a double click: refused, nothing written.
+      await expect(svc.acceptOffer(id)).rejects.toThrow(/already finished/);
+      // After the claim is stale, the next click converges: Stripe recognises the action, the save is recorded once.
+      await db.update(cancelSessions).set({ completedAt: new Date(claimedAt.getTime() - svc.CLAIM_STALE_MS - 1000) }).where(eq(cancelSessions.id, id));
+      await svc.acceptOffer(id);
+      expect((await svc.loadSession(id))!.session.outcome).toBe("saved");
+      expect(fake.applied.discount).toBe(1);
+      expect(fake.subs.get("sub_idemcrash")!.discounts).toHaveLength(1);
+      // A finished session stays finished, however old.
+      await db.update(cancelSessions).set({ completedAt: new Date(Date.now() - 3_600_000) }).where(eq(cancelSessions.id, id));
+      await expect(svc.acceptOffer(id)).rejects.toThrow(/already finished/);
     } finally {
       svc.setStripeForTests(null);
     }

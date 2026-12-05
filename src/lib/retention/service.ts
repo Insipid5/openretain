@@ -426,7 +426,10 @@ export async function loadSession(sessionId: string) {
 async function openSession(sessionId: string) {
   const loaded = await loadSession(sessionId);
   if (!loaded) throw new FlowError("This cancel link is not valid.", 404);
-  if ((loaded.session.outcome && loaded.session.outcome !== "abandoned") || loaded.session.completedAt) throw new FlowError("This cancel flow is already finished.", 409);
+  const s = loaded.session;
+  // A claim left by a crashed decision (outcome never written) stops blocking after CLAIM_STALE_MS.
+  const claimHeld = s.completedAt && !(s.outcome === null && Date.now() - s.completedAt.getTime() > CLAIM_STALE_MS);
+  if ((s.outcome && s.outcome !== "abandoned") || claimHeld) throw new FlowError("This cancel flow is already finished.", 409);
   if (loaded.expired) throw new FlowError("This cancel link has expired. Open it again from your account page.", 410);
   return loaded;
 }
@@ -720,12 +723,27 @@ export async function cancelHandoff(sessionId: string): Promise<{ url: string | 
  * Takes the session for one decision. Two requests at once (a double click, or accept in one tab and cancel in
  * another) race here: only the first gets the row, so Stripe is called once and only one outcome is recorded.
  */
-async function claim(sessionId: string) {
+/**
+ * How long a decision in progress holds its session. A process that crashed between the Stripe write and recording the
+ * outcome leaves the claim behind; after this the customer's next click takes it over, and the Stripe write is replayed
+ * with the same idempotency key and action marker, so Stripe applies it once and the outcome is finally recorded.
+ */
+export const CLAIM_STALE_MS = 5 * 60_000;
+
+async function claim(sessionId: string, now = new Date()) {
   const db = await getDb();
   const got = await db
     .update(cancelSessions)
-    .set({ completedAt: new Date() })
-    .where(and(eq(cancelSessions.id, sessionId), isNull(cancelSessions.completedAt), or(isNull(cancelSessions.outcome), eq(cancelSessions.outcome, "abandoned"))))
+    .set({ completedAt: now })
+    .where(
+      and(
+        eq(cancelSessions.id, sessionId),
+        or(
+          and(isNull(cancelSessions.completedAt), or(isNull(cancelSessions.outcome), eq(cancelSessions.outcome, "abandoned"))),
+          and(isNull(cancelSessions.outcome), lt(cancelSessions.completedAt, new Date(now.getTime() - CLAIM_STALE_MS))),
+        ),
+      ),
+    )
     .returning({ id: cancelSessions.id });
   if (!got.length) throw new FlowError("This cancel flow is already finished.", 409);
 }
@@ -1302,9 +1320,12 @@ export async function updateCardUrl(token: string, returnUrl: string): Promise<s
   if (row.fp.lastEmailAt && Date.now() - row.fp.lastEmailAt.getTime() > 14 * DAY) throw new FlowError("This link has expired.", 410);
   const stripe = await stripeFor(row.fp.workspaceId);
   if (!stripe) throw new FlowError("Payments are not connected.", 503);
-  await addEvent(row.fp.workspaceId, row.fp.customerId, "update_card_opened", "Opened the update-card link");
+  // The bank asks the customer to confirm this payment (SCA): a new card would not settle it, the invoice's page does.
+  // A Stripe error here falls back to the card form, which is what the link did before.
+  const confirm = await stripe.paymentActionUrl(row.fp.invoiceId).catch(() => null);
+  await addEvent(row.fp.workspaceId, row.fp.customerId, "update_card_opened", confirm ? "Opened the payment link (the bank asked to confirm the payment)" : "Opened the update-card link");
   await db.update(failedPayments).set({ linkOpenedAt: new Date() }).where(and(eq(failedPayments.id, row.fp.id), isNull(failedPayments.linkOpenedAt)));
-  return stripe.updateCardUrl(row.stripeId, await withBrand(returnUrl, row.fp.workspaceId));
+  return confirm ?? stripe.updateCardUrl(row.stripeId, await withBrand(returnUrl, row.fp.workspaceId));
 }
 
 export type PaymentStatus = { failing: false } | { failing: true; invoice: string; amountCents: number; currency: string; amount: string; path: string };

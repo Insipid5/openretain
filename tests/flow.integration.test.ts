@@ -516,6 +516,104 @@ describe("Stripe webhooks", () => {
     }
   });
 
+  describe("recovery emails never go out for a paid invoice", () => {
+    const setup = async (invoice: string, customer: string) => {
+      await live(customer);
+      await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: invoice, customer, amount_due: 4900, currency: "usd", subscription: `sub_${invoice}` }));
+      const { getDb } = await import("@/db");
+      const { failedPayments } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      // Out of the holdout group, failed two days ago: the first recovery email is due.
+      await (await getDb()).update(failedPayments).set({ holdout: false, failedAt: new Date(Date.now() - 2 * 86_400_000) }).where(eq(failedPayments.invoiceId, invoice));
+      const { customers } = await import("@/db/schema");
+      const [c] = await (await getDb()).select({ email: customers.email }).from(customers).where(eq(customers.stripeId, customer));
+      const row = async () => (await (await getDb()).select().from(failedPayments).where(eq(failedPayments.invoiceId, invoice)))[0]!;
+      return Object.assign(row, { email: c!.email! });
+    };
+    const run = async (fake: FakeStripe) => {
+      const sent: string[] = [];
+      svc.setStripeForTests(() => fake);
+      try {
+        const r = await svc.runDunning(new Date(), "https://retain.example.com", { mailer: { name: "brevo", send: async (m) => void sent.push(m.to) } });
+        return { r, sent };
+      } finally {
+        svc.setStripeForTests(null);
+      }
+    };
+
+    it("invoice.paid arriving while the run checks the invoice with Stripe: no email (the claim needs the row still open)", async () => {
+      const row = await setup("in_race_1", "cus_demo1032");
+      const fake = new FakeStripe();
+      let checked = 0;
+      fake.invoiceStatus = async (id: string) => {
+        if (id !== "in_race_1") return "open";
+        checked++;
+        // Stripe still said open, and the payment lands (Smart Retries, the customer paying) before the email is claimed.
+        await svc.handleStripeEvent(1, { id: "evt_race_paid", type: "invoice.paid", created: Math.floor(Date.now() / 1000), data: { object: { id, customer: "cus_demo1032" } } });
+        return "open";
+      };
+      const { sent } = await run(fake);
+      expect(checked).toBe(1);
+      expect(sent).not.toContain(row.email);
+      expect(await row()).toMatchObject({ status: "recovered", emailsSent: 0 });
+    });
+
+    it("an invoice paid between two runs (by Stripe's retry or marked paid out of band) gets no further email", async () => {
+      const row = await setup("in_race_2", "cus_demo1033");
+      const first = await run(new FakeStripe());
+      expect(first.sent.filter((to) => to === row.email)).toHaveLength(1);
+      expect((await row()).emailsSent).toBe(1);
+      // Paid outside Stripe and marked so; the webhook is the one OpenRetain sees first.
+      expect(await svc.handleStripeEvent(1, { id: "evt_oob_2", type: "invoice.paid", created: Math.floor(Date.now() / 1000), data: { object: { id: "in_race_2", paid_out_of_band: true } } })).toBe("recovered");
+      const { getDb } = await import("@/db");
+      const { failedPayments } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      // Even if the next step were due, a settled row is never picked up again.
+      await (await getDb()).update(failedPayments).set({ lastEmailAt: new Date(Date.now() - 10 * 86_400_000), failedAt: new Date(Date.now() - 12 * 86_400_000) }).where(eq(failedPayments.invoiceId, "in_race_2"));
+      const second = await run(new FakeStripe());
+      expect(second.sent).not.toContain(row.email);
+      expect(await row()).toMatchObject({ status: "recovered", emailsSent: 1, recoveredBy: "other" });
+    });
+
+    it("an invoice the webhook missed but Stripe reports paid: closed on the next run, no email", async () => {
+      const row = await setup("in_race_3", "cus_demo1034");
+      const fake = new FakeStripe();
+      fake.invoices.set("in_race_3", "paid");
+      const { sent, r } = await run(fake);
+      expect(sent).not.toContain(row.email);
+      expect(r.skipped).toContain("in_race_3: already paid in Stripe");
+      expect((await row()).status).toBe("recovered");
+    });
+  });
+
+  it("a payment the bank asks the customer to confirm (SCA): the recovery link opens the invoice's Stripe page, not the card form", async () => {
+    const { getDb } = await import("@/db");
+    const { failedPayments } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const { createHash } = await import("node:crypto");
+    await live("cus_demo1035");
+    await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_sca_1", customer: "cus_demo1035", amount_due: 4900, currency: "eur", subscription: "sub_sca" }));
+    const token = "S".repeat(32);
+    await (await getDb()).update(failedPayments).set({ linkHash: createHash("sha256").update(token).digest("hex"), emailsSent: 1, lastEmailAt: new Date() }).where(eq(failedPayments.invoiceId, "in_sca_1"));
+    const fake = new FakeStripe();
+    fake.actionUrls.set("in_sca_1", "https://invoice.stripe.com/i/acct_x/test_sca");
+    svc.setStripeForTests(() => fake);
+    try {
+      expect(await svc.updateCardUrl(token, "https://retain.example.com/u/done")).toBe("https://invoice.stripe.com/i/acct_x/test_sca");
+      // Once confirmed (or for any other decline), the same link goes to the card form as before.
+      fake.actionUrls.delete("in_sca_1");
+      expect(await svc.updateCardUrl(token, "https://retain.example.com/u/done")).toMatch(/^https:\/\/retain\.example\.com\/u\/done/);
+      // A Stripe error while checking falls back to the card form rather than failing the link.
+      fake.paymentActionUrl = async () => {
+        throw new Error("Stripe is down");
+      };
+      expect(await svc.updateCardUrl(token, "https://retain.example.com/u/done")).toMatch(/^https:\/\/retain\.example\.com\/u\/done/);
+      expect((await (await getDb()).select().from(failedPayments).where(eq(failedPayments.invoiceId, "in_sca_1")))[0]!.linkOpenedAt).toBeInstanceOf(Date);
+    } finally {
+      svc.setStripeForTests(null);
+    }
+  });
+
   it("closes a tracked failure when Stripe voids the invoice", async () => {
     await svc.handleStripeEvent(1, ev("invoice.payment_failed", { id: "in_it_5", customer: "cus_demo1004", amount_due: 2900, currency: "usd", subscription: "sub_v" }));
     expect(await svc.handleStripeEvent(1, ev("invoice.voided", { id: "in_it_5", customer: "cus_demo1004" }))).toBe("marked lost");

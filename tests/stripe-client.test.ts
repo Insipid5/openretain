@@ -44,6 +44,19 @@ describe("RestStripe", () => {
     expect(await stripe.paymentFailureReason("in_2")).toBe("No payment method.");
   });
 
+  it("finds the invoice's hosted page only when the bank asks the customer to confirm the payment (SCA)", async () => {
+    const pi = (status: string) => ({ payments: { data: [{ payment: { type: "payment_intent", payment_intent: { id: "pi_1", status } } }] } });
+    const { calls, stripe } = fake({
+      "/invoices/in_sca": { id: "in_sca", status: "open", hosted_invoice_url: "https://invoice.stripe.com/i/x", ...pi("requires_action") },
+      "/invoices/in_declined": { id: "in_declined", status: "open", hosted_invoice_url: "https://invoice.stripe.com/i/y", ...pi("requires_payment_method") },
+      "/invoices/in_paid": { id: "in_paid", status: "paid", hosted_invoice_url: "https://invoice.stripe.com/i/z", ...pi("requires_action") },
+    });
+    expect(await stripe.paymentActionUrl("in_sca")).toBe("https://invoice.stripe.com/i/x");
+    expect(decodeURIComponent(calls[0]!.url)).toContain("expand[0]=payments.data.payment.payment_intent");
+    expect(await stripe.paymentActionUrl("in_declined")).toBeNull();
+    expect(await stripe.paymentActionUrl("in_paid")).toBeNull();
+  });
+
   it("adds the offer coupon next to the discounts the subscription already has", async () => {
     const { calls, stripe } = fake({ "/coupons": { id: "co_new" }, "/subscriptions/sub_1": { ...sub, discounts: ["di_old"] } });
     await stripe.applyDiscount("sub_1", 30, 3);

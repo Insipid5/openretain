@@ -34,6 +34,15 @@ Trust and reliability:
   timed and recorded; a failing job no longer stops the ones after it and the call answers `500`. Data health shows a
   *Scheduled jobs* panel, and `GET /api/health/jobs` answers `503` when a job is late (`JOB_STALE_HOURS`, default 3),
   failing or never ran, for an uptime monitor ([docs/operations.md](docs/operations.md#scheduled-jobs)).
+- **SCA payments**: when the bank asks the customer to confirm a failed payment (3-D Secure, `requires_action`), the
+  recovery link opens the invoice's Stripe page to confirm it instead of the card form, where a new card would not help.
+- **A decision interrupted by a crash converges**: a cancel-flow session whose process died between the Stripe write
+  and recording the outcome is no longer stuck as "already finished"; after 5 minutes the customer's next click replays
+  the write (Stripe applies it once, by idempotency key and action marker) and records the outcome.
+- **Recovery emails and Stripe's retries**: a test for `invoice.paid` arriving while an email is being prepared (no
+  email), and [docs/stripe-dunning.md](docs/stripe-dunning.md) explains how the two stay out of each other's way.
+- **[docs/testing.md](docs/testing.md)**: every suite, what it shows, the Stripe edge cases with the test for each, and
+  how to run the opt-in Stripe test-mode suite.
 - **Value horizon** (Safety page, 3 to 36 months, default 12): the months over which adaptive offers weigh an offer's
   cost against the MRR it keeps, and over which observed save durability is measured. The Save durability panel says
   whether it is using the assumption or observed stays; "MRR saved" is labelled a projection and the realized-revenue
