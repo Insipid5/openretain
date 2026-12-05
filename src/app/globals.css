@@ -149,6 +149,31 @@
     height: 16px;
     flex: none;
   }
+  /*
+   * Read-only checkboxes: the browser greys a disabled box out so that on and off look alike. Drawn by hand: an
+   * unchecked box is a pale outline, a checked one keeps the full ink fill with its tick.
+   */
+  input[type="checkbox"]:disabled {
+    appearance: none;
+    cursor: default;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--surface);
+    opacity: 1;
+  }
+  input[type="checkbox"]:disabled:checked {
+    --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    border-color: var(--primary);
+    background: var(--tick) center / 100% no-repeat var(--primary);
+  }
+  [data-mode="dark"] input[type="checkbox"]:disabled:checked {
+    --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23111111' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  @media (prefers-color-scheme: dark) {
+    [data-mode="system"] input[type="checkbox"]:disabled:checked {
+      --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23111111' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    }
+  }
 }
 
 /* Figures: the theme's number face, always tabular. */
