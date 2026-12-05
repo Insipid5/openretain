@@ -43,17 +43,26 @@
   stroke: var(--stamp);
   filter: drop-shadow(0 0 4px rgb(255 107 111 / 0.7));
 }
+/*
+ * The trace is revealed left to right by a clip on the whole SVG. (A dash offset cannot be used: the SVG
+ * is stretched and the stroke does not scale, so the dash length never matches the drawn length.)
+ */
 @keyframes pulse-sweep {
   from {
-    stroke-dashoffset: var(--len, 1200);
+    clip-path: inset(-8px 100% -8px -8px);
   }
   to {
-    stroke-dashoffset: 0;
+    clip-path: inset(-8px -8px -8px -8px);
   }
 }
-.monitor .mo-trace[data-sweep] {
-  stroke-dasharray: var(--len, 1200);
+.monitor .mo-sweep {
+  overflow: visible;
   animation: pulse-sweep 1.6s linear both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitor .mo-sweep {
+    animation: none;
+  }
 }
 @keyframes pulse-blink {
   50% {
