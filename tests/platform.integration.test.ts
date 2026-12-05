@@ -153,17 +153,23 @@ describe("API tokens", () => {
   });
 });
 
-describe("junk tokens (v2 review round 2, P2 6)", () => {
-  it("cost no database lookup once an address has sent five times the limit of unknown tokens; a token valid lately still works", async () => {
+describe("junk tokens (v2 review round 2, P2 6; round 3, P1 2)", () => {
+  it("a flood of unknown tokens from one address never locks out a valid token, even one not used before", async () => {
     const { GET } = await import("@/app/api/v1/workspace/route");
-    const from = "198.51.100.77";
-    // Valid lately, from this address.
-    expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+    // A token that has never been used (scenario C of the round 3 review).
+    const fresh = await makeToken(ws, ownerId, "fresh");
+    // All requests from one address, as on an install without TRUST_PROXY where every client looks the same.
+    const from = "198.51.100.78";
     const junk = () => `or_${Math.random().toString(36).slice(2).padEnd(43, "x").slice(0, 43)}`;
-    for (let i = 0; i < 61; i++) await GET(req("/api/v1/workspace", { token: junk(), from }));
-    const { lookupsBlocked } = await import("@/lib/api/route");
-    expect(lookupsBlocked(from)).toBe(true);
+    const statuses: number[] = [];
+    for (let i = 0; i < 601; i++) statuses.push((await GET(req("/api/v1/workspace", { token: junk(), from }))).status);
+    expect(statuses.filter((x) => x === 401).length).toBeGreaterThan(0);
+    expect(statuses.at(-1)).toBe(429);
+    expect((await GET(req("/api/v1/workspace", { token: fresh.token, from }))).status).toBe(200);
     expect((await GET(req("/api/v1/workspace", { token, from }))).status).toBe(200);
+    // Unknown tokens from that address are still refused with 429 (the anonymous bucket), valid ones keep working.
+    expect((await GET(req("/api/v1/workspace", { token: junk(), from }))).status).toBe(429);
+    expect((await GET(req("/api/v1/workspace", { token: fresh.token, from }))).status).toBe(200);
   });
 });
 

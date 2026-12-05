@@ -59,6 +59,8 @@ The rate limit is `API_RATE_LIMIT` requests a minute (default 120) in two separa
 - a request with a valid token counts against that token only (keyed by the token's SHA-256), never against an address,
   so other traffic cannot lock your token out;
 - a request without a token, or with a wrong one, counts against the client address, so guessing tokens is slow.
+  Every well-formed token is still looked up, so however many wrong tokens an address sends, a valid token from the
+  same address keeps working (on the public demo, whose token everyone shares, it counts per token and address).
 
 The address is the TCP peer unless `TRUST_PROXY` says how many reverse proxies are in front (then the matching entry
 of `X-Forwarded-For`). Without `TRUST_PROXY` behind a proxy, every anonymous client shares one address ("unknown") and
