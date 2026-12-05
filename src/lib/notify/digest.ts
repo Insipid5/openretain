@@ -82,13 +82,13 @@ export function buildDigest(d: DigestInput): { subject: string; text: string } {
   ];
   if (d.topReasons.length) {
     lines.push("", "Top reasons");
-    d.topReasons.slice(0, 3).forEach((r, i) => lines.push(`  ${i + 1}. ${r.label.length > 34 ? `${r.label.slice(0, 33)}…` : r.label.padEnd(34)} ${pct(r.share).padStart(6)}  ${r.saved} of ${r.count} stayed`));
+    d.topReasons.slice(0, 3).forEach((r, i) => lines.push(`  ${i + 1}. ${r.label.length > 26 ? `${r.label.slice(0, 25)}…` : r.label.padEnd(26)} ${pct(r.share).padStart(6)}  ${r.saved} of ${r.count} stayed`));
   } else {
     lines.push("", "No cancel attempts this week.");
   }
   if (c.unconverted.length) lines.push("", `Not converted (no exchange rate): ${c.unconverted.join(", ")}.`);
   lines.push("", d.url ? `Open ${d.appName}: ${d.url}` : `Open ${d.appName} to see the details.`);
-  lines.push("You get this because you turned on the weekly digest. Turn it off under Digest & alerts.");
+  lines.push("You get this because you turned on the weekly digest.", "Turn it off under Digest & alerts.");
   const subject = `${d.appName}: ${c.saved} saved, ${c.canceled} cancelled, ${money(c.savedMrrCents)} MRR kept (${span})`;
   return { subject, text: lines.join("\n") };
 }

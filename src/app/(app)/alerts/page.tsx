@@ -73,7 +73,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
             <PanelBody>
               <pre
                 data-testid="digest-preview"
-                className="overflow-x-auto rounded-[var(--radius-control)] border border-border bg-surface-2/60 px-4 py-3.5 font-mono text-[11.5px] leading-[1.65] whitespace-pre text-fg"
+                className="overflow-x-auto rounded-[var(--radius-control)] border border-border bg-surface-2/60 px-4 py-3.5 font-[ui-monospace,SFMono-Regular,Menlo,Consolas,monospace] text-[11.5px] leading-[1.65] whitespace-pre text-fg"
                 tabIndex={0}
                 aria-label="Digest preview"
               >
